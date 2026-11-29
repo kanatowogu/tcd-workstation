@@ -110,12 +110,12 @@ button {
   position: fixed;
   inset: 0;
   z-index: 2;
+  pointer-events: none;
   background: radial-gradient(
     circle at center,
     rgba(0, 0, 0, 0.1) 25%,
     rgba(0, 0, 0, 0.68) 100%
   );
-  cursor: pointer;
 }
 
 /* ==========================================================================
@@ -135,14 +135,13 @@ button {
 
 .hud-lang-btn,
 .btn-lang-switch {
-  background: rgba(20, 18, 16, 0.82);
+  background: rgba(20, 18, 16, 0.94);
   color: #e8e2d5;
   border: 1px solid rgba(168, 159, 144, 0.55);
   padding: 6px 14px;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.5px;
-  backdrop-filter: blur(4px);
   transition: all 0.15s ease;
 }
 
@@ -157,13 +156,12 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  background: rgba(20, 18, 16, 0.78);
+  background: rgba(20, 18, 16, 0.92);
   color: #d6cfc2;
   border: 1px solid rgba(168, 159, 144, 0.42);
   padding: 5px 10px;
   font-size: 11px;
   letter-spacing: 0.4px;
-  backdrop-filter: blur(4px);
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
@@ -2265,7 +2263,7 @@ button {
   pointer-events: none;
   max-width: min(92vw, 960px);
   padding: 5px 16px;
-  background: rgba(8, 7, 6, 0.84);
+  background: rgba(8, 7, 6, 0.9);
   border: 1px solid rgba(140, 130, 115, 0.26);
   display: flex;
   align-items: center;
@@ -2273,7 +2271,6 @@ button {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  backdrop-filter: blur(3px);
   transition: bottom 0.25s ease, opacity 0.18s ease;
 }
 
@@ -2338,4 +2335,170 @@ button {
   white-space: nowrap;
   box-shadow: 2px 2px 0 #000000;
   border-radius: 0;
+}
+
+/* ==========================================================================
+   9. PHASE 2 DIEGETIC UX: CORNER GEAR, PURE PAPER SHEETS & VISUAL TOOLS
+   ========================================================================== */
+
+.hud-corner-gear-wrap {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.hud-gear-btn {
+  width: 32px;
+  height: 32px;
+  background: rgba(20, 18, 16, 0.88);
+  color: #dfd7c8;
+  border: 2px solid #7d7465;
+  font-size: 16px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 2px 2px 0 #000000;
+}
+
+.hud-gear-btn:hover,
+.hud-gear-btn.open {
+  background: #dfd7c8;
+  color: #141210;
+  border-color: #ffffff;
+}
+
+.hud-gear-popover {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px;
+  background: #171512;
+  border: 2px solid #8a8272;
+  box-shadow: 4px 4px 0 #000000;
+  min-width: 210px;
+}
+
+/* Auto-Hide Top-Edge Pocket Inventory Bar */
+.pocket-bar-shell {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  transform: translate(-50%, -100%);
+  z-index: 65;
+  background: #171817;
+  border: 2px solid #7d7465;
+  border-top: none;
+  box-shadow: 0 4px 0 #000000;
+  padding: 6px 14px;
+  transition: transform 0.2s ease;
+}
+
+.pocket-bar-shell.open {
+  transform: translate(-50%, 0);
+}
+
+.pocket-bar-slots {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 68px;
+  min-height: 36px;
+  justify-content: center;
+}
+
+.pocket-empty-dot {
+  width: 6px;
+  height: 6px;
+  background: #474239;
+}
+
+.pocket-slot-btn {
+  width: 44px;
+  height: 36px;
+  background: #24211c;
+  border: 1.5px solid #6e6558;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+}
+
+.pocket-slot-btn:hover {
+  border-color: #e8c86b;
+  background: #2f2a23;
+}
+
+.pocket-first-hint-badge {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 6px);
+  transform: translateX(-50%);
+  background: #141210;
+  border: 2px solid #8a8272;
+  padding: 3px 8px;
+  opacity: 0.75;
+  pointer-events: none;
+  box-shadow: 2px 2px 0 #000000;
+}
+
+.pocket-drag-ghost {
+  position: fixed;
+  z-index: 95;
+  pointer-events: none;
+}
+
+.pen-world-badge {
+  position: fixed;
+  z-index: 75;
+  right: auto;
+}
+
+.pen-shortcut-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  background: #141210;
+  border: 2px solid #8a8272;
+  box-shadow: 2px 2px 0 #000000;
+  opacity: 0.75;
+  pointer-events: none;
+  animation: badgeFadeIn 0.16s ease-out;
+}
+
+@keyframes badgeFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.75;
+  }
+}
+
+.pixel-keycap {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: #f2ece1;
+  background: #2b2722;
+  border: 1px solid #dfd7c8;
+  padding: 1px 4px;
+  line-height: 1.2;
+}
+
+.badge-plus {
+  font-size: 11px;
+  font-weight: 700;
+  color: #dfd7c8;
+}
+
+.pixel-mouse-icon {
+  display: block;
 }

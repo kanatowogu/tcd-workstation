@@ -581,7 +581,7 @@ export function createPartitionGlassTexture(lensBroken: boolean): THREE.CanvasTe
 
 export function createCabinetLabelTexture(
   code: string,
-  locked: boolean
+  _locked: boolean
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 160;
@@ -593,7 +593,7 @@ export function createCabinetLabelTexture(
   ctx.fillRect(0, 0, 160, 64);
 
   // Aged cream paper card insert
-  ctx.fillStyle = locked ? '#d4c9b2' : '#e4dbc6';
+  ctx.fillStyle = '#e4dbc6';
   ctx.fillRect(8, 8, 144, 48);
 
   ctx.strokeStyle = '#332f28';
@@ -601,19 +601,174 @@ export function createCabinetLabelTexture(
   ctx.strokeRect(10, 10, 140, 44);
 
   ctx.fillStyle = '#181a17';
-  ctx.font = 'bold 20px monospace';
+  ctx.font = 'bold 24px monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(code, 80, locked ? 24 : 33);
-
-  if (locked) {
-    ctx.fillStyle = '#851b22';
-    ctx.font = 'bold 12px monospace';
-    ctx.fillText('[LOCKED]', 80, 44);
-  }
+  ctx.fillText(code, 80, 33);
 
   addLowResGrain(ctx, 160, 64, 0.05);
   return finalizeTexture(canvas, true);
+}
+
+export interface PaperTargetBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function wrapCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string[] {
+  const lines: string[] = [];
+  let current = '';
+  for (const ch of text) {
+    const test = current + ch;
+    if (ctx.measureText(test).width > maxWidth && current.length > 0) {
+      lines.push(current);
+      current = ch;
+    } else {
+      current = test;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+export function renderPaperSheetCanvas(
+  canvas: HTMLCanvasElement,
+  doc: {
+    code: string;
+    stampLabel: string;
+    title: string;
+    department: string;
+    dateLine: string;
+    preamble: string;
+    sections: Array<{ id: string; text: string; redactTargetId?: string }>;
+    finePrintFootnote: string;
+  },
+  _lang: Language
+): Record<string, PaperTargetBox> {
+  const W = 768;
+  const H = 1024;
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+
+  // Aged archival typewriter paper background
+  ctx.fillStyle = '#eae2d0';
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle paper border
+  ctx.strokeStyle = '#c4b89f';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(14, 14, W - 28, H - 28);
+
+  // Top Header Box
+  ctx.fillStyle = '#1c1915';
+  ctx.fillRect(46, 48, 128, 42);
+  ctx.fillStyle = '#ece4d2';
+  ctx.font = 'bold 22px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(doc.code, 110, 69);
+
+  // Title & Department
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#141210';
+  ctx.font = 'bold 26px serif';
+  ctx.fillText(doc.title, 192, 62, W - 330);
+
+  ctx.fillStyle = '#524a3e';
+  ctx.font = '16px monospace';
+  ctx.fillText(`${doc.department} · ${doc.dateLine}`, 192, 90, W - 330);
+
+  // Angled Stamp
+  ctx.save();
+  ctx.translate(W - 96, 72);
+  ctx.rotate(-0.07);
+  ctx.strokeStyle = '#7c2428';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(-54, -18, 108, 36);
+  ctx.fillStyle = '#7c2428';
+  ctx.font = 'bold 16px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(doc.stampLabel, 0, 2);
+  ctx.restore();
+
+  // Horizontal Rule
+  ctx.strokeStyle = '#26231e';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(46, 118);
+  ctx.lineTo(W - 46, 118);
+  ctx.stroke();
+
+  // Preamble
+  let cursorY = 152;
+  ctx.fillStyle = '#474036';
+  ctx.font = '18px serif';
+  const preLines = wrapCanvasText(ctx, doc.preamble, W - 96);
+  preLines.forEach((line) => {
+    ctx.fillText(line, 48, cursorY);
+    cursorY += 28;
+  });
+
+  cursorY += 10;
+  ctx.strokeStyle = '#b0a48d';
+  ctx.setLineDash([6, 6]);
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(48, cursorY);
+  ctx.lineTo(W - 48, cursorY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  cursorY += 38;
+
+  // Body Sections + Silent Redaction Target Boxes
+  const targetBoxes: Record<string, PaperTargetBox> = {};
+  ctx.font = '21px serif';
+  doc.sections.forEach((sec) => {
+    const startY = cursorY - 20;
+    const lines = wrapCanvasText(ctx, sec.text, W - 104);
+    ctx.fillStyle = '#181613';
+    lines.forEach((line) => {
+      ctx.fillText(line, 52, cursorY);
+      cursorY += 34;
+    });
+    const endY = cursorY - 12;
+    if (sec.redactTargetId) {
+      targetBoxes[sec.redactTargetId] = {
+        x: 48,
+        y: startY,
+        w: W - 96,
+        h: Math.max(36, endY - startY),
+      };
+    }
+    cursorY += 22;
+  });
+
+  // Micro-Print Footer (requires 2.0x magnifying glass for easy reading)
+  ctx.strokeStyle = '#a89c84';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(48, H - 108);
+  ctx.lineTo(W - 48, H - 108);
+  ctx.stroke();
+
+  ctx.fillStyle = '#4a4339';
+  ctx.font = '11px monospace';
+  const footLines = wrapCanvasText(ctx, doc.finePrintFootnote, W - 96);
+  let fy = H - 84;
+  footLines.forEach((line) => {
+    ctx.fillText(line, 48, fy);
+    fy += 16;
+  });
+
+  addLowResGrain(ctx, W, H, 0.04);
+  return targetBoxes;
 }
 
 export function createTapeDeckFaceTexture(isPlaying: boolean): THREE.CanvasTexture {
@@ -704,5 +859,245 @@ export function createBasementTileTexture(): THREE.CanvasTexture {
   }
 
   addLowResGrain(ctx, 256, 256, 0.06);
+  return finalizeTexture(canvas, true);
+}
+
+export function createPadlockBodyTexture(
+  variant: 'brass' | 'iron' = 'brass'
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  const isBrass = variant === 'brass';
+
+  // Tarnished Antique Brass vs. Blackened Forged Iron base
+  ctx.fillStyle = isBrass ? '#78653c' : '#2d3135';
+  ctx.fillRect(0, 0, 128, 128);
+
+  // Brushed horizontal metal streaks
+  for (let y = 0; y < 128; y += 2) {
+    ctx.fillStyle =
+      y % 4 === 0
+        ? 'rgba(10, 10, 10, 0.22)'
+        : isBrass
+        ? 'rgba(224, 198, 136, 0.09)'
+        : 'rgba(180, 192, 204, 0.07)';
+    ctx.fillRect(0, y, 128, 1);
+  }
+
+  // Dark oil grime along edges and corners
+  const edgeGrad = ctx.createRadialGradient(64, 64, 20, 64, 64, 82);
+  edgeGrad.addColorStop(0, 'rgba(0,0,0,0)');
+  edgeGrad.addColorStop(1, 'rgba(8, 8, 8, 0.58)');
+  ctx.fillStyle = edgeGrad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  // Subtle edge-wear scratches
+  ctx.strokeStyle = isBrass
+    ? 'rgba(218, 202, 162, 0.26)'
+    : 'rgba(176, 188, 198, 0.22)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(12, 18);
+  ctx.lineTo(36, 20);
+  ctx.moveTo(88, 108);
+  ctx.lineTo(114, 104);
+  ctx.stroke();
+
+  // Subtle etched triangular alignment notches (▸ / ◂) beside active dial row
+  ctx.fillStyle = isBrass ? '#261e10' : '#101214';
+  ctx.beginPath();
+  ctx.moveTo(10, 56);
+  ctx.lineTo(22, 64);
+  ctx.lineTo(10, 72);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(118, 56);
+  ctx.lineTo(106, 64);
+  ctx.lineTo(118, 72);
+  ctx.closePath();
+  ctx.fill();
+
+  addLowResGrain(ctx, 128, 128, 0.08);
+  return finalizeTexture(canvas, true);
+}
+
+export function createSteelHaspTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  // Dark institutional brushed steel
+  ctx.fillStyle = '#333934';
+  ctx.fillRect(0, 0, 128, 128);
+
+  for (let y = 0; y < 128; y += 3) {
+    ctx.fillStyle =
+      y % 6 === 0 ? 'rgba(10, 12, 10, 0.24)' : 'rgba(180, 190, 180, 0.06)';
+    ctx.fillRect(0, y, 128, 1);
+  }
+
+  // Subtle rust/grime speckles around edges
+  ctx.fillStyle = 'rgba(72, 42, 24, 0.35)';
+  for (let i = 0; i < 24; i++) {
+    const rx = (i * 37) % 120;
+    const ry = (i * 53) % 120;
+    ctx.fillRect(rx, ry, 4, 3);
+  }
+
+  addLowResGrain(ctx, 128, 128, 0.08);
+  return finalizeTexture(canvas, true);
+}
+
+export function createDialWheelTexture(
+  variant: 'brass' | 'iron' = 'brass'
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+
+  const isBrass = variant === 'brass';
+
+  ctx.fillStyle = isBrass ? '#2c2418' : '#1e2124';
+  ctx.fillRect(0, 0, 512, 64);
+
+  ctx.fillStyle = isBrass ? '#6b5936' : '#3a4046';
+  ctx.fillRect(0, 0, 512, 9);
+  ctx.fillRect(0, 55, 512, 9);
+
+  const stripW = 512 / 10;
+  for (let k = 0; k < 10; k++) {
+    const x0 = k * stripW;
+    ctx.fillStyle = isBrass
+      ? k % 2 === 0
+        ? '#2a2115'
+        : '#32281a'
+      : k % 2 === 0
+      ? '#1b1e21'
+      : '#22262a';
+    ctx.fillRect(x0 + 2, 10, stripW - 4, 44);
+
+    // Dark grime inside vertical facet grooves
+    ctx.strokeStyle = '#0b0c0d';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x0 + 1, 9, stripW - 2, 46);
+
+    // Knurl ridges along top & bottom edges
+    ctx.fillStyle = isBrass ? '#2b2212' : '#16191c';
+    for (let tx = x0 + 3; tx < x0 + stripW - 3; tx += 5) {
+      ctx.fillRect(tx, 1, 2, 7);
+      ctx.fillRect(tx, 56, 2, 7);
+    }
+
+    ctx.fillStyle = isBrass ? '#f0e6ce' : '#e4ecef';
+    ctx.font = 'bold 36px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(k), x0 + stripW * 0.5, 34);
+  }
+
+  addLowResGrain(ctx, 512, 64, 0.06);
+  return finalizeTexture(canvas, true);
+}
+
+export function createCassetteLabelTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#e4dcc8';
+  ctx.fillRect(0, 0, 256, 128);
+
+  ctx.fillStyle = '#2f4538';
+  ctx.fillRect(0, 0, 256, 30);
+
+  ctx.fillStyle = '#f2ead8';
+  ctx.font = 'bold 14px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('TCD ARCHIVE AUDIO // T-60', 12, 20);
+
+  ctx.fillStyle = '#1c1a16';
+  ctx.font = 'bold 15px monospace';
+  ctx.fillText('SHIFT HANDOVER LOG #04-B', 12, 56);
+
+  ctx.strokeStyle = '#8b806d';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(12, 74);
+  ctx.lineTo(244, 74);
+  ctx.moveTo(12, 94);
+  ctx.lineTo(244, 94);
+  ctx.stroke();
+
+  ctx.fillStyle = '#4a4339';
+  ctx.font = '12px monospace';
+  ctx.fillText('SIDE A  |  BOILER & ROSTER NOTES', 12, 114);
+
+  addLowResGrain(ctx, 256, 128, 0.05);
+  return finalizeTexture(canvas, true);
+}
+
+export function createStampFaceTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#7c2529';
+  ctx.fillRect(0, 0, 128, 128);
+
+  ctx.strokeStyle = '#ebd7cf';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(8, 8, 112, 112);
+
+  ctx.fillStyle = '#f4e8e2';
+  ctx.font = 'bold 16px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('APPROVED', 64, 46);
+  ctx.font = 'bold 12px monospace';
+  ctx.fillText('TCD DEPT 302', 64, 74);
+  ctx.fillText('ARCHIVAL', 64, 96);
+
+  addLowResGrain(ctx, 128, 128, 0.06);
+  return finalizeTexture(canvas, true);
+}
+
+export function createMemoSlipTexture(code: string, subtitle: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 192;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#e7dfd0';
+  ctx.fillRect(0, 0, 192, 256);
+
+  ctx.fillStyle = '#2c3832';
+  ctx.fillRect(0, 0, 192, 36);
+
+  ctx.fillStyle = '#e8e2d5';
+  ctx.font = 'bold 16px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(`FORM ${code}`, 12, 24);
+
+  ctx.fillStyle = '#24201a';
+  ctx.font = 'bold 12px monospace';
+  ctx.fillText(subtitle, 12, 60);
+
+  ctx.strokeStyle = '#8b806d';
+  ctx.lineWidth = 1.5;
+  for (let y = 84; y <= 216; y += 22) {
+    ctx.beginPath();
+    ctx.moveTo(12, y);
+    ctx.lineTo(180, y);
+    ctx.stroke();
+  }
+
+  addLowResGrain(ctx, 192, 256, 0.05);
   return finalizeTexture(canvas, true);
 }

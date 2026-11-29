@@ -1,7 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { ActStage, DeskFileId, FocusTarget, Language } from '../types';
+import {
+  ActStage,
+  DeskFileId,
+  DeskPropItemId,
+  FocusTarget,
+  Language,
+  PocketItemId,
+  TransferableItemId,
+} from '../types';
 import {
   createBasementTileTexture,
   createConcreteWallTexture,
@@ -10,15 +18,15 @@ import {
   createPartitionGlassTexture,
   createWalnutDeskTexture,
 } from '../utils/canvasTextures';
+import { DeskWorkbench3D, PenBadgeScreenState } from './DeskWorkbench3D';
 import {
   CoffeeMugMesh,
   DeskCalendarMesh,
   DeskClutterGroup,
-  DossierFolderMesh,
   FilingCabinetMesh,
   InteractableProp,
   LunchboxMesh,
-  ManualBookletMesh,
+  OfficialStampMesh,
   PolaroidPhotoMesh,
   TapeRecorderMesh,
   VintageDeskLampMesh,
@@ -28,25 +36,42 @@ interface DeskSceneProps {
   lang: Language;
   actStage: ActStage;
   focusTarget: FocusTarget;
+  isDeskIdle: boolean;
   lensBroken: boolean;
   endingChoice: 'A' | 'B' | null;
   endingARedactedCount: number;
   brightness: number;
   drawerLocks: [boolean, boolean, boolean];
   openDrawers: [boolean, boolean, boolean];
+  drawerContents: [TransferableItemId[], TransferableItemId[], TransferableItemId[]];
+  dialDigits: Record<1 | 2, number[]>;
+  passcodes: Record<1 | 2, number[]>;
   isTapePlaying: boolean;
+  tapeInsertTrigger: number;
   isDeskLampOn: boolean;
   activeDeskFiles: DeskFileId[];
+  deskPropItems: DeskPropItemId[];
+  markerMode: boolean;
+  redactedTargets: string[];
   screenOverlayRef: React.RefObject<HTMLDivElement>;
+  worldDropHandlerRef: React.MutableRefObject<
+    ((itemId: PocketItemId, clientX: number, clientY: number) => void) | null
+  >;
   onSelectFocus: (target: FocusTarget) => void;
-  onDeskFileClick: (fileId: DeskFileId) => void;
   onToggleDrawer: (index: 0 | 1 | 2) => void;
-  onLockedDrawerRattle: (index: 1 | 2) => void;
-  onInspectDrawerFolder: (fileId: DeskFileId) => void;
+  onFocusLock: (index: 1 | 2) => void;
+  onCommitDialDigit: (drawerIdx: 1 | 2, wheelIdx: number, digit: number) => void;
+  onUnlockComplete: (drawerIdx: 1 | 2) => void;
+  onPickDrawerItem: (drawerIdx: 0 | 1 | 2, itemId: TransferableItemId) => void;
   onToggleTape: () => void;
+  onCassetteInsertComplete: () => void;
+  onDropCassetteOnDeck: () => void;
   onInspectPlant: () => void;
   onToggleDeskLamp: () => void;
   onInspectCalendar: () => void;
+  onToggleMarkerMode: () => void;
+  onMarkTargetRedacted: (targetId: string) => void;
+  onPenBadgeChange: (state: PenBadgeScreenState) => void;
   onHoverPropChange: (label: string | null) => void;
 }
 
@@ -77,10 +102,53 @@ const CameraController: React.FC<{
   const blVec = useMemo(() => new THREE.Vector3(), []);
   const brVec = useMemo(() => new THREE.Vector3(), []);
 
+  const gl = useThree((state) => state.gl);
+  const canvasRectRef = useRef<{ left: number; top: number; width: number; height: number }>({
+    left: 0,
+    top: 0,
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
+  const lastCornersRef = useRef<number[]>([0, 0, 0, 0, 0, 0, 0, 0]);
+  const lastInteractiveRef = useRef<boolean | null>(null);
+  const lastVisibleRef = useRef<boolean | null>(null);
+
+  useEffect(() => {
+    const updateRect = () => {
+      const r = gl.domElement.getBoundingClientRect();
+      canvasRectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
+      lastCornersRef.current = [0, 0, 0, 0, 0, 0, 0, 0];
+    };
+    updateRect();
+    window.addEventListener('resize', updateRect);
+    return () => window.removeEventListener('resize', updateRect);
+  }, [gl]);
+
   useFrame((state, delta) => {
     const speed = Math.min(1, delta * 5.8);
-    const swayX = state.pointer.x * 0.075;
-    const swayY = state.pointer.y * 0.048;
+    const isPropInspecting =
+      focusTarget === 'prop_lunchbox' ||
+      focusTarget === 'prop_mug' ||
+      focusTarget === 'polaroid' ||
+      focusTarget === 'prop_magnifier' ||
+      focusTarget === 'prop_cassette' ||
+      focusTarget === 'prop_stamp';
+    const isLockFocused =
+      focusTarget === 'lock_drawer_1' || focusTarget === 'lock_drawer_2';
+    const isDrawerInspecting =
+      focusTarget === 'drawer_0' ||
+      focusTarget === 'drawer_1' ||
+      focusTarget === 'drawer_2';
+    const isOverheadDocs = focusTarget === 'desk_docs';
+
+    const swayX =
+      isPropInspecting || isLockFocused || isDrawerInspecting || isOverheadDocs
+        ? 0
+        : state.pointer.x * 0.075;
+    const swayY =
+      isPropInspecting || isLockFocused || isDrawerInspecting || isOverheadDocs
+        ? 0
+        : state.pointer.y * 0.048;
 
     if (focusTarget === 'monitor') {
       const fovRad =
@@ -104,6 +172,24 @@ const CameraController: React.FC<{
         SCREEN_WORLD_Y - 0.024 + swayY * 0.012,
         SCREEN_WORLD_Z
       );
+    } else if (focusTarget === 'lock_drawer_1') {
+      targetPos.set(-1.110, 0.602, 0.44);
+      desiredLookAt.set(-1.124, 0.594, 0.265);
+    } else if (focusTarget === 'lock_drawer_2') {
+      targetPos.set(-1.110, 0.202, 0.44);
+      desiredLookAt.set(-1.124, 0.194, 0.265);
+    } else if (focusTarget === 'drawer_0') {
+      targetPos.set(-1.103, 1.42, 0.518);
+      desiredLookAt.set(-1.108, 0.94, 0.458);
+    } else if (focusTarget === 'drawer_1') {
+      targetPos.set(-1.103, 1.02, 0.518);
+      desiredLookAt.set(-1.108, 0.54, 0.458);
+    } else if (focusTarget === 'drawer_2') {
+      targetPos.set(-1.103, 0.62, 0.518);
+      desiredLookAt.set(-1.108, 0.14, 0.458);
+    } else if (focusTarget === 'desk_docs') {
+      targetPos.set(0.04, 1.46, 0.24);
+      desiredLookAt.set(0.04, 0.766, 0.16);
     } else if (focusTarget === 'partition') {
       targetPos.set(swayX * 0.25, 1.66 + swayY * 0.2, 0.55);
       desiredLookAt.set(swayX * 0.2, 1.64 + swayY * 0.15, -0.82);
@@ -119,10 +205,19 @@ const CameraController: React.FC<{
     // Project all 4 world corners of the 3D CRT plane -> exact CSS matrix3d homography
     const overlayEl = screenOverlayRef.current;
     if (overlayEl) {
-      const isHoldingProp =
-        focusTarget === 'prop_lunchbox' ||
-        focusTarget === 'prop_mug' ||
-        focusTarget === 'polaroid';
+      const hideOverlay =
+        isPropInspecting || isLockFocused || isDrawerInspecting || isOverheadDocs;
+
+      if (hideOverlay) {
+        if (lastVisibleRef.current !== false) {
+          lastVisibleRef.current = false;
+          lastInteractiveRef.current = false;
+          overlayEl.style.opacity = '0';
+          overlayEl.style.pointerEvents = 'none';
+          overlayEl.style.visibility = 'hidden';
+        }
+        return;
+      }
 
       state.camera.updateMatrixWorld();
       tlVec
@@ -140,7 +235,7 @@ const CameraController: React.FC<{
 
       const inFront =
         tlVec.z < 1 && trVec.z < 1 && blVec.z < 1 && brVec.z < 1;
-      const rect = state.gl.domElement.getBoundingClientRect();
+      const rect = canvasRectRef.current;
 
       const x0 = rect.left + (tlVec.x * 0.5 + 0.5) * rect.width;
       const y0 = rect.top + (-tlVec.y * 0.5 + 0.5) * rect.height;
@@ -162,38 +257,55 @@ const CameraController: React.FC<{
       const quadW = Math.hypot(x1 - x0, y1 - y0);
       const quadH = Math.hypot(x2 - x0, y2 - y0);
 
-      if (
-        inFront &&
-        Math.abs(det) > 1e-3 &&
-        quadW > 8 &&
-        quadH > 8 &&
-        !isHoldingProp
-      ) {
-        const g = (sx * dy2 - sy * dx2) / det;
-        const h = (dx1 * sy - dy1 * sx) / det;
+      if (inFront && Math.abs(det) > 1e-3 && quadW > 8 && quadH > 8) {
+        const prev = lastCornersRef.current;
+        const moved =
+          Math.abs(x0 - prev[0]) > 0.05 ||
+          Math.abs(y0 - prev[1]) > 0.05 ||
+          Math.abs(x1 - prev[2]) > 0.05 ||
+          Math.abs(y1 - prev[3]) > 0.05 ||
+          Math.abs(x2 - prev[4]) > 0.05 ||
+          Math.abs(y2 - prev[5]) > 0.05 ||
+          Math.abs(x3 - prev[6]) > 0.05 ||
+          Math.abs(y3 - prev[7]) > 0.05;
 
-        const a = x1 - x0 + g * x1;
-        const d = y1 - y0 + g * y1;
-        const b = x2 - x0 + h * x2;
-        const e = y2 - y0 + h * y2;
-        const c = x0;
-        const f = y0;
+        if (moved || lastVisibleRef.current !== true) {
+          lastCornersRef.current = [x0, y0, x1, y1, x2, y2, x3, y3];
+          const g = (sx * dy2 - sy * dx2) / det;
+          const h = (dx1 * sy - dy1 * sx) / det;
 
-        const m11 = a / CRT_VIRTUAL_W;
-        const m12 = d / CRT_VIRTUAL_W;
-        const m14 = g / CRT_VIRTUAL_W;
-        const m21 = b / CRT_VIRTUAL_H;
-        const m22 = e / CRT_VIRTUAL_H;
-        const m24 = h / CRT_VIRTUAL_H;
+          const a = x1 - x0 + g * x1;
+          const d = y1 - y0 + g * y1;
+          const b = x2 - x0 + h * x2;
+          const e = y2 - y0 + h * y2;
+          const c = x0;
+          const f = y0;
 
-        overlayEl.style.transform = `matrix3d(${m11.toFixed(7)}, ${m12.toFixed(7)}, 0, ${m14.toFixed(9)}, ${m21.toFixed(7)}, ${m22.toFixed(7)}, 0, ${m24.toFixed(9)}, 0, 0, 1, 0, ${c.toFixed(3)}, ${f.toFixed(3)}, 0, 1)`;
-        overlayEl.style.visibility = 'visible';
-        overlayEl.style.opacity = '1';
+          const m11 = a / CRT_VIRTUAL_W;
+          const m12 = d / CRT_VIRTUAL_W;
+          const m14 = g / CRT_VIRTUAL_W;
+          const m21 = b / CRT_VIRTUAL_H;
+          const m22 = e / CRT_VIRTUAL_H;
+          const m24 = h / CRT_VIRTUAL_H;
+
+          overlayEl.style.transform = `matrix3d(${m11.toFixed(7)}, ${m12.toFixed(7)}, 0, ${m14.toFixed(9)}, ${m21.toFixed(7)}, ${m22.toFixed(7)}, 0, ${m24.toFixed(9)}, 0, 0, 1, 0, ${c.toFixed(3)}, ${f.toFixed(3)}, 0, 1)`;
+        }
+
+        if (lastVisibleRef.current !== true) {
+          lastVisibleRef.current = true;
+          overlayEl.style.visibility = 'visible';
+          overlayEl.style.opacity = '1';
+        }
 
         const distToGoal = state.camera.position.distanceTo(targetPos);
         const interactive = focusTarget === 'monitor' && distToGoal < 0.28;
-        overlayEl.style.pointerEvents = interactive ? 'auto' : 'none';
-      } else {
+        if (lastInteractiveRef.current !== interactive) {
+          lastInteractiveRef.current = interactive;
+          overlayEl.style.pointerEvents = interactive ? 'auto' : 'none';
+        }
+      } else if (lastVisibleRef.current !== false) {
+        lastVisibleRef.current = false;
+        lastInteractiveRef.current = false;
         overlayEl.style.opacity = '0';
         overlayEl.style.pointerEvents = 'none';
         overlayEl.style.visibility = 'hidden';
@@ -377,6 +489,7 @@ const VintageCRTMonitorMesh: React.FC<{
   endingARedactedCount: number;
   lang: Language;
   isFocused: boolean;
+  interactionEnabled: boolean;
   onFocusMonitor: () => void;
   onExitFocus: () => void;
   onHoverLabel?: (label: string | null) => void;
@@ -387,6 +500,7 @@ const VintageCRTMonitorMesh: React.FC<{
   endingARedactedCount,
   lang,
   isFocused,
+  interactionEnabled,
   onFocusMonitor,
   onExitFocus,
   onHoverLabel,
@@ -412,24 +526,22 @@ const VintageCRTMonitorMesh: React.FC<{
       position={MONITOR_GROUP_POS}
       onPointerOver={(e: ThreeEvent<PointerEvent>) => {
         e.stopPropagation();
+        if (!interactionEnabled) return;
         setHovered(true);
         if (!isFocused) {
-          onHoverLabel?.(
-            lang === 'zh'
-              ? '[ 显示器 TCD-302 / CRT MONITOR ]'
-              : '[ CRT MONITOR TCD-302 ]'
-          );
+          onHoverLabel?.(lang === 'zh' ? '显示器' : 'CRT Monitor');
         }
         document.body.style.cursor = 'pointer';
       }}
       onPointerOut={(e: ThreeEvent<PointerEvent>) => {
         e.stopPropagation();
         setHovered(false);
-        onHoverLabel?.(null);
+        if (interactionEnabled) onHoverLabel?.(null);
         document.body.style.cursor = 'default';
       }}
       onClick={(e: ThreeEvent<MouseEvent>) => {
         e.stopPropagation();
+        if (!interactionEnabled) return;
         if (isFocused) {
           onExitFocus();
         } else {
@@ -532,9 +644,10 @@ const VintageCRTMonitorMesh: React.FC<{
 const FrostedPartitionMesh: React.FC<{
   lensBroken: boolean;
   lang: Language;
+  interactionEnabled: boolean;
   onSelect: () => void;
   onHoverLabel?: (label: string | null) => void;
-}> = ({ lensBroken, lang, onSelect, onHoverLabel }) => {
+}> = ({ lensBroken, lang, interactionEnabled, onSelect, onHoverLabel }) => {
   const [hovered, setHovered] = useState(false);
   const glassTex = useMemo(
     () => createPartitionGlassTexture(lensBroken),
@@ -546,22 +659,20 @@ const FrostedPartitionMesh: React.FC<{
       position={[0.08, 1.56, -0.82]}
       onPointerOver={(e: ThreeEvent<PointerEvent>) => {
         e.stopPropagation();
+        if (!interactionEnabled) return;
         setHovered(true);
-        onHoverLabel?.(
-          lang === 'zh'
-            ? '[ 磨砂玻璃隔断 / FROSTED PARTITION ]'
-            : '[ FROSTED PARTITION ]'
-        );
+        onHoverLabel?.(lang === 'zh' ? '磨砂玻璃' : 'Frosted Partition');
         document.body.style.cursor = 'pointer';
       }}
       onPointerOut={(e: ThreeEvent<PointerEvent>) => {
         e.stopPropagation();
         setHovered(false);
-        onHoverLabel?.(null);
+        if (interactionEnabled) onHoverLabel?.(null);
         document.body.style.cursor = 'default';
       }}
       onClick={(e: ThreeEvent<MouseEvent>) => {
         e.stopPropagation();
+        if (!interactionEnabled) return;
         onSelect();
       }}
     >
@@ -600,31 +711,88 @@ const FrostedPartitionMesh: React.FC<{
 };
 
 /* ============================================================================
+   WORLD DROP RAYCAST BRIDGE (PocketBar Drag -> 3D Tape Deck)
+   ============================================================================ */
+const WorldDropBridge: React.FC<{
+  worldDropHandlerRef: React.MutableRefObject<
+    ((itemId: PocketItemId, clientX: number, clientY: number) => void) | null
+  >;
+  onDropCassetteOnDeck: () => void;
+}> = ({ worldDropHandlerRef, onDropCassetteOnDeck }) => {
+  const { camera, scene, gl } = useThree();
+  const raycaster = useMemo(() => new THREE.Raycaster(), []);
+  const ndc = useMemo(() => new THREE.Vector2(), []);
+
+  useEffect(() => {
+    worldDropHandlerRef.current = (itemId, clientX, clientY) => {
+      if (itemId !== 'prop_cassette') return;
+      const rect = gl.domElement.getBoundingClientRect();
+      ndc.set(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1
+      );
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObjects(scene.children, true);
+      for (const hit of hits) {
+        let obj: THREE.Object3D | null = hit.object;
+        while (obj) {
+          if (obj.userData?.dropTarget === 'tape_deck') {
+            onDropCassetteOnDeck();
+            return;
+          }
+          obj = obj.parent;
+        }
+      }
+    };
+    return () => {
+      worldDropHandlerRef.current = null;
+    };
+  }, [camera, scene, gl, ndc, raycaster, worldDropHandlerRef, onDropCassetteOnDeck]);
+
+  return null;
+};
+
+/* ============================================================================
    MAIN 3D DESK SCENE COMPONENT
    ============================================================================ */
-export const DeskScene: React.FC<DeskSceneProps> = ({
+export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   lang,
   actStage,
   focusTarget,
+  isDeskIdle,
   lensBroken,
   endingChoice,
   endingARedactedCount,
   brightness,
   drawerLocks,
   openDrawers,
+  drawerContents,
+  dialDigits,
+  passcodes,
   isTapePlaying,
+  tapeInsertTrigger,
   isDeskLampOn,
   activeDeskFiles,
+  deskPropItems,
+  markerMode,
+  redactedTargets,
   screenOverlayRef,
+  worldDropHandlerRef,
   onSelectFocus,
-  onDeskFileClick,
   onToggleDrawer,
-  onLockedDrawerRattle,
-  onInspectDrawerFolder,
+  onFocusLock,
+  onCommitDialDigit,
+  onUnlockComplete,
+  onPickDrawerItem,
   onToggleTape,
+  onCassetteInsertComplete,
+  onDropCassetteOnDeck,
   onInspectPlant,
   onToggleDeskLamp,
   onInspectCalendar,
+  onToggleMarkerMode,
+  onMarkTargetRedacted,
+  onPenBadgeChange,
   onHoverPropChange,
 }) => {
   const walnutTex = useMemo(() => createWalnutDeskTexture(), []);
@@ -632,12 +800,29 @@ export const DeskScene: React.FC<DeskSceneProps> = ({
   const tileTex = useMemo(() => createBasementTileTexture(), []);
 
   const showWorldPrompts = focusTarget === 'none';
+  const isPropInspecting =
+    focusTarget === 'prop_lunchbox' ||
+    focusTarget === 'prop_mug' ||
+    focusTarget === 'polaroid' ||
+    focusTarget === 'prop_magnifier' ||
+    focusTarget === 'prop_cassette' ||
+    focusTarget === 'prop_stamp';
+  const isLockFocused =
+    focusTarget === 'lock_drawer_1' || focusTarget === 'lock_drawer_2';
+  const isDrawerInspecting =
+    focusTarget === 'drawer_0' ||
+    focusTarget === 'drawer_1' ||
+    focusTarget === 'drawer_2';
 
   return (
     <div
       className="three-canvas-container"
       onContextMenu={(e) => {
         e.preventDefault();
+        if (focusTarget === 'desk_docs' && markerMode) {
+          onToggleMarkerMode();
+          return;
+        }
         if (focusTarget !== 'none') {
           onSelectFocus('none');
         }
@@ -645,12 +830,9 @@ export const DeskScene: React.FC<DeskSceneProps> = ({
     >
       <Canvas
         shadows
-        camera={{ fov: 42, position: [0, 1.48, 2.12], near: 0.1, far: 20 }}
-        onPointerMissed={() => {
-          if (focusTarget !== 'none') {
-            onSelectFocus('none');
-          }
-        }}
+        dpr={[1, 1.5]}
+        gl={{ antialias: true, powerPreference: 'high-performance' }}
+        camera={{ fov: 42, position: [0, 1.48, 2.12], near: 0.05, far: 20 }}
       >
         <color
           attach="background"
@@ -662,6 +844,10 @@ export const DeskScene: React.FC<DeskSceneProps> = ({
         />
 
         <ExposureController brightness={brightness} />
+        <WorldDropBridge
+          worldDropHandlerRef={worldDropHandlerRef}
+          onDropCassetteOnDeck={onDropCassetteOnDeck}
+        />
         <CameraController
           focusTarget={focusTarget}
           screenOverlayRef={screenOverlayRef}
@@ -672,6 +858,48 @@ export const DeskScene: React.FC<DeskSceneProps> = ({
           endingARedactedCount={endingARedactedCount}
           brightness={brightness}
         />
+
+        {/* Subtle Inspection Key Light when Holding 3D Prop */}
+        {isPropInspecting && (
+          <pointLight
+            position={[0.15, 1.58, 1.98]}
+            intensity={1.15 * brightness}
+            distance={2.2}
+            color="#fff3dc"
+          />
+        )}
+
+        {/* Soft Raking Metallic Light when Dialing Padlock (zero blown-out glare) */}
+        {isLockFocused && (
+          <pointLight
+            position={[
+              -1.18,
+              focusTarget === 'lock_drawer_1' ? 0.74 : 0.34,
+              0.44,
+            ]}
+            intensity={0.42 * brightness}
+            distance={0.9}
+            color="#ffe8c4"
+          />
+        )}
+
+        {/* Top-Down Interior Fill Light when Inspecting Open Drawer */}
+        {isDrawerInspecting && (
+          <pointLight
+            position={[
+              -1.08,
+              focusTarget === 'drawer_0'
+                ? 1.32
+                : focusTarget === 'drawer_1'
+                ? 0.92
+                : 0.52,
+              0.46,
+            ]}
+            intensity={1.25 * brightness}
+            distance={1.4}
+            color="#fff4de"
+          />
+        )}
 
         {/* GROUNDED BASEMENT ROOM ENCLOSURE (Exit 8 Institutional Realism) */}
         <group>
@@ -729,14 +957,7 @@ export const DeskScene: React.FC<DeskSceneProps> = ({
         </group>
 
         {/* STATIC 3D WALNUT DESK (Shifted slightly right to give Cabinet clear space) */}
-        <group
-          onClick={(e: ThreeEvent<MouseEvent>) => {
-            if (focusTarget === 'monitor') {
-              e.stopPropagation();
-              onSelectFocus('none');
-            }
-          }}
-        >
+        <group>
           {/* Main Walnut Desk Tabletop: x in [-0.84, +1.12] */}
           <mesh position={[0.14, 0.725, 0.05]} receiveShadow castShadow>
             <boxGeometry args={[1.96, 0.07, 1.2]} />
@@ -771,12 +992,24 @@ export const DeskScene: React.FC<DeskSceneProps> = ({
           rotation={[0, 0.08, 0]}
           lang={lang}
           lensBroken={lensBroken}
+          isDeskIdle={isDeskIdle}
           drawerLocks={drawerLocks}
           openDrawers={openDrawers}
-          showWorldPrompt={showWorldPrompts}
+          drawerContents={drawerContents}
+          dialDigits={dialDigits}
+          passcodes={passcodes}
+          focusedLockDrawer={
+            focusTarget === 'lock_drawer_1'
+              ? 1
+              : focusTarget === 'lock_drawer_2'
+              ? 2
+              : null
+          }
           onToggleDrawer={onToggleDrawer}
-          onLockedDrawerRattle={onLockedDrawerRattle}
-          onInspectDrawerFolder={onInspectDrawerFolder}
+          onFocusLock={onFocusLock}
+          onCommitDialDigit={onCommitDialDigit}
+          onUnlockComplete={onUnlockComplete}
+          onPickDrawerItem={onPickDrawerItem}
           onInspectPlant={onInspectPlant}
           onHoverLabel={onHoverPropChange}
         />
@@ -785,6 +1018,7 @@ export const DeskScene: React.FC<DeskSceneProps> = ({
         <FrostedPartitionMesh
           lensBroken={lensBroken}
           lang={lang}
+          interactionEnabled={isDeskIdle}
           onSelect={() =>
             onSelectFocus(focusTarget === 'partition' ? 'none' : 'partition')
           }
@@ -798,6 +1032,7 @@ export const DeskScene: React.FC<DeskSceneProps> = ({
           endingARedactedCount={endingARedactedCount}
           lang={lang}
           isFocused={focusTarget === 'monitor'}
+          interactionEnabled={isDeskIdle}
           onFocusMonitor={() => onSelectFocus('monitor')}
           onExitFocus={() => onSelectFocus('none')}
           onHoverLabel={onHoverPropChange}
@@ -812,6 +1047,7 @@ export const DeskScene: React.FC<DeskSceneProps> = ({
           brightness={brightness}
           lang={lang}
           showWorldPrompt={showWorldPrompts}
+          interactionEnabled={isDeskIdle}
           onToggle={onToggleDeskLamp}
           onHoverLabel={onHoverPropChange}
         />
@@ -822,6 +1058,7 @@ export const DeskScene: React.FC<DeskSceneProps> = ({
           rotation={[0, -0.24, 0]}
           lang={lang}
           showWorldPrompt={showWorldPrompts}
+          interactionEnabled={isDeskIdle}
           onInspect={onInspectCalendar}
           onHoverLabel={onHoverPropChange}
         />
@@ -837,6 +1074,9 @@ export const DeskScene: React.FC<DeskSceneProps> = ({
           lensBroken={lensBroken}
           lang={lang}
           showWorldPrompt={showWorldPrompts}
+          interactionEnabled={isDeskIdle}
+          insertAnimTrigger={tapeInsertTrigger}
+          onCassetteInsertComplete={onCassetteInsertComplete}
           onToggleTape={onToggleTape}
           onHoverLabel={onHoverPropChange}
         />
@@ -846,23 +1086,15 @@ export const DeskScene: React.FC<DeskSceneProps> = ({
           restPosition={[-0.892, 1.04, -0.02]}
           restRotation={[0, Math.PI / 2 + 0.08, 0.02]}
           hoverOffset={[0.015, 0.01, 0]}
-          hoverLabel={
-            lang === 'zh'
-              ? '[家庭照片 — 端详]'
-              : '[FAMILY PHOTO — INSPECT]'
-          }
           showWorldPrompt={showWorldPrompts}
           inspectPosition={[0, 1.37, 1.48]}
           inspectRotation={[0.04, 0, 0]}
           inspectScale={1.55}
           isFocused={focusTarget === 'polaroid'}
+          interactionEnabled={isDeskIdle}
           onHoverChange={(h) =>
             onHoverPropChange(
-              h
-                ? lang === 'zh'
-                  ? '[ 拍立得家庭照片 / FAMILY PHOTO ]'
-                  : '[ FAMILY PHOTO ]'
-                : null
+              h ? (lang === 'zh' ? '拍立得照片' : 'Polaroid Photo') : null
             )
           }
           onSelect={() =>
@@ -872,25 +1104,19 @@ export const DeskScene: React.FC<DeskSceneProps> = ({
           <PolaroidPhotoMesh lensBroken={lensBroken} />
         </InteractableProp>
 
-        {/* DESK PROPS (PICK UP TO CAMERA FRONT + ±15° PARALLAX) */}
+        {/* DESK PROPS (360° ORBIT + BOUNDED SCROLL ZOOM) */}
         <InteractableProp
           restPosition={[-0.64, 0.766, 0.1]}
           restRotation={[0, 0.28, 0]}
-          hoverLabel={
-            lang === 'zh' ? '[铝制便当盒 — 查看]' : '[LUNCHBOX — INSPECT]'
-          }
           showWorldPrompt={showWorldPrompts}
           inspectPosition={[0, 1.31, 1.42]}
           inspectRotation={[0.38, -0.15, 0]}
           inspectScale={1.45}
           isFocused={focusTarget === 'prop_lunchbox'}
+          interactionEnabled={isDeskIdle}
           onHoverChange={(h) =>
             onHoverPropChange(
-              h
-                ? lang === 'zh'
-                  ? '[ 铝制便当盒 / TIN LUNCHBOX ]'
-                  : '[ TIN LUNCHBOX ]'
-                : null
+              h ? (lang === 'zh' ? '铝制便当盒' : 'Tin Lunchbox') : null
             )
           }
           onSelect={() =>
@@ -905,21 +1131,15 @@ export const DeskScene: React.FC<DeskSceneProps> = ({
         <InteractableProp
           restPosition={[0.46, 0.766, 0.43]}
           restRotation={[0, -0.45, 0]}
-          hoverLabel={
-            lang === 'zh' ? '[陶瓷马克杯 — 查看]' : '[COFFEE MUG — INSPECT]'
-          }
           showWorldPrompt={showWorldPrompts}
           inspectPosition={[0, 1.31, 1.46]}
           inspectRotation={[0.32, -0.35, 0]}
           inspectScale={1.32}
           isFocused={focusTarget === 'prop_mug'}
+          interactionEnabled={isDeskIdle}
           onHoverChange={(h) =>
             onHoverPropChange(
-              h
-                ? lang === 'zh'
-                  ? '[ 陶瓷马克杯 / CERAMIC MUG ]'
-                  : '[ CERAMIC MUG ]'
-                : null
+              h ? (lang === 'zh' ? '陶瓷马克杯' : 'Ceramic Mug') : null
             )
           }
           onSelect={() =>
@@ -929,110 +1149,48 @@ export const DeskScene: React.FC<DeskSceneProps> = ({
           <CoffeeMugMesh lensBroken={lensBroken} />
         </InteractableProp>
 
-        {/* PHASE 2 PHYSICAL DESK FILES PLACEHOLDERS (Wired to activeDeskFiles) */}
-        {activeDeskFiles.includes('manual') && (
+        {deskPropItems.includes('prop_stamp') && (
           <InteractableProp
-            restPosition={[-0.56, 0.766, 0.4]}
-            restRotation={[0, 0.18, 0]}
-            isFocused={false}
+            restPosition={[-0.02, 0.766, 0.44]}
+            restRotation={[0, 0.25, 0]}
+            showWorldPrompt={showWorldPrompts}
+            inspectRotation={[0.35, -0.2, 0]}
+            inspectScale={1.7}
+            isFocused={focusTarget === 'prop_stamp'}
+            interactionEnabled={isDeskIdle}
             onHoverChange={(h) =>
               onHoverPropChange(
-                h
-                  ? lang === 'zh'
-                    ? '[ 部门操作手册与钢笔 / TCD MANUAL ]'
-                    : '[ TCD MANUAL & PEN ]'
-                  : null
+                h ? (lang === 'zh' ? '归档印章' : 'Rubber Stamp') : null
               )
             }
-            onSelect={() => onDeskFileClick('manual')}
+            onSelect={() =>
+              onSelectFocus(
+                focusTarget === 'prop_stamp' ? 'none' : 'prop_stamp'
+              )
+            }
           >
-            <ManualBookletMesh />
+            <OfficialStampMesh />
           </InteractableProp>
         )}
 
-        {activeDeskFiles.includes('file01') && (
-          <InteractableProp
-            restPosition={[0.58, 0.794, 0.18]}
-            restRotation={[0, -0.12, 0]}
-            isFocused={false}
-            onHoverChange={(h) =>
-              onHoverPropChange(
-                h
-                  ? lang === 'zh'
-                    ? '[ 档案卷宗 #01 / DOSSIER #01 ]'
-                    : '[ DOSSIER #01 ]'
-                  : null
-              )
-            }
-            onSelect={() => onDeskFileClick('file01')}
-          >
-            <DossierFolderMesh num="#01" status="normal" />
-          </InteractableProp>
-        )}
-
-        {activeDeskFiles.includes('file02') && (
-          <InteractableProp
-            restPosition={[0.68, 0.78, 0.09]}
-            restRotation={[0, -0.22, 0]}
-            isFocused={false}
-            onHoverChange={(h) =>
-              onHoverPropChange(
-                h
-                  ? lang === 'zh'
-                    ? '[ 档案卷宗 #02 / DOSSIER #02 ]'
-                    : '[ DOSSIER #02 ]'
-                  : null
-              )
-            }
-            onSelect={() => onDeskFileClick('file02')}
-          >
-            <DossierFolderMesh num="#02" status="normal" />
-          </InteractableProp>
-        )}
-
-        {activeDeskFiles.includes('file03') && (
-          <InteractableProp
-            restPosition={[0.78, 0.766, 0.01]}
-            restRotation={[0, -0.32, 0]}
-            isFocused={false}
-            onHoverChange={(h) =>
-              onHoverPropChange(
-                h
-                  ? lang === 'zh'
-                    ? '[ 档案卷宗 #03 / DOSSIER #03 ]'
-                    : '[ DOSSIER #03 ]'
-                  : null
-              )
-            }
-            onSelect={() => onDeskFileClick('file03')}
-          >
-            <DossierFolderMesh
-              num="#03"
-              status={actStage >= 2 ? 'decrypted' : 'locked'}
-            />
-          </InteractableProp>
-        )}
-
-        {activeDeskFiles.includes('file04') && (
-          <InteractableProp
-            restPosition={[0.42, 0.768, 0.18]}
-            restRotation={[0, -0.06, 0]}
-            isFocused={false}
-            onHoverChange={(h) =>
-              onHoverPropChange(
-                h
-                  ? lang === 'zh'
-                    ? '[ 档案卷宗 #04 / DOSSIER #04 ]'
-                    : '[ DOSSIER #04 ]'
-                  : null
-              )
-            }
-            onSelect={() => onDeskFileClick('file04')}
-          >
-            <DossierFolderMesh num="#04" status="decrypted" />
-          </InteractableProp>
-        )}
+        {/* TRUE 3D DESK WORKBENCH: 3D PAPERS, SINGLE UNIFIED MAGNIFIER, PEN, STICKY NOTES & CLIPS */}
+        <DeskWorkbench3D
+          lang={lang}
+          activeDeskFiles={activeDeskFiles}
+          hasMagnifierOnDesk={deskPropItems.includes('prop_magnifier')}
+          isDeskIdle={isDeskIdle}
+          isOverheadDocs={focusTarget === 'desk_docs'}
+          isMagnifierFocused={focusTarget === 'prop_magnifier'}
+          markerMode={markerMode}
+          redactedTargets={redactedTargets}
+          onEnterDocsFocus={() => onSelectFocus('desk_docs')}
+          onFocusMagnifier={() => onSelectFocus('prop_magnifier')}
+          onToggleMarkerMode={onToggleMarkerMode}
+          onMarkTargetRedacted={onMarkTargetRedacted}
+          onPenBadgeChange={onPenBadgeChange}
+          onHoverLabel={onHoverPropChange}
+        />
       </Canvas>
     </div>
   );
-};
+});

@@ -16,7 +16,6 @@ interface SubtitleHUDProps {
   brightness: number;
   onChangeBrightness: (value: number) => void;
   onToggleLang: () => void;
-  onExitFocus: () => void;
   onJumpActStage: (stage: ActStage) => void;
 }
 
@@ -33,10 +32,10 @@ export const SubtitleHUD: React.FC<SubtitleHUDProps> = ({
   brightness,
   onChangeBrightness,
   onToggleLang,
-  onExitFocus,
   onJumpActStage,
 }) => {
   const [devExpanded, setDevExpanded] = useState<boolean>(false);
+  const [gearOpen, setGearOpen] = useState<boolean>(false);
   const { ui } = getNarrativeBundle(lang);
   const isMonitorFocused = focusTarget === 'monitor';
   const showCorruptedOperator = lensBroken && endingARedactedCount < 2;
@@ -73,80 +72,73 @@ export const SubtitleHUD: React.FC<SubtitleHUDProps> = ({
         )}
       </div>
 
-      {/* Top-Right Minimalist Controls — HIDDEN while zoomed into CRT monitor */}
+      {/* Collapsed Corner Settings Gear (⚙) — HIDDEN while zoomed into CRT monitor */}
       {!isMonitorFocused && (
-        <div className="hud-top-right">
-          <span
-            className={`hud-operator-badge ${
-              showCorruptedOperator ? 'operator-corrupted' : ''
-            }`}
-          >
-            {showCorruptedOperator ? ui.operatorCorrupted : ui.operatorActive}
-          </span>
-
-          {focusTarget !== 'none' && (
-            <button
-              type="button"
-              className="hud-exit-pill"
-              onClick={() => {
-                soundEngine.playPaperRustle();
-                onExitFocus();
-              }}
-            >
-              {lang === 'zh'
-                ? '[ ESC / 右键退回桌面 ]'
-                : '[ ESC / RMB Return to Desk ]'}
-            </button>
-          )}
-
-          <div
-            className="hud-brightness-control"
-            title={
-              lang === 'zh'
-                ? '调节画面亮度（双击数值恢复默认 1.2x）'
-                : 'Adjust scene brightness (double-click value to reset 1.2x)'
-            }
-          >
-            <span className="hud-brightness-label" aria-hidden="true">
-              {lang === 'zh' ? '亮度' : 'LUX'}
-            </span>
-            <input
-              type="range"
-              className="hud-brightness-slider"
-              min={0.5}
-              max={2.0}
-              step={0.05}
-              value={brightness}
-              aria-label={lang === 'zh' ? '画面亮度' : 'Scene brightness'}
-              onChange={(e) => onChangeBrightness(parseFloat(e.target.value))}
-            />
-            <button
-              type="button"
-              className="hud-brightness-value"
-              onDoubleClick={() => onChangeBrightness(1.2)}
-            >
-              {(Number.isInteger(Math.round(brightness * 100) / 10)
-                ? brightness.toFixed(1)
-                : brightness.toFixed(2)) + 'x'}
-            </button>
-          </div>
-
+        <div className="hud-corner-gear-wrap">
           <button
             type="button"
-            className="hud-lang-btn"
+            className={`hud-gear-btn ${gearOpen ? 'open' : ''}`}
+            aria-label={lang === 'zh' ? '系统设置' : 'Settings'}
             onClick={() => {
               soundEngine.playKeyClick();
-              onToggleLang();
+              setGearOpen((v) => !v);
             }}
-            title="切换语言 / Switch Language"
           >
-            {lang === 'zh' ? '[中文 / EN]' : '[EN / 中文]'}
+            ⚙
           </button>
+
+          {gearOpen && (
+            <div className="hud-gear-popover">
+              <div
+                className={`hud-operator-badge ${
+                  showCorruptedOperator ? 'operator-corrupted' : ''
+                }`}
+              >
+                {showCorruptedOperator ? ui.operatorCorrupted : ui.operatorActive}
+              </div>
+
+              <div className="hud-brightness-control">
+                <span className="hud-brightness-label" aria-hidden="true">
+                  {lang === 'zh' ? '亮度' : 'LUX'}
+                </span>
+                <input
+                  type="range"
+                  className="hud-brightness-slider"
+                  min={0.5}
+                  max={2.0}
+                  step={0.05}
+                  value={brightness}
+                  aria-label={lang === 'zh' ? '画面亮度' : 'Scene brightness'}
+                  onChange={(e) => onChangeBrightness(parseFloat(e.target.value))}
+                />
+                <button
+                  type="button"
+                  className="hud-brightness-value"
+                  onDoubleClick={() => onChangeBrightness(1.2)}
+                >
+                  {(Number.isInteger(Math.round(brightness * 100) / 10)
+                    ? brightness.toFixed(1)
+                    : brightness.toFixed(2)) + 'x'}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className="hud-lang-btn"
+                onClick={() => {
+                  soundEngine.playKeyClick();
+                  onToggleLang();
+                }}
+              >
+                {lang === 'zh' ? '[中文 / EN]' : '[EN / 中文]'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Bottom Hover Preview Label (Concise Prop Name Prior to Clicking) */}
-      {!isMonitorFocused && focusTarget === 'none' && hoveredPropLabel && (
+      {/* Bottom Hover Preview Label (Concise Prop / Tool Name on Hover) */}
+      {!isMonitorFocused && hoveredPropLabel && (
         <div className="bottom-hover-preview-tag" aria-live="polite">
           {hoveredPropLabel}
         </div>

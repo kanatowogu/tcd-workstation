@@ -38,7 +38,7 @@ interface TcdOsDesktopProps {
   endingARedacted: EndingARedactId[];
   endingBSelection: 'E' | 'F' | null;
   peelStage: 0 | 1 | 2 | 3;
-  sessionSeconds: number;
+  isMonitorFocused: boolean;
   onToggleLang: () => void;
   onExitMonitor: () => void;
   onAcknowledgeShift: () => void;
@@ -211,7 +211,7 @@ function createInitialWindows(): Record<OsAppId, OsWindowState> {
   };
 }
 
-export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = ({
+export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   lang,
   actStage,
   isEffectiveLensBroken,
@@ -224,7 +224,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = ({
   endingARedacted,
   endingBSelection,
   peelStage,
-  sessionSeconds,
+  isMonitorFocused,
   onToggleLang,
   onExitMonitor,
   onAcknowledgeShift,
@@ -249,6 +249,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = ({
   const [activeApp, setActiveApp] = useState<OsAppId | null>('intranet');
   const [selectedIcon, setSelectedIcon] = useState<OsAppId | null>(null);
   const [startMenuOpen, setStartMenuOpen] = useState<boolean>(false);
+  const [sessionSeconds, setSessionSeconds] = useState<number>(0);
   const [clockText, setClockText] = useState<string>(() =>
     new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   );
@@ -266,11 +267,14 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = ({
           second: actStage >= 3 ? '2-digit' : undefined,
         })
       );
+      if (isMonitorFocused) {
+        setSessionSeconds((s) => s + 1);
+      }
     };
     tick();
-    const timer = window.setInterval(tick, 1000);
+    const timer = window.setInterval(tick, isMonitorFocused ? 1000 : 15000);
     return () => window.clearInterval(timer);
-  }, [actStage]);
+  }, [actStage, isMonitorFocused]);
 
   const openOrFocusApp = useCallback((appId: OsAppId) => {
     soundEngine.playKeyClick();
@@ -983,4 +987,4 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = ({
       </div>
     </div>
   );
-};
+});

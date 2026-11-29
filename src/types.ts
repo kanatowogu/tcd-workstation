@@ -18,7 +18,13 @@ export type DeskFileId =
   | 'file02'
   | 'file03'
   | 'file04'
-  | 'file05';
+  | 'file05'
+  | 'memo_requisition'
+  | 'memo_archive_index';
+
+export type DeskPropItemId = 'prop_magnifier' | 'prop_stamp';
+export type PocketItemId = 'prop_cassette' | 'prop_photo_scrap';
+export type TransferableItemId = DeskFileId | DeskPropItemId | PocketItemId;
 
 export type OsAppId =
   | 'intranet'
@@ -38,7 +44,16 @@ export type FocusTarget =
   | 'partition'
   | 'prop_lunchbox'
   | 'prop_mug'
-  | 'polaroid';
+  | 'polaroid'
+  | 'prop_magnifier'
+  | 'prop_cassette'
+  | 'prop_stamp'
+  | 'drawer_0'
+  | 'drawer_1'
+  | 'drawer_2'
+  | 'lock_drawer_1'
+  | 'lock_drawer_2'
+  | 'desk_docs';
 
 export interface GameState {
   // Core narrative progression milestones (decoupled from raw redaction counts)
@@ -68,6 +83,11 @@ export interface GameState {
   openDrawers: [boolean, boolean, boolean];
   isTapePlaying: boolean;
   activeDeskFiles: DeskFileId[];
+  drawerContents: [TransferableItemId[], TransferableItemId[], TransferableItemId[]];
+  deskPropItems: DeskPropItemId[];
+  pocketItems: PocketItemId[];
+  tapeCassetteInserted: boolean;
+  redactedDocTargets: string[];
 
   // Quote de-duplication
   lastResignQuoteIndex: number;

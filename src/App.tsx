@@ -1,19 +1,36 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DeskScene } from './components/DeskScene';
+import { PenBadgeScreenState } from './components/DeskWorkbench3D';
+import { PocketBar } from './components/PocketBar';
 import { TcdOsDesktop } from './components/os/TcdOsDesktop';
 import { SubtitleHUD } from './components/SubtitleHUD';
+import { TRANSFERABLE_ITEMS_CATALOG } from './data/bureaucraticDocs';
 import { getNarrativeBundle } from './data/narrativeAssets';
 import {
   ActStage,
   AuditOptionId,
   DeskFileId,
+  DeskPropItemId,
   EndingARedactId,
   FocusTarget,
   GameState,
   Language,
+  PocketItemId,
+  TransferableItemId,
   V2PropId,
 } from './types';
 import { soundEngine } from './utils/soundEngine';
+
+const DRAWER_PASSCODES: Record<1 | 2, number[]> = {
+  1: [0, 3, 0, 2],
+  2: [0, 4, 5, 1],
+};
+
+const isDeskPropItem = (id: TransferableItemId): id is DeskPropItemId =>
+  id === 'prop_magnifier' || id === 'prop_stamp';
+
+const isPocketItem = (id: TransferableItemId): id is PocketItemId =>
+  id === 'prop_cassette' || id === 'prop_photo_scrap';
 
 const INITIAL_GAME_STATE: GameState = {
   actStage: 1,
@@ -40,6 +57,15 @@ const INITIAL_GAME_STATE: GameState = {
   openDrawers: [false, false, false],
   isTapePlaying: false,
   activeDeskFiles: ['manual', 'file01', 'file02', 'file03'],
+  drawerContents: [
+    ['prop_magnifier', 'file04', 'prop_cassette'],
+    ['file05', 'memo_requisition', 'prop_photo_scrap'],
+    ['memo_archive_index', 'prop_stamp'],
+  ],
+  deskPropItems: [],
+  pocketItems: [],
+  tapeCassetteInserted: false,
+  redactedDocTargets: [],
 
   lastResignQuoteIndex: -1,
   lastIdleBanterIndex: -1,
@@ -82,7 +108,6 @@ export const App: React.FC = () => {
   const [focusTarget, setFocusTarget] = useState<FocusTarget>('none');
   const [voiceState, setVoiceState] = useState<InnerVoiceState>({ kind: 'wakeup' });
   const [subtitleLagging, setSubtitleLagging] = useState(false);
-  const [sessionSeconds, setSessionSeconds] = useState<number>(0);
   const [lastInteractionTick, setLastInteractionTick] = useState<number>(0);
 
   const [propClickCounts, setPropClickCounts] = useState<Record<V2PropId, number>>({
@@ -94,8 +119,22 @@ export const App: React.FC = () => {
 
   const [isDeskLampOn, setIsDeskLampOn] = useState<boolean>(true);
   const [hoveredPropLabel, setHoveredPropLabel] = useState<string | null>(null);
+  const [markerMode, setMarkerMode] = useState<boolean>(false);
+  const [penBadge, setPenBadge] = useState<PenBadgeScreenState>({
+    visible: false,
+    x: 0,
+    y: 0,
+  });
+  const [tapeInsertTrigger, setTapeInsertTrigger] = useState<number>(0);
+  const [dialDigits, setDialDigits] = useState<Record<1 | 2, number[]>>({
+    1: [0, 0, 0, 0],
+    2: [0, 0, 0, 0],
+  });
 
   const screenOverlayRef = useRef<HTMLDivElement>(null);
+  const worldDropHandlerRef = useRef<
+    ((itemId: PocketItemId, clientX: number, clientY: number) => void) | null
+  >(null);
   const peelTimersRef = useRef<number[]>([]);
 
   const bundle = getNarrativeBundle(lang);
@@ -128,20 +167,17 @@ export const App: React.FC = () => {
     }
   }, [brightness]);
 
-  // Clear world prop hover preview when entering focused inspection
+  // Clear world prop hover preview when entering focused inspection (except top-down drawers)
   useEffect(() => {
-    if (focusTarget !== 'none') {
+    if (
+      focusTarget !== 'none' &&
+      focusTarget !== 'drawer_0' &&
+      focusTarget !== 'drawer_1' &&
+      focusTarget !== 'drawer_2'
+    ) {
       setHoveredPropLabel(null);
     }
   }, [focusTarget]);
-
-  // Live session uptime counter for C:\302 and AUDIT_302 fourth-wall telemetry
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setSessionSeconds((s) => s + 1);
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   // Cleanup Branch B peel timers on unmount
   useEffect(() => {
@@ -204,14 +240,33 @@ export const App: React.FC = () => {
     [bumpInteraction]
   );
 
-  // Global Keyboard Shortcuts: ESC to step back from monitor/prop, Alt+1..4 for Dev Stage Switcher
+  // Global Keyboard Shortcuts: Layered ESC exit & Alt+1..4 for Dev Stage Switcher
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && focusTarget !== 'none') {
-        e.preventDefault();
-        soundEngine.playPaperRustle();
-        setFocusTarget('none');
-        return;
+      if (e.key === 'Escape') {
+        if (focusTarget !== 'none') {
+          e.preventDefault();
+          setMarkerMode(false);
+          setPenBadge({ visible: false, x: 0, y: 0 });
+          if (
+            focusTarget === 'drawer_0' ||
+            focusTarget === 'drawer_1' ||
+            focusTarget === 'drawer_2'
+          ) {
+            soundEngine.playDrawerSlide(false);
+            setGameState((prev) => ({ ...prev, openDrawers: [false, false, false] }));
+          } else {
+            soundEngine.playPaperRustle();
+          }
+          setFocusTarget('none');
+          return;
+        }
+        if (gameState.openDrawers.some(Boolean)) {
+          e.preventDefault();
+          soundEngine.playDrawerSlide(false);
+          setGameState((prev) => ({ ...prev, openDrawers: [false, false, false] }));
+          return;
+        }
       }
 
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
@@ -233,7 +288,7 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [focusTarget, handleJumpActStage]);
+  }, [focusTarget, gameState.openDrawers, handleJumpActStage]);
 
   // Idle Banter Timer (25–35s of inactivity when resting on desk)
   useEffect(() => {
@@ -417,7 +472,7 @@ export const App: React.FC = () => {
     [bumpInteraction]
   );
 
-  // Institutional Green 3-Tier Cabinet Drawer Handlers
+  // Institutional Green 3-Tier Cabinet Drawer Handlers (Top-Down 3D Inspection)
   const handleToggleDrawer = useCallback(
     (index: 0 | 1 | 2) => {
       bumpInteraction();
@@ -425,80 +480,190 @@ export const App: React.FC = () => {
       const nextOpen = !gameState.openDrawers[index];
       soundEngine.playDrawerSlide(nextOpen);
       setGameState((prev) => {
-        const nextArr: [boolean, boolean, boolean] = [...prev.openDrawers] as [
-          boolean,
-          boolean,
-          boolean,
-        ];
+        const nextArr: [boolean, boolean, boolean] = [false, false, false];
         nextArr[index] = nextOpen;
         return { ...prev, openDrawers: nextArr };
       });
+      setFocusTarget(
+        nextOpen
+          ? ((`drawer_${index}` as FocusTarget))
+          : 'none'
+      );
+      const drawerNamesZh = ['上层抽屉', '中层抽屉', '底层抽屉'];
+      const drawerNamesEn = ['Top Drawer', 'Middle Drawer', 'Bottom Drawer'];
       setVoiceState({
         kind: 'custom',
-        textZh: nextOpen
-          ? '抽屉滑轨有点生锈，里面放着几叠备用的牛皮纸档案卷宗。'
-          : '顺手把铁皮抽屉推回原位。',
-        textEn: nextOpen
-          ? 'The steel runner grates slightly. Several backup manila folders sit inside.'
-          : 'Pushed the steel drawer back flush.',
-        sourceZh: '绿色铁皮柜 #01-A',
-        sourceEn: 'CABINET #01-A',
+        textZh: nextOpen ? `拉开了${drawerNamesZh[index]}。` : `推回了${drawerNamesZh[index]}。`,
+        textEn: nextOpen ? `Opened ${drawerNamesEn[index]}.` : `Closed ${drawerNamesEn[index]}.`,
+        sourceZh: drawerNamesZh[index],
+        sourceEn: drawerNamesEn[index],
       });
     },
     [bumpInteraction, gameState.drawerLocks, gameState.openDrawers]
   );
 
-  const handleLockedDrawerRattle = useCallback(
+  const handleFocusLock = useCallback(
     (index: 1 | 2) => {
       bumpInteraction();
       soundEngine.playLockRattle();
-      const drawerCode = index === 1 ? '#02-B' : '#03-C';
-      setGameState((prev) => {
-        const key = `locked_drawer_${index}_act${prev.actStage}`;
-        const bump =
-          prev.actStage >= 2 && !prev.discoveredAnomalies.includes(key);
-        return {
-          ...prev,
-          awarenessScore: prev.awarenessScore + (bump ? 1 : 0),
-          discoveredAnomalies: bump
-            ? [...prev.discoveredAnomalies, key]
-            : prev.discoveredAnomalies,
-        };
-      });
-      setVoiceState({
-        kind: 'custom',
-        textZh:
-          isEffectiveLensBroken && index === 2
-            ? '铜锁纹丝不动，但铁皮门缝里却透出一股像烘干棉被一样暖烘烘的纸味。'
-            : `${drawerCode} 抽屉锁着，需要对应的三位密码或钥匙才能拉开。`,
-        textEn:
-          isEffectiveLensBroken && index === 2
-            ? 'The brass cylinder stays shut, yet a dry, cozy warmth radiates through the steel seam.'
-            : `Drawer ${drawerCode} is locked. A keycode is required to open it.`,
-        sourceZh: `铁皮柜 ${drawerCode}`,
-        sourceEn: `CABINET ${drawerCode}`,
-      });
-    },
-    [bumpInteraction, isEffectiveLensBroken]
-  );
-
-  const handleInspectDrawerFolder = useCallback(
-    (fileId: DeskFileId) => {
-      bumpInteraction();
-      soundEngine.playDossierDeliver();
       setGameState((prev) => ({
         ...prev,
-        activeDeskFiles: prev.activeDeskFiles.includes(fileId)
-          ? prev.activeDeskFiles
-          : [...prev.activeDeskFiles, fileId],
+        openDrawers: [false, false, false],
       }));
+      setFocusTarget(index === 1 ? 'lock_drawer_1' : 'lock_drawer_2');
       setVoiceState({
         kind: 'custom',
-        textZh: '把抽屉里的备用审计卷宗抽出来放到桌面上了，稍后在工作台核对。',
-        textEn:
-          'Pulled the backup audit folder from the drawer onto the desk for review.',
-        sourceZh: '档案抽屉 #01-A',
-        sourceEn: 'DRAWER #01-A',
+        textZh: index === 1 ? '黄铜四位密码锁。' : '黑铁四位密码锁。',
+        textEn: index === 1 ? '4-dial brass padlock.' : '4-dial iron padlock.',
+        sourceZh: index === 1 ? '黄铜密码锁' : '黑铁密码锁',
+        sourceEn: index === 1 ? 'Brass Padlock' : 'Iron Padlock',
+      });
+    },
+    [bumpInteraction]
+  );
+
+  const handleCommitDialDigit = useCallback(
+    (drawerIdx: 1 | 2, wheelIdx: number, digit: number) => {
+      bumpInteraction();
+      setDialDigits((prev) => {
+        const next = [...prev[drawerIdx]];
+        next[wheelIdx] = digit;
+        return { ...prev, [drawerIdx]: next };
+      });
+    },
+    [bumpInteraction]
+  );
+
+  const handleUnlockComplete = useCallback(
+    (drawerIdx: 1 | 2) => {
+      bumpInteraction();
+      const drawerNamesZh = ['上层抽屉', '中层抽屉', '底层抽屉'];
+      const drawerNamesEn = ['Top Drawer', 'Middle Drawer', 'Bottom Drawer'];
+      setGameState((prev) => {
+        const nextLocks = [...prev.drawerLocks] as [boolean, boolean, boolean];
+        nextLocks[drawerIdx] = false;
+        const nextUnlocked = prev.unlockedDrawers.includes(drawerIdx)
+          ? prev.unlockedDrawers
+          : [...prev.unlockedDrawers, drawerIdx];
+        const nextOpen: [boolean, boolean, boolean] = [false, false, false];
+        nextOpen[drawerIdx] = true;
+        return {
+          ...prev,
+          drawerLocks: nextLocks,
+          unlockedDrawers: nextUnlocked,
+          openDrawers: nextOpen,
+        };
+      });
+      soundEngine.playDrawerSlide(true);
+      setFocusTarget(`drawer_${drawerIdx}` as FocusTarget);
+      setVoiceState({
+        kind: 'custom',
+        textZh: `${drawerNamesZh[drawerIdx]}的挂锁落在了地上。`,
+        textEn: `The padlock unlatched and fell beside the cabinet.`,
+        sourceZh: drawerNamesZh[drawerIdx],
+        sourceEn: drawerNamesEn[drawerIdx],
+      });
+    },
+    [bumpInteraction]
+  );
+
+  const handleTakeOutFromDrawer = useCallback(
+    (drawerIdx: 0 | 1 | 2, itemId: TransferableItemId) => {
+      bumpInteraction();
+      const meta = TRANSFERABLE_ITEMS_CATALOG[itemId];
+      if (isDeskPropItem(itemId) || isPocketItem(itemId)) {
+        soundEngine.playKeyClick();
+      } else {
+        soundEngine.playPaperRustle();
+      }
+
+      setGameState((prev) => {
+        const nextContents = prev.drawerContents.map((list, idx) =>
+          idx === drawerIdx ? list.filter((x) => x !== itemId) : list
+        ) as [TransferableItemId[], TransferableItemId[], TransferableItemId[]];
+
+        if (isPocketItem(itemId)) {
+          const nextPocket = prev.pocketItems.includes(itemId)
+            ? prev.pocketItems
+            : [...prev.pocketItems, itemId];
+          return {
+            ...prev,
+            drawerContents: nextContents,
+            pocketItems: nextPocket,
+          };
+        }
+
+        if (isDeskPropItem(itemId)) {
+          const nextProps = prev.deskPropItems.includes(itemId)
+            ? prev.deskPropItems
+            : [...prev.deskPropItems, itemId];
+          return {
+            ...prev,
+            drawerContents: nextContents,
+            deskPropItems: nextProps,
+          };
+        }
+
+        const nextFiles = prev.activeDeskFiles.includes(itemId)
+          ? prev.activeDeskFiles
+          : [...prev.activeDeskFiles, itemId];
+        return {
+          ...prev,
+          drawerContents: nextContents,
+          activeDeskFiles: nextFiles,
+        };
+      });
+
+      setVoiceState({
+        kind: 'custom',
+        textZh: meta.descZh,
+        textEn: meta.descEn,
+        sourceZh: meta.titleZh,
+        sourceEn: meta.titleEn,
+      });
+    },
+    [bumpInteraction]
+  );
+
+  const handleDropItemToWorld = useCallback(
+    (itemId: PocketItemId, clientX: number, clientY: number) => {
+      worldDropHandlerRef.current?.(itemId, clientX, clientY);
+    },
+    []
+  );
+
+  const handleDropCassetteOnDeck = useCallback(() => {
+    bumpInteraction();
+    setGameState((prev) => ({
+      ...prev,
+      pocketItems: prev.pocketItems.filter((p) => p !== 'prop_cassette'),
+      tapeCassetteInserted: true,
+    }));
+    setTapeInsertTrigger((t) => t + 1);
+  }, [bumpInteraction]);
+
+  const handleCassetteInsertComplete = useCallback(() => {
+    soundEngine.playTapeMechanism(true);
+    setGameState((prev) => ({
+      ...prev,
+      isTapePlaying: true,
+    }));
+  }, []);
+
+  const handleToggleMarkerMode = useCallback(() => {
+    setMarkerMode((m) => !m);
+  }, []);
+
+  const handleMarkDocTargetRedacted = useCallback(
+    (targetId: string) => {
+      bumpInteraction();
+      setGameState((prev) => {
+        if (prev.redactedDocTargets.includes(targetId)) return prev;
+        return {
+          ...prev,
+          complianceScore: prev.complianceScore + 1,
+          redactedDocTargets: [...prev.redactedDocTargets, targetId],
+        };
       });
     },
     [bumpInteraction]
@@ -645,11 +810,23 @@ export const App: React.FC = () => {
     });
   }, [bumpInteraction, isEffectiveLensBroken, isPhase2Doubt]);
 
-  // Focus Selection on 3D Desk
-  const handleSelectFocus = (target: FocusTarget) => {
+  // Focus Selection on 3D Desk (memoized for DeskScene)
+  const handleSelectFocus = useCallback((target: FocusTarget) => {
     bumpInteraction();
-    if (target !== 'none') {
+    if (
+      target !== 'none' &&
+      target !== 'drawer_0' &&
+      target !== 'drawer_1' &&
+      target !== 'drawer_2'
+    ) {
       setHoveredPropLabel(null);
+    }
+    if (target === 'none') {
+      setGameState((prev) =>
+        prev.openDrawers.some(Boolean)
+          ? { ...prev, openDrawers: [false, false, false] }
+          : prev
+      );
     }
     setFocusTarget(target);
 
@@ -660,6 +837,22 @@ export const App: React.FC = () => {
 
     if (target !== 'none') {
       soundEngine.playPaperRustle();
+    }
+
+    if (
+      target === 'prop_magnifier' ||
+      target === 'prop_cassette' ||
+      target === 'prop_stamp'
+    ) {
+      const meta = TRANSFERABLE_ITEMS_CATALOG[target];
+      setVoiceState({
+        kind: 'custom',
+        textZh: meta.descZh,
+        textEn: meta.descEn,
+        sourceZh: meta.titleZh,
+        sourceEn: meta.titleEn,
+      });
+      return;
     }
 
     if (
@@ -725,7 +918,7 @@ export const App: React.FC = () => {
         lineIndex: currentCount,
       });
     }
-  };
+  }, [bumpInteraction, isEffectiveLensBroken, isPhase2Doubt, propClickCounts]);
 
   // Intranet Shift Handover Acknowledgement
   const handleAcknowledgeShift = () => {
@@ -902,6 +1095,9 @@ export const App: React.FC = () => {
     peelTimersRef.current = [];
     setGameState(INITIAL_GAME_STATE);
     setFocusTarget('none');
+    setMarkerMode(false);
+    setPenBadge({ visible: false, x: 0, y: 0 });
+    setDialDigits({ 1: [0, 0, 0, 0], 2: [0, 0, 0, 0] });
     setVoiceState({ kind: 'wakeup' });
     setPropClickCounts({
       prop_glass: 0,
@@ -910,6 +1106,25 @@ export const App: React.FC = () => {
       polaroid: 0,
     });
   };
+
+  const handleExitMonitor = useCallback(() => handleSelectFocus('none'), [handleSelectFocus]);
+  const handleEmitSubtitle = useCallback(
+    (text: string, source: string) => setVoiceState({ kind: 'direct', text, source }),
+    []
+  );
+  const handleConfirmOptionFToBranchB = useCallback(
+    () => triggerBranchBPeelSequence('F'),
+    []
+  );
+
+  const isPropInspecting =
+    focusTarget === 'prop_lunchbox' ||
+    focusTarget === 'prop_mug' ||
+    focusTarget === 'polaroid' ||
+    focusTarget === 'prop_magnifier' ||
+    focusTarget === 'prop_stamp';
+
+  const isDeskIdle = focusTarget === 'none';
 
   return (
     <div
@@ -920,25 +1135,23 @@ export const App: React.FC = () => {
       {/* Subtle 3% Film Grain & Soft Edge Vignette */}
       <div className="archival-grain-overlay" aria-hidden="true" />
 
-      {/* Dimmed Backdrop when Holding a 3D Prop in Front of Camera */}
-      {(focusTarget === 'prop_lunchbox' ||
-        focusTarget === 'prop_mug' ||
-        focusTarget === 'polaroid') && (
-        <div
-          className="prop-inspect-vignette"
-          onClick={() => handleSelectFocus('none')}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            handleSelectFocus('none');
-          }}
-        />
-      )}
+      {/* Dimmed Backdrop when Holding a 3D Prop in Front of Camera (pointer-events: none for 360° drag) */}
+      {isPropInspecting && <div className="prop-inspect-vignette" />}
+
+      {/* Auto-Hide Top-Edge Pocket Inventory Bar */}
+      <PocketBar
+        lang={lang}
+        items={gameState.pocketItems}
+        onDropItemToWorld={handleDropItemToWorld}
+        onHoverLabel={setHoveredPropLabel}
+      />
 
       {/* Fullscreen First-Person 3D Low-Poly Office Desk Scene */}
       <DeskScene
         lang={lang}
         actStage={gameState.actStage}
         focusTarget={focusTarget}
+        isDeskIdle={isDeskIdle}
         lensBroken={isEffectiveLensBroken}
         endingChoice={gameState.endingChoice}
         endingARedactedCount={
@@ -947,24 +1160,65 @@ export const App: React.FC = () => {
         brightness={brightness}
         drawerLocks={gameState.drawerLocks}
         openDrawers={gameState.openDrawers}
+        drawerContents={gameState.drawerContents}
+        dialDigits={dialDigits}
+        passcodes={DRAWER_PASSCODES}
         isTapePlaying={gameState.isTapePlaying}
+        tapeInsertTrigger={tapeInsertTrigger}
         isDeskLampOn={isDeskLampOn}
         activeDeskFiles={gameState.activeDeskFiles}
+        deskPropItems={gameState.deskPropItems}
+        markerMode={markerMode}
+        redactedTargets={gameState.redactedDocTargets}
         screenOverlayRef={screenOverlayRef}
+        worldDropHandlerRef={worldDropHandlerRef}
         onSelectFocus={handleSelectFocus}
-        onDeskFileClick={(fileId) => {
-          soundEngine.playPaperRustle();
-          setVoiceState({ kind: 'desk_file_phase2', fileId });
-        }}
         onToggleDrawer={handleToggleDrawer}
-        onLockedDrawerRattle={handleLockedDrawerRattle}
-        onInspectDrawerFolder={handleInspectDrawerFolder}
+        onFocusLock={handleFocusLock}
+        onCommitDialDigit={handleCommitDialDigit}
+        onUnlockComplete={handleUnlockComplete}
+        onPickDrawerItem={handleTakeOutFromDrawer}
         onToggleTape={handleToggleTape}
+        onCassetteInsertComplete={handleCassetteInsertComplete}
+        onDropCassetteOnDeck={handleDropCassetteOnDeck}
         onInspectPlant={handleInspectPlant}
         onToggleDeskLamp={handleToggleDeskLamp}
         onInspectCalendar={handleInspectCalendar}
+        onToggleMarkerMode={handleToggleMarkerMode}
+        onMarkTargetRedacted={handleMarkDocTargetRedacted}
+        onPenBadgeChange={setPenBadge}
         onHoverPropChange={setHoveredPropLabel}
       />
+
+      {/* Icon-Only [ALT] + [LMB] Micro-Badge Projected Beside 3D Marker Pen */}
+      {penBadge.visible && focusTarget === 'desk_docs' && !markerMode && (
+        <div
+          className="pen-shortcut-badge pen-world-badge"
+          style={{
+            left: `${penBadge.x - 96}px`,
+            top: `${penBadge.y - 16}px`,
+          }}
+          aria-hidden="true"
+        >
+          <span className="pixel-keycap">ALT</span>
+          <span className="badge-plus">+</span>
+          <svg className="pixel-mouse-icon" viewBox="0 0 14 18" width="14" height="18">
+            <rect
+              x="1"
+              y="1"
+              width="12"
+              height="16"
+              rx="4"
+              fill="#1f1c18"
+              stroke="#dfd7c8"
+              strokeWidth="1.5"
+            />
+            <rect x="2" y="2" width="4.5" height="6" rx="2" fill="#e8c86b" />
+            <line x1="7" y1="2" x2="7" y2="8.5" stroke="#dfd7c8" strokeWidth="1" />
+            <line x1="1.5" y1="8.5" x2="12.5" y2="8.5" stroke="#dfd7c8" strokeWidth="1" />
+          </svg>
+        </div>
+      )}
 
       {/* Continuously Projected Live 3D-Aligned CRT Screen Hosting TCD-OS v1.84 */}
       <div
@@ -985,28 +1239,26 @@ export const App: React.FC = () => {
           endingARedacted={gameState.endingARedacted}
           endingBSelection={gameState.endingBSelection}
           peelStage={gameState.peelStage}
-          sessionSeconds={sessionSeconds}
+          isMonitorFocused={focusTarget === 'monitor'}
           onToggleLang={toggleLanguage}
-          onExitMonitor={() => handleSelectFocus('none')}
+          onExitMonitor={handleExitMonitor}
           onAcknowledgeShift={handleAcknowledgeShift}
           onResignAttemptPreBroken={handleResignAttemptPreBroken}
           onLongPressStageHint={handleLongPressStageHint}
           onCompleteLongPressResign={handleCompleteLongPressResign}
           onLaunchAudit={handleLaunchAudit}
           onSelectAuditOption={handleSelectAuditOption}
-          onConfirmOptionFToBranchB={() => triggerBranchBPeelSequence('F')}
+          onConfirmOptionFToBranchB={handleConfirmOptionFToBranchB}
           onRedactEndingA={handleRedactEndingA}
           onDiscoverAnomaly={handleDiscoverAnomaly}
           onBumpCompliance={handleBumpCompliance}
-          onEmitSubtitle={(text, source) =>
-            setVoiceState({ kind: 'direct', text, source })
-          }
+          onEmitSubtitle={handleEmitSubtitle}
           onJumpActStage={handleJumpActStage}
           onResetGame={handleResetGame}
         />
       </div>
 
-      {/* Minimalist HUD: Hides Floating Panels in CRT Focus + Single Bottom-Edge Subtitle Line */}
+      {/* Minimalist HUD: Collapsed Corner Gear + Single Bottom-Edge Subtitle Line */}
       <SubtitleHUD
         lang={lang}
         actStage={gameState.actStage}
@@ -1022,7 +1274,6 @@ export const App: React.FC = () => {
         brightness={brightness}
         onChangeBrightness={setBrightness}
         onToggleLang={toggleLanguage}
-        onExitFocus={() => handleSelectFocus('none')}
         onJumpActStage={handleJumpActStage}
       />
     </div>

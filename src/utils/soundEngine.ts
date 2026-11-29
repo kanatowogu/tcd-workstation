@@ -298,6 +298,73 @@ class SoundEngine {
       // ignore
     }
   }
+
+  public playMarkerStroke() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const dur = 0.065;
+      const bufferSize = Math.floor(ctx.sampleRate * dur);
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.7));
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(900, now);
+      filter.frequency.linearRampToValueAtTime(550, now + dur);
+      filter.Q.setValueAtTime(1.8, now);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.045, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(now);
+    } catch {
+      // ignore
+    }
+  }
+
+  public playLockUnlock() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const ping = ctx.createOscillator();
+      const pingGain = ctx.createGain();
+      ping.type = 'triangle';
+      ping.frequency.setValueAtTime(420, now);
+      ping.frequency.exponentialRampToValueAtTime(780, now + 0.065);
+      pingGain.gain.setValueAtTime(0.09, now);
+      pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      ping.connect(pingGain);
+      pingGain.connect(ctx.destination);
+      ping.start(now);
+      ping.stop(now + 0.085);
+
+      const clunk = ctx.createOscillator();
+      const clunkGain = ctx.createGain();
+      clunk.type = 'sine';
+      clunk.frequency.setValueAtTime(140, now + 0.04);
+      clunk.frequency.exponentialRampToValueAtTime(60, now + 0.14);
+      clunkGain.gain.setValueAtTime(0.14, now + 0.04);
+      clunkGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      clunk.connect(clunkGain);
+      clunkGain.connect(ctx.destination);
+      clunk.start(now + 0.04);
+      clunk.stop(now + 0.16);
+    } catch {
+      // ignore
+    }
+  }
 }
 
 export const soundEngine = new SoundEngine();
