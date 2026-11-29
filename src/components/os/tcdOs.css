@@ -2239,7 +2239,6 @@
 
 .tcd-os-crt-screen {
   border-radius: 12px;
-  filter: contrast(1.03) saturate(1.05);
 }
 
 /* Faint RGB Phosphor Aperture Grille / Shadow Mask */
@@ -2306,7 +2305,7 @@
 .hc-stg-shell {
   display: flex;
   height: 100%;
-  background: #1c2436;
+  background: #0a1020;
   color: #f4f6fc;
 }
 
@@ -2315,29 +2314,59 @@
   width: 384px;
   height: 468px;
   flex-shrink: 0;
-  border-right: 3px solid #394868;
-  background: #4ca3e8;
+  border-right: 2px solid #3c4f7a;
+  background: #060c1d;
+  overflow: hidden;
 }
 
 .hc-playfield-canvas {
   display: block;
   width: 384px;
   height: 468px;
-  image-rendering: pixelated;
+  transform: translateZ(0);
+  will-change: contents;
 }
 
 .hc-boss-banner {
   position: absolute;
-  top: 34px;
+  top: 28px;
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(168, 24, 52, 0.92);
+  background: rgba(138, 18, 46, 0.92);
   color: #fff6d6;
-  border: 2px solid #ffe066;
-  padding: 4px 12px;
+  border: 1.5px solid #ffe066;
+  padding: 4px 14px;
   font-size: 12px;
   font-weight: 700;
+  letter-spacing: 0.08em;
   white-space: nowrap;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
+}
+
+.hc-spell-banner {
+  position: absolute;
+  top: 24px;
+  right: 8px;
+  background: linear-gradient(90deg, rgba(16, 8, 28, 0.15) 0%, rgba(128, 16, 48, 0.92) 28%, rgba(72, 10, 34, 0.95) 100%);
+  color: #ffe8a8;
+  border-bottom: 1.5px solid #ff6b98;
+  padding: 3px 10px 3px 22px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  text-shadow: 1px 1px 2px #000000;
+}
+
+.hc-fps-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgba(210, 226, 255, 0.72);
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.85);
+  pointer-events: none;
 }
 
 .hc-sidebar-hud {
@@ -2345,47 +2374,54 @@
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  background: linear-gradient(180deg, #24304c 0%, #182034 100%);
+  gap: 8px;
+  background: radial-gradient(circle at 80% 10%, #1d2c54 0%, #111a33 58%, #0a1022 100%);
+  border-left: 1px solid rgba(255, 224, 128, 0.18);
 }
 
 .hc-title-crest {
   font-family: var(--font-serif-doc);
   font-size: 16px;
   font-weight: 900;
-  color: #ffe066;
-  text-shadow: 2px 2px 0 #101420;
-  border-bottom: 2px solid #4c628c;
+  color: #ffe27a;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
+  border-bottom: 1.5px solid rgba(255, 224, 128, 0.42);
   padding-bottom: 5px;
 }
 
 .hc-stage-tag {
   font-size: 10.5px;
-  color: #a8c8f0;
-  margin-top: -4px;
+  color: #9ec0f2;
+  margin-top: -3px;
+  letter-spacing: 0.04em;
 }
 
 .hc-stat-block {
-  background: rgba(12, 18, 30, 0.55);
-  border: 1px solid #3c5076;
+  background: rgba(6, 10, 22, 0.65);
+  border: 1px solid #2b3e68;
+  border-left: 3px solid #6b88c4;
   padding: 5px 8px;
 }
 
 .hc-stat-label {
-  font-size: 10px;
-  color: #9cb8dc;
+  font-size: 9.5px;
+  color: #8eaad6;
+  letter-spacing: 0.06em;
 }
 
 .hc-stat-val {
   font-size: 14px;
   font-weight: 700;
-  color: #ffffff;
+  color: #f4f7ff;
+  font-variant-numeric: tabular-nums;
 }
 
 .hc-stat-val.hearts {
-  color: #ff6b8a;
+  color: #ff5988;
+  text-shadow: 0 0 6px rgba(255, 64, 120, 0.45);
 }
 
 .hc-stat-val.stars {
   color: #ffe066;
+  text-shadow: 0 0 6px rgba(255, 210, 64, 0.45);
 }

@@ -940,6 +940,16 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
     focusTarget === 'drawer_1' ||
     focusTarget === 'drawer_2';
 
+  const [pause3DLoop, setPause3DLoop] = useState(false);
+
+  useEffect(() => {
+    if (focusTarget === 'monitor' || focusTarget === 'desk_docs') {
+      const timer = window.setTimeout(() => setPause3DLoop(true), 950);
+      return () => window.clearTimeout(timer);
+    }
+    setPause3DLoop(false);
+  }, [focusTarget]);
+
   return (
     <div
       className="three-canvas-container"
@@ -956,6 +966,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
       }}
     >
       <Canvas
+        frameloop={pause3DLoop ? 'demand' : 'always'}
         shadows
         dpr={[1, 1.5]}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
