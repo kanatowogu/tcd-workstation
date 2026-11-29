@@ -22,12 +22,11 @@ import { DeskWorkbench3D, PenBadgeScreenState } from './DeskWorkbench3D';
 import {
   CoffeeMugMesh,
   DeskCalendarMesh,
-  DeskClutterGroup,
   FilingCabinetMesh,
   InteractableProp,
   LunchboxMesh,
+  MagnifyingGlassMesh,
   OfficialStampMesh,
-  PolaroidPhotoMesh,
   TapeRecorderMesh,
   VintageDeskLampMesh,
 } from './InteractableProp';
@@ -51,6 +50,9 @@ interface DeskSceneProps {
   isDeskLampOn: boolean;
   activeDeskFiles: DeskFileId[];
   deskPropItems: DeskPropItemId[];
+  magnifierOnDesk: boolean;
+  deskBiscuitsCount: number;
+  chuteProcessing: boolean;
   markerMode: boolean;
   redactedTargets: string[];
   screenOverlayRef: React.RefObject<HTMLDivElement>;
@@ -66,6 +68,8 @@ interface DeskSceneProps {
   onToggleTape: () => void;
   onCassetteInsertComplete: () => void;
   onDropCassetteOnDeck: () => void;
+  onDropMagnifierOnDesk: () => void;
+  onDropConsumableToConsume: (itemId: PocketItemId) => void;
   onInspectPlant: () => void;
   onToggleDeskLamp: () => void;
   onInspectCalendar: () => void;
@@ -711,20 +715,45 @@ const FrostedPartitionMesh: React.FC<{
 };
 
 /* ============================================================================
-   WORLD DROP RAYCAST BRIDGE (PocketBar Drag -> 3D Tape Deck)
+   WORLD DROP RAYCAST BRIDGE (PocketBar Drag -> 3D Tape Deck / Desk / Consume)
    ============================================================================ */
 const WorldDropBridge: React.FC<{
   worldDropHandlerRef: React.MutableRefObject<
     ((itemId: PocketItemId, clientX: number, clientY: number) => void) | null
   >;
   onDropCassetteOnDeck: () => void;
-}> = ({ worldDropHandlerRef, onDropCassetteOnDeck }) => {
+  onDropMagnifierOnDesk: () => void;
+  onDropConsumableToConsume: (itemId: PocketItemId) => void;
+}> = ({
+  worldDropHandlerRef,
+  onDropCassetteOnDeck,
+  onDropMagnifierOnDesk,
+  onDropConsumableToConsume,
+}) => {
   const { camera, scene, gl } = useThree();
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const ndc = useMemo(() => new THREE.Vector2(), []);
 
   useEffect(() => {
     worldDropHandlerRef.current = (itemId, clientX, clientY) => {
+      if (
+        itemId === 'item_biscuits' ||
+        itemId === 'item_mints' ||
+        itemId === 'item_coffee'
+      ) {
+        if (clientY > 110) {
+          onDropConsumableToConsume(itemId);
+        }
+        return;
+      }
+
+      if (itemId === 'prop_magnifier') {
+        if (clientY > 110) {
+          onDropMagnifierOnDesk();
+        }
+        return;
+      }
+
       if (itemId !== 'prop_cassette') return;
       const rect = gl.domElement.getBoundingClientRect();
       ndc.set(
@@ -747,9 +776,101 @@ const WorldDropBridge: React.FC<{
     return () => {
       worldDropHandlerRef.current = null;
     };
-  }, [camera, scene, gl, ndc, raycaster, worldDropHandlerRef, onDropCassetteOnDeck]);
+  }, [
+    camera,
+    scene,
+    gl,
+    ndc,
+    raycaster,
+    worldDropHandlerRef,
+    onDropCassetteOnDeck,
+    onDropMagnifierOnDesk,
+    onDropConsumableToConsume,
+  ]);
 
   return null;
+};
+
+/* ============================================================================
+   3D PNEUMATIC CHUTE RECEIVER TUBE (Right Edge of Desk)
+   ============================================================================ */
+const PneumaticChute3D: React.FC<{
+  processing: boolean;
+  lang: Language;
+  interactionEnabled: boolean;
+  onSelect: () => void;
+  onHoverLabel?: (label: string | null) => void;
+}> = ({ processing, lang, interactionEnabled, onSelect, onHoverLabel }) => {
+  const [hovered, setHovered] = useState(false);
+  const bodyRef = useRef<THREE.Group>(null);
+
+  useFrame((state) => {
+    if (!bodyRef.current) return;
+    if (processing) {
+      const t = state.clock.elapsedTime;
+      bodyRef.current.position.x = 0.92 + Math.sin(t * 58) * 0.0025;
+      bodyRef.current.position.z = 0.14 + Math.cos(t * 48) * 0.0025;
+    } else {
+      bodyRef.current.position.x = 0.92;
+      bodyRef.current.position.z = 0.14;
+    }
+  });
+
+  return (
+    <group
+      ref={bodyRef}
+      position={[0.92, 0.76, 0.14]}
+      onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+        e.stopPropagation();
+        if (!interactionEnabled) return;
+        setHovered(true);
+        onHoverLabel?.(lang === 'zh' ? '气动投递管' : 'Pneumatic Chute');
+        document.body.style.cursor = 'pointer';
+      }}
+      onPointerOut={(e: ThreeEvent<PointerEvent>) => {
+        e.stopPropagation();
+        setHovered(false);
+        if (interactionEnabled) onHoverLabel?.(null);
+        document.body.style.cursor = 'default';
+      }}
+      onClick={(e: ThreeEvent<MouseEvent>) => {
+        e.stopPropagation();
+        if (!interactionEnabled) return;
+        onSelect();
+      }}
+    >
+      {/* Heavy Steel Receiver Base */}
+      <mesh position={[0, 0.06, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.18, 0.12, 0.22]} />
+        <meshStandardMaterial
+          color={hovered ? '#4d534f' : '#353a37'}
+          roughness={0.55}
+          metalness={0.45}
+          flatShading
+        />
+      </mesh>
+      {/* Angled Intake Lip */}
+      <mesh position={[-0.07, 0.11, 0]} rotation={[0, 0, 0.35]} castShadow>
+        <boxGeometry args={[0.08, 0.04, 0.16]} />
+        <meshStandardMaterial color="#1d201e" roughness={0.7} metalness={0.4} flatShading />
+      </mesh>
+      {/* Brass Collar Ring */}
+      <mesh position={[0.01, 0.135, -0.02]}>
+        <cylinderGeometry args={[0.056, 0.056, 0.024, 10]} />
+        <meshStandardMaterial color="#9c8248" metalness={0.75} roughness={0.35} flatShading />
+      </mesh>
+      {/* Vertical Pneumatic Tube Extending Upward */}
+      <mesh position={[0.01, 0.56, -0.02]} castShadow>
+        <cylinderGeometry args={[0.046, 0.046, 0.84, 10]} />
+        <meshStandardMaterial color="#595e5b" metalness={0.62} roughness={0.42} flatShading />
+      </mesh>
+      {/* Status LED */}
+      <mesh position={[-0.091, 0.075, 0.06]}>
+        <boxGeometry args={[0.008, 0.014, 0.014]} />
+        <meshBasicMaterial color={processing ? '#f0b840' : '#6ee07c'} />
+      </mesh>
+    </group>
+  );
 };
 
 /* ============================================================================
@@ -774,6 +895,9 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   isDeskLampOn,
   activeDeskFiles,
   deskPropItems,
+  magnifierOnDesk,
+  deskBiscuitsCount,
+  chuteProcessing,
   markerMode,
   redactedTargets,
   screenOverlayRef,
@@ -787,6 +911,8 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   onToggleTape,
   onCassetteInsertComplete,
   onDropCassetteOnDeck,
+  onDropMagnifierOnDesk,
+  onDropConsumableToConsume,
   onInspectPlant,
   onToggleDeskLamp,
   onInspectCalendar,
@@ -817,6 +943,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   return (
     <div
       className="three-canvas-container"
+      style={{ pointerEvents: focusTarget === 'desk_docs' ? 'none' : 'auto' }}
       onContextMenu={(e) => {
         e.preventDefault();
         if (focusTarget === 'desk_docs' && markerMode) {
@@ -847,6 +974,8 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         <WorldDropBridge
           worldDropHandlerRef={worldDropHandlerRef}
           onDropCassetteOnDeck={onDropCassetteOnDeck}
+          onDropMagnifierOnDesk={onDropMagnifierOnDesk}
+          onDropConsumableToConsume={onDropConsumableToConsume}
         />
         <CameraController
           focusTarget={focusTarget}
@@ -969,10 +1098,55 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             />
           </mesh>
 
-          {/* Dark Matte Desk Pad */}
-          <mesh position={[0.06, 0.763, 0.14]} receiveShadow>
+          {/* Dark Matte Desk Pad (clickable to enter Overhead Desk view) */}
+          <mesh
+            position={[0.06, 0.763, 0.14]}
+            receiveShadow
+            onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+              if (!isDeskIdle) return;
+              e.stopPropagation();
+              onHoverPropChange(lang === 'zh' ? '桌面工作区' : 'Work Desk');
+              document.body.style.cursor = 'pointer';
+            }}
+            onPointerOut={(e: ThreeEvent<PointerEvent>) => {
+              e.stopPropagation();
+              if (isDeskIdle) onHoverPropChange(null);
+              document.body.style.cursor = 'default';
+            }}
+            onClick={(e: ThreeEvent<MouseEvent>) => {
+              if (!isDeskIdle) return;
+              e.stopPropagation();
+              onSelectFocus('desk_docs');
+            }}
+          >
             <boxGeometry args={[1.42, 0.006, 0.82]} />
             <meshStandardMaterial color="#161412" roughness={0.85} flatShading />
+          </mesh>
+
+          {/* Stable 3D Arthur Yellow Sticky Note on Left Side of Desk Mat */}
+          <mesh
+            position={[-0.44, 0.769, 0.18]}
+            rotation={[-Math.PI / 2, 0, -0.08]}
+            receiveShadow
+            onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+              if (!isDeskIdle) return;
+              e.stopPropagation();
+              onHoverPropChange(lang === 'zh' ? 'Arthur 的便签' : "Arthur's Sticky Note");
+              document.body.style.cursor = 'pointer';
+            }}
+            onPointerOut={(e: ThreeEvent<PointerEvent>) => {
+              e.stopPropagation();
+              if (isDeskIdle) onHoverPropChange(null);
+              document.body.style.cursor = 'default';
+            }}
+            onClick={(e: ThreeEvent<MouseEvent>) => {
+              if (!isDeskIdle) return;
+              e.stopPropagation();
+              onSelectFocus('desk_docs');
+            }}
+          >
+            <planeGeometry args={[0.085, 0.085]} />
+            <meshStandardMaterial color="#eadb89" roughness={0.88} />
           </mesh>
 
           {/* Left & Right Desk Drawer Pedestals */}
@@ -1063,8 +1237,109 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           onHoverLabel={onHoverPropChange}
         />
 
-        {/* LIVED-IN DESK CLUTTER: METALLIC PAPERCLIPS & YELLOWING STICKY NOTES */}
-        <DeskClutterGroup />
+        {/* 3D PNEUMATIC CHUTE RECEIVER ON RIGHT EDGE OF DESK */}
+        <PneumaticChute3D
+          processing={chuteProcessing}
+          lang={lang}
+          interactionEnabled={isDeskIdle}
+          onSelect={() => onSelectFocus('desk_docs')}
+          onHoverLabel={onHoverPropChange}
+        />
+
+        {/* LITTLE REED BISCUITS PACK (6/10) ON FRONT-LEFT DESK MAT */}
+        {deskBiscuitsCount > 0 && (
+          <group
+            position={[-0.44, 0.774, 0.36]}
+            rotation={[0, 0.18, 0]}
+            onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+              if (!isDeskIdle) return;
+              e.stopPropagation();
+              onHoverPropChange(lang === 'zh' ? '小芦苇饼干' : 'Little Reed Biscuits');
+              document.body.style.cursor = 'pointer';
+            }}
+            onPointerOut={(e: ThreeEvent<PointerEvent>) => {
+              e.stopPropagation();
+              if (isDeskIdle) onHoverPropChange(null);
+              document.body.style.cursor = 'default';
+            }}
+            onClick={(e: ThreeEvent<MouseEvent>) => {
+              if (!isDeskIdle) return;
+              e.stopPropagation();
+              onSelectFocus('desk_docs');
+            }}
+          >
+            <mesh castShadow receiveShadow>
+              <boxGeometry args={[0.11, 0.022, 0.076]} />
+              <meshStandardMaterial color="#d8c398" roughness={0.78} flatShading />
+            </mesh>
+            <mesh position={[0, 0.012, -0.02]}>
+              <boxGeometry args={[0.106, 0.002, 0.026]} />
+              <meshStandardMaterial color="#2b425c" roughness={0.65} flatShading />
+            </mesh>
+          </group>
+        )}
+
+        {/* PHYSICAL FAMILY PHOTOGRAPH ON DESK MAT */}
+        <group
+          position={[-0.14, 0.771, 0.33]}
+          rotation={[0, -0.14, 0]}
+          onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+            if (!isDeskIdle) return;
+            e.stopPropagation();
+            onHoverPropChange(lang === 'zh' ? '家庭合影' : 'Family Photograph');
+            document.body.style.cursor = 'pointer';
+          }}
+          onPointerOut={(e: ThreeEvent<PointerEvent>) => {
+            e.stopPropagation();
+            if (isDeskIdle) onHoverPropChange(null);
+            document.body.style.cursor = 'default';
+          }}
+          onClick={(e: ThreeEvent<MouseEvent>) => {
+            if (!isDeskIdle) return;
+            e.stopPropagation();
+            onSelectFocus('desk_docs');
+          }}
+        >
+          <mesh castShadow receiveShadow>
+            <boxGeometry args={[0.115, 0.004, 0.135]} />
+            <meshStandardMaterial color="#dfd6c3" roughness={0.75} flatShading />
+          </mesh>
+          <mesh position={[0, 0.003, -0.01]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[0.095, 0.092]} />
+            <meshStandardMaterial color="#3b332b" roughness={0.6} />
+          </mesh>
+          {/* Glossy black physical paint over left face */}
+          <mesh position={[-0.024, 0.0038, -0.024]}>
+            <cylinderGeometry args={[0.014, 0.016, 0.001, 8]} />
+            <meshStandardMaterial color="#090808" roughness={0.18} metalness={0.15} />
+          </mesh>
+        </group>
+
+        {/* PLACED 3D MAGNIFYING GLASS ON DESK MAT */}
+        {magnifierOnDesk && (
+          <group
+            position={[-0.26, 0.768, 0.24]}
+            rotation={[0, 0.55, 0]}
+            onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+              if (!isDeskIdle) return;
+              e.stopPropagation();
+              onHoverPropChange(lang === 'zh' ? '放大镜' : 'Magnifying Glass');
+              document.body.style.cursor = 'pointer';
+            }}
+            onPointerOut={(e: ThreeEvent<PointerEvent>) => {
+              e.stopPropagation();
+              if (isDeskIdle) onHoverPropChange(null);
+              document.body.style.cursor = 'default';
+            }}
+            onClick={(e: ThreeEvent<MouseEvent>) => {
+              if (!isDeskIdle) return;
+              e.stopPropagation();
+              onSelectFocus('desk_docs');
+            }}
+          >
+            <MagnifyingGlassMesh />
+          </group>
+        )}
 
         {/* DESKTOP LOW-POLY CASSETTE TAPE RECORDER (Back-Right Desk Corner) */}
         <TapeRecorderMesh
@@ -1080,29 +1355,6 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           onToggleTape={onToggleTape}
           onHoverLabel={onHoverPropChange}
         />
-
-        {/* REPOSITIONED FAMILY_PHOTO ON CABINET SIDE WALL (Clear of Monitor & Desk) */}
-        <InteractableProp
-          restPosition={[-0.892, 1.04, -0.02]}
-          restRotation={[0, Math.PI / 2 + 0.08, 0.02]}
-          hoverOffset={[0.015, 0.01, 0]}
-          showWorldPrompt={showWorldPrompts}
-          inspectPosition={[0, 1.37, 1.48]}
-          inspectRotation={[0.04, 0, 0]}
-          inspectScale={1.55}
-          isFocused={focusTarget === 'polaroid'}
-          interactionEnabled={isDeskIdle}
-          onHoverChange={(h) =>
-            onHoverPropChange(
-              h ? (lang === 'zh' ? '拍立得照片' : 'Polaroid Photo') : null
-            )
-          }
-          onSelect={() =>
-            onSelectFocus(focusTarget === 'polaroid' ? 'none' : 'polaroid')
-          }
-        >
-          <PolaroidPhotoMesh lensBroken={lensBroken} />
-        </InteractableProp>
 
         {/* DESK PROPS (360° ORBIT + BOUNDED SCROLL ZOOM) */}
         <InteractableProp
@@ -1173,18 +1425,18 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           </InteractableProp>
         )}
 
-        {/* TRUE 3D DESK WORKBENCH: 3D PAPERS, SINGLE UNIFIED MAGNIFIER, PEN, STICKY NOTES & CLIPS */}
+        {/* TRUE 3D DESK WORKBENCH: 3D PAPERS, PEN & STICKY NOTES */}
         <DeskWorkbench3D
           lang={lang}
           activeDeskFiles={activeDeskFiles}
-          hasMagnifierOnDesk={deskPropItems.includes('prop_magnifier')}
+          hasMagnifierOnDesk={false}
           isDeskIdle={isDeskIdle}
-          isOverheadDocs={focusTarget === 'desk_docs'}
-          isMagnifierFocused={focusTarget === 'prop_magnifier'}
+          isOverheadDocs={false}
+          isMagnifierFocused={false}
           markerMode={markerMode}
           redactedTargets={redactedTargets}
           onEnterDocsFocus={() => onSelectFocus('desk_docs')}
-          onFocusMagnifier={() => onSelectFocus('prop_magnifier')}
+          onFocusMagnifier={() => onSelectFocus('desk_docs')}
           onToggleMarkerMode={onToggleMarkerMode}
           onMarkTargetRedacted={onMarkTargetRedacted}
           onPenBadgeChange={onPenBadgeChange}

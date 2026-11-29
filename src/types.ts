@@ -23,13 +23,90 @@ export type DeskFileId =
   | 'memo_archive_index';
 
 export type DeskPropItemId = 'prop_magnifier' | 'prop_stamp';
-export type PocketItemId = 'prop_cassette' | 'prop_photo_scrap';
+export type ConsumableItemId = 'item_biscuits' | 'item_mints' | 'item_coffee';
+export type PocketItemId =
+  | 'prop_cassette'
+  | 'prop_photo_scrap'
+  | 'prop_magnifier'
+  | ConsumableItemId;
 export type TransferableItemId = DeskFileId | DeskPropItemId | PocketItemId;
+
+export type Ch01DocId = 'd101' | 'd102' | 'd103';
+export type Ch01RefId = 'ref101' | 'ref102';
+export type DeskSurfaceItemId =
+  | Ch01DocId
+  | Ch01RefId
+  | 'arthur_note'
+  | 'family_photo'
+  | 'desk_biscuits';
+
+export type CorrectionTagCategory =
+  | 'figures'
+  | 'dates'
+  | 'personnel'
+  | 'events'
+  | 'images'
+  | 'other';
+
+export interface PocketInventoryEntry {
+  id: PocketItemId;
+  count: number;
+}
+
+export interface RedactionStroke {
+  id: string;
+  points: Array<{ x: number; y: number }>;
+  width: number;
+}
+
+export interface CorrectionTagCard {
+  id: string;
+  categories: CorrectionTagCategory[];
+  attachedDocId: Ch01DocId | null;
+  x: number;
+  y: number;
+  zIndex: number;
+}
+
+export interface FeedbackSlip {
+  kind:
+    | 'missing_redaction'
+    | 'missing_tag'
+    | 'wrong_category'
+    | 'excessive_redaction';
+  textZh: string;
+  textEn: string;
+  surveillanceNoteZh?: string;
+  surveillanceNoteEn?: string;
+  handwritten?: boolean;
+}
+
+export interface DossierRuntimeState {
+  status: 'pending' | 'processing' | 'approved';
+  attempts: number;
+  feedbackSlip: FeedbackSlip | null;
+}
+
+export interface DeskItemPos {
+  x: number;
+  y: number;
+  zIndex: number;
+  rot: number;
+}
+
+export type ActiveChuteOp =
+  | null
+  | { kind: 'submission'; docId: Ch01DocId }
+  | { kind: 'delivery'; itemId: ConsumableItemId };
 
 export type OsAppId =
   | 'intranet'
   | 'mydocs'
   | 'pictures'
+  | 'archivedb'
+  | 'commissary'
+  | 'pony'
+  | 'paint'
   | 'notepad'
   | 'calc'
   | 'recycle'
@@ -92,4 +169,24 @@ export interface GameState {
   // Quote de-duplication
   lastResignQuoteIndex: number;
   lastIdleBanterIndex: number;
+
+  // Chapter 01 Vertical Slice State
+  pocketInventory: PocketInventoryEntry[];
+  hasAcquiredPocketItem: boolean;
+  magnifierOnDesk: boolean;
+  magnifierDeskPos: { x: number; y: number };
+  deskBiscuitsCount: number;
+  deskLayout: Record<DeskSurfaceItemId, DeskItemPos>;
+  redactionHistory: Record<Ch01DocId, RedactionStroke[]>;
+  lastMarkedDocId: Ch01DocId | null;
+  tagCards: CorrectionTagCard[];
+  dossiers: Record<Ch01DocId, DossierRuntimeState>;
+  workCredits: number;
+  cumulativeErrors: number;
+  discretionaryArthurRemark: 'undecided' | 'kept' | 'redacted';
+  activeChuteOp: ActiveChuteOp;
+  cassettePlayed: boolean;
+  stgCrashedAndRemoved: boolean;
+  ch01Completed: boolean;
+  ch01ModalOpen: boolean;
 }

@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getNarrativeBundle } from '../../data/narrativeAssets';
 import {
   ActStage,
+  ActiveChuteOp,
   AuditOptionId,
+  ConsumableItemId,
   EndingARedactId,
   Language,
   OsAppId,
@@ -10,10 +12,14 @@ import {
 import { soundEngine } from '../../utils/soundEngine';
 import { EvidenceArtwork } from '../EvidenceArtwork';
 import { CalcApp, NotepadApp } from './apps/AccessoriesApps';
+import { ArchiveDbApp } from './apps/ArchiveDbApp';
 import { Audit302App } from './apps/Audit302App';
+import { CommissaryApp } from './apps/CommissaryApp';
 import { IntranetApp } from './apps/IntranetApp';
 import { MyDocsApp } from './apps/MyDocsApp';
+import { PaintApp } from './apps/PaintApp';
 import { PicturesApp } from './apps/PicturesApp';
+import { PonyStgApp } from './apps/PonyStgApp';
 import { RecycleBinApp, SysMonApp } from './apps/SystemApps';
 import {
   DesktopIconDef,
@@ -22,6 +28,7 @@ import {
   VIRTUAL_CRT_H,
   VIRTUAL_CRT_W,
 } from './osTypes';
+import { PixelAppIcon } from './PixelIcons';
 import { RetroWindow } from './RetroWindow';
 import './tcdOs.css';
 
@@ -39,6 +46,11 @@ interface TcdOsDesktopProps {
   endingBSelection: 'E' | 'F' | null;
   peelStage: 0 | 1 | 2 | 3;
   isMonitorFocused: boolean;
+  workCredits: number;
+  activeChuteOp: ActiveChuteOp;
+  stgCrashedAndRemoved: boolean;
+  onPurchaseCommissaryItem: (itemId: ConsumableItemId, cost: number) => void;
+  onStgCrashedAndRemoved: () => void;
   onToggleLang: () => void;
   onExitMonitor: () => void;
   onAcknowledgeShift: () => void;
@@ -58,71 +70,114 @@ interface TcdOsDesktopProps {
 
 const DESKTOP_ICONS: DesktopIconDef[] = [
   {
-    id: 'intranet',
-    code: 'INTRANET.EXE',
-    labelZh: '更正部内网',
-    labelEn: 'Intranet',
-    glyph: 'NET',
-  },
-  {
-    id: 'mydocs',
-    code: 'MY_DOCS',
-    labelZh: '办公文档',
-    labelEn: 'My Docs',
-    glyph: 'DOC',
+    id: 'archivedb',
+    code: '档案检索',
+    labelZh: '档案检索',
+    labelEn: 'Archives',
+    glyph: '',
   },
   {
     id: 'pictures',
-    code: 'PICTURES',
-    labelZh: '科室图像库',
-    labelEn: 'Pictures',
-    glyph: 'BMP',
+    code: '个人相册',
+    labelZh: '个人相册',
+    labelEn: 'Photo Album',
+    glyph: '',
   },
   {
-    id: 'notepad',
-    code: 'NOTEPAD.EXE',
-    labelZh: '记事本',
-    labelEn: 'Notepad',
-    glyph: 'TXT',
+    id: 'commissary',
+    code: '后勤配给',
+    labelZh: '后勤配给',
+    labelEn: 'Commissary',
+    glyph: '',
   },
   {
-    id: 'calc',
-    code: 'CALC.EXE',
-    labelZh: '计算器',
-    labelEn: 'Calc',
-    glyph: '123',
+    id: 'pony',
+    code: '天堂征服者',
+    labelZh: '天堂征服者',
+    labelEn: 'Heaven Conqueror',
+    glyph: '',
   },
   {
     id: 'recycle',
-    code: 'RECYCLE.BIN',
+    code: '回收站',
     labelZh: '回收站',
     labelEn: 'Recycle Bin',
-    glyph: 'BIN',
+    glyph: '',
   },
   {
-    id: 'sysmon',
-    code: 'C:\\302',
-    labelZh: '系统状态',
-    labelEn: 'C:\\302',
-    glyph: 'SYS',
+    id: 'calc',
+    code: '计算器',
+    labelZh: '计算器',
+    labelEn: 'Calculator',
+    glyph: '',
+  },
+  {
+    id: 'paint',
+    code: '画图',
+    labelZh: '画图',
+    labelEn: 'Paint',
+    glyph: '',
   },
   {
     id: 'audit',
-    code: 'AUDIT_302.EXE',
-    labelZh: '身份审计',
-    labelEn: 'AUDIT_302',
-    glyph: '!!!',
+    code: '身份核验',
+    labelZh: '身份核验',
+    labelEn: 'Identity Audit',
+    glyph: '',
     actMin: 4,
   },
 ];
 
 // Generous default window dimensions in 1024x604 virtual CRT coordinates
-// Primary apps: ~66–73% width & ~71–77% height; Utility apps: ~42–50% width
 function createInitialWindows(): Record<OsAppId, OsWindowState> {
   return {
+    archivedb: {
+      id: 'archivedb',
+      isOpen: false,
+      zIndex: 14,
+      x: 168,
+      y: 38,
+      width: 720,
+      height: 454,
+      minWidth: 440,
+      minHeight: 300,
+    },
+    commissary: {
+      id: 'commissary',
+      isOpen: false,
+      zIndex: 14,
+      x: 204,
+      y: 52,
+      width: 640,
+      height: 420,
+      minWidth: 420,
+      minHeight: 280,
+    },
+    pony: {
+      id: 'pony',
+      isOpen: false,
+      zIndex: 16,
+      x: 204,
+      y: 22,
+      width: 616,
+      height: 516,
+      minWidth: 580,
+      minHeight: 490,
+    },
+    paint: {
+      id: 'paint',
+      isOpen: false,
+      zIndex: 12,
+      x: 240,
+      y: 62,
+      width: 480,
+      height: 368,
+      minWidth: 360,
+      minHeight: 280,
+    },
     intranet: {
       id: 'intranet',
-      isOpen: true,
+      isOpen: false,
       zIndex: 12,
       x: 174,
       y: 42,
@@ -225,6 +280,11 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   endingBSelection,
   peelStage,
   isMonitorFocused,
+  workCredits,
+  activeChuteOp,
+  stgCrashedAndRemoved,
+  onPurchaseCommissaryItem,
+  onStgCrashedAndRemoved,
   onToggleLang,
   onExitMonitor,
   onAcknowledgeShift,
@@ -249,7 +309,25 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   const [activeApp, setActiveApp] = useState<OsAppId | null>('intranet');
   const [selectedIcon, setSelectedIcon] = useState<OsAppId | null>(null);
   const [startMenuOpen, setStartMenuOpen] = useState<boolean>(false);
+  const [stgCrashPhase, setStgCrashPhase] = useState<'none' | 'bsod' | 'reboot'>('none');
   const [sessionSeconds, setSessionSeconds] = useState<number>(0);
+
+  const handleTriggerStgCrash = useCallback(() => {
+    soundEngine.playBsodCrash();
+    setStgCrashPhase('bsod');
+    window.setTimeout(() => {
+      setStgCrashPhase('reboot');
+      soundEngine.playOsBootBeep();
+      setWindows((prev) => ({
+        ...prev,
+        pony: { ...prev.pony, isOpen: false },
+      }));
+      onStgCrashedAndRemoved();
+      window.setTimeout(() => {
+        setStgCrashPhase('none');
+      }, 1600);
+    }, 2200);
+  }, [onStgCrashedAndRemoved]);
   const [clockText, setClockText] = useState<string>(() =>
     new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   );
@@ -371,26 +449,30 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
 
   const getWindowTitle = (id: OsAppId): string => {
     switch (id) {
+      case 'archivedb':
+        return lang === 'zh' ? '档案检索' : 'Archives';
+      case 'commissary':
+        return lang === 'zh' ? '后勤配给' : 'Commissary';
+      case 'pony':
+        return lang === 'zh' ? '天堂征服者' : 'Heaven Conqueror';
+      case 'paint':
+        return lang === 'zh' ? '画图' : 'Paint';
       case 'intranet':
-        return lang === 'zh'
-          ? 'INTRANET.EXE — 更正部员工门户'
-          : 'INTRANET.EXE — TCD Employee Portal';
+        return lang === 'zh' ? '内部门户' : 'Employee Portal';
       case 'mydocs':
-        return lang === 'zh' ? 'MY_DOCS — 办公杂物档案' : 'MY_DOCS — Office Files';
+        return lang === 'zh' ? '办公文档' : 'Office Files';
       case 'pictures':
-        return lang === 'zh' ? 'PICTURES — 科室图像库' : 'PICTURES — Image Viewer';
+        return lang === 'zh' ? '个人相册' : 'Photo Album';
       case 'notepad':
-        return lang === 'zh' ? 'NOTEPAD.EXE — 记事本' : 'NOTEPAD.EXE — Notepad';
+        return lang === 'zh' ? '记事本' : 'Notepad';
       case 'calc':
-        return lang === 'zh' ? 'CALC.EXE — 计算器' : 'CALC.EXE — Calculator';
+        return lang === 'zh' ? '计算器' : 'Calculator';
       case 'recycle':
-        return lang === 'zh' ? 'RECYCLE.BIN — 回收站' : 'RECYCLE.BIN — Recycle Bin';
+        return lang === 'zh' ? '回收站' : 'Recycle Bin';
       case 'sysmon':
-        return lang === 'zh' ? 'C:\\302 — 系统底层状态' : 'C:\\302 — System Monitor';
+        return lang === 'zh' ? '系统状态' : 'System Monitor';
       case 'audit':
-        return lang === 'zh'
-          ? 'AUDIT_302.EXE — 强制身份核验'
-          : 'AUDIT_302.EXE — Identity Audit';
+        return lang === 'zh' ? '身份核验' : 'Identity Audit';
     }
   };
 
@@ -427,8 +509,10 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
         setStartMenuOpen(false);
       }}
     >
-      {/* Subtle CRT Scanline & Curved Glass Vignette */}
+      {/* Authentic 1980s–90s CRT Glass, RGB Phosphor Aperture Grille & Fine Scanlines */}
       <div className="crt-scanline-layer" aria-hidden="true" />
+      <div className="crt-aperture-grille" aria-hidden="true" />
+      <div className="crt-glass-curvature" aria-hidden="true" />
       <div
         className={`crt-disco-reflection ${
           isAct4DarkMode && !isBranchB ? 'disco-active' : ''
@@ -651,31 +735,6 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
           </svg>
         )}
 
-        {/* Temporary Compact Retro Stage Switcher pinned top-right on desktop wallpaper */}
-        {!(isBranchB && peelStage >= 3) && (
-          <div
-            className="os-temp-stage-bar"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <span className="os-temp-stage-tag">DEV:</span>
-            {([1, 2, 3, 4] as ActStage[]).map((stage) => (
-              <button
-                key={stage}
-                type="button"
-                className={`os-temp-stage-btn ${
-                  actStage === stage ? 'active' : ''
-                }`}
-                onClick={() => {
-                  soundEngine.playKeyClick();
-                  onJumpActStage(stage);
-                }}
-              >
-                ACT {stage}
-              </button>
-            ))}
-          </div>
-        )}
-
         {/* Desktop Watermark / Act 3 Wholesome Commendation Badge */}
         <div
           className={`tcd-os-watermark ${
@@ -692,16 +751,11 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               </div>
               <div className="fairytale-slogan-sub">
                 {lang === 'zh'
-                  ? '先进示范工位 #302 · 微笑服务每一天'
-                  : 'COMMENDATION DESK #302 · SERVICE WITH A SMILE'}
+                  ? '先进示范工位 · 微笑服务每一天'
+                  : 'COMMENDATION STATION · SERVICE WITH A SMILE'}
               </div>
             </div>
-          ) : (
-            <>
-              <div>TCD-OS v1.84</div>
-              <div>SECTOR B WORKSTATION #302</div>
-            </>
-          )}
+          ) : null}
         </div>
 
         {/* Desktop Icon Grid */}
@@ -711,11 +765,14 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
           }`}
         >
           {DESKTOP_ICONS.filter(
-            (icon) => !icon.actMin || actStage >= icon.actMin
+            (icon) =>
+              (!icon.actMin || actStage >= icon.actMin) &&
+              !(icon.id === 'pony' && stgCrashedAndRemoved)
           ).map((icon) => (
             <button
               key={icon.id}
               type="button"
+              data-testid={`desktop-icon-${icon.id}`}
               className={`tcd-desktop-icon ${
                 selectedIcon === icon.id ? 'icon-selected' : ''
               } ${icon.id === 'audit' ? 'icon-alert' : ''}`}
@@ -730,15 +787,16 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               }}
               title={
                 lang === 'zh'
-                  ? `双击打开 ${icon.code}`
-                  : `Double-click to open ${icon.code}`
+                  ? `双击打开 ${icon.labelZh}`
+                  : `Double-click to open ${icon.labelEn}`
               }
             >
-              <span className="tcd-icon-box">{icon.glyph}</span>
+              <span className="tcd-pixel-icon-frame">
+                <PixelAppIcon id={icon.id} size={32} />
+              </span>
               <span className="tcd-icon-label">
                 {lang === 'zh' ? icon.labelZh : icon.labelEn}
               </span>
-              <span className="tcd-icon-code">{icon.code}</span>
             </button>
           ))}
         </div>
@@ -775,6 +833,22 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             onMove={(nx, ny) => moveApp(win.id, nx, ny)}
             onResize={(nw, nh) => resizeApp(win.id, nw, nh)}
           >
+            {win.id === 'archivedb' && <ArchiveDbApp lang={lang} />}
+            {win.id === 'commissary' && (
+              <CommissaryApp
+                lang={lang}
+                workCredits={workCredits}
+                activeChuteOp={activeChuteOp}
+                onPurchaseItem={onPurchaseCommissaryItem}
+              />
+            )}
+            {win.id === 'pony' && !stgCrashedAndRemoved && (
+              <PonyStgApp
+                lang={lang}
+                onTriggerBossCrash={handleTriggerStgCrash}
+              />
+            )}
+            {win.id === 'paint' && <PaintApp lang={lang} />}
             {win.id === 'intranet' && (
               <IntranetApp
                 lang={lang}
@@ -863,12 +937,12 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="tcd-start-head">
-              {isCheerfulAct3
-                ? '☀ TCD-OS v1.84 // MODEL OFFICE ☀'
-                : 'TCD-OS v1.84 // PROGRAMS'}
+              {lang === 'zh' ? '市政工作站系统' : 'MUNICIPAL WORKSTATION'}
             </div>
             {DESKTOP_ICONS.filter(
-              (icon) => !icon.actMin || actStage >= icon.actMin
+              (icon) =>
+                (!icon.actMin || actStage >= icon.actMin) &&
+                !(icon.id === 'pony' && stgCrashedAndRemoved)
             ).map((icon) => (
               <button
                 key={icon.id}
@@ -876,10 +950,8 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 className="tcd-start-item"
                 onClick={() => openOrFocusApp(icon.id)}
               >
-                <span>[{icon.glyph}]</span>
-                <span>
-                  {lang === 'zh' ? icon.labelZh : icon.labelEn} ({icon.code})
-                </span>
+                <PixelAppIcon id={icon.id} size={16} />
+                <span>{lang === 'zh' ? icon.labelZh : icon.labelEn}</span>
               </button>
             ))}
             <div className="tcd-start-sep" />
@@ -892,9 +964,8 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 onExitMonitor();
               }}
             >
-              <span>[ESC]</span>
               <span>
-                {lang === 'zh' ? '退回办公桌视角' : 'Step Back to Desk'}
+                {lang === 'zh' ? '退回办公桌' : 'Return to Desk'}
               </span>
             </button>
           </div>
@@ -934,30 +1005,17 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 }`}
                 onClick={() => openOrFocusApp(win.id)}
               >
-                {DESKTOP_ICONS.find((i) => i.id === win.id)?.code ?? win.id}
+                {getWindowTitle(win.id)}
               </button>
             ))}
           </div>
 
           <div className="tcd-task-tray">
             <span
-              className={`tcd-tray-op ${
-                showCorruptedBadge
-                  ? 'corrupted'
-                  : isCheerfulAct3
-                  ? 'model-star'
-                  : ''
-              }`}
+              className="os-corrupted-id"
+              title={lang === 'zh' ? '当前操作员' : 'Active Operator'}
             >
-              {showCorruptedBadge
-                ? lang === 'zh'
-                  ? '☺ 合并索引点'
-                  : '☺ MERGER'
-                : isCheerfulAct3
-                ? lang === 'zh'
-                  ? '★ 优秀文员 #302'
-                  : '★ MODEL #302'
-                : '#302'}
+              ████
             </span>
             <button
               type="button"
@@ -966,25 +1024,59 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 soundEngine.playKeyClick();
                 onToggleLang();
               }}
-              title="Switch Language / 切换语言"
+              title={lang === 'zh' ? '切换语言' : 'Switch Language'}
             >
-              {lang === 'zh' ? '中/EN' : 'EN/中'}
+              {lang === 'zh' ? '中文' : 'EN'}
             </button>
-            <button
-              type="button"
-              className="tcd-tray-btn"
-              onClick={() => {
-                soundEngine.playPaperRustle();
-                onExitMonitor();
-              }}
-              title="ESC — Step back to desk"
-            >
-              ESC
-            </button>
-            <span className="tcd-tray-clock">{clockText}</span>
+            <span className="tcd-tray-clock">
+              {lang === 'zh'
+                ? `1984年11月13日 ${clockText}`
+                : `Nov 13, 1984 ${clockText}`}
+            </span>
           </div>
         </footer>
       </div>
+
+      {/* Simulated Stage 1 Boss BSOD & Reboot Overlay (strict single-language) */}
+      {stgCrashPhase === 'bsod' && (
+        <div className="crt-bsod-overlay" data-testid="crt-bsod-overlay">
+          {lang === 'zh' ? (
+            <>
+              <div className="crt-bsod-header">系统严重异常</div>
+              <p>图形子系统在内存地址 0028:C0011E36 处发生不可恢复的冲突。</p>
+              <p>异常进程已强制终止，未登记的娱乐程序映像已从磁盘索引中移除。</p>
+              <p>正在转储核心状态并重新启动终端……</p>
+            </>
+          ) : (
+            <>
+              <div className="crt-bsod-header">SYSTEM FATAL EXCEPTION</div>
+              <p>An unrecoverable conflict occurred in graphics subsystem at 0028:C0011E36.</p>
+              <p>Unregistered entertainment binary has been terminated and purged from disk index.</p>
+              <p>Dumping system state and restarting terminal...</p>
+            </>
+          )}
+        </div>
+      )}
+
+      {stgCrashPhase === 'reboot' && (
+        <div className="crt-reboot-overlay" data-testid="crt-reboot-overlay">
+          {lang === 'zh' ? (
+            <>
+              <div>市政终端自检程序</div>
+              <div>基本内存校验……通过</div>
+              <div>挂载地下二层归档卷……通过</div>
+              <div>恢复操作员 ████ 会话……</div>
+            </>
+          ) : (
+            <>
+              <div>MUNICIPAL TERMINAL SELF-TEST</div>
+              <div>BASE MEMORY CHECK... OK</div>
+              <div>MOUNTING SUB-LEVEL 2 ARCHIVE... OK</div>
+              <div>RESTORING OPERATOR ████ SESSION...</div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 });

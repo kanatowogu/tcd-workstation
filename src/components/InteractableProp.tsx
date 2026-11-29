@@ -1909,11 +1909,14 @@ const PadlockDialWheel: React.FC<PadlockDialWheelProps> = ({
     if (!isFocused || !isLocked || isUnlocking) return;
     e.stopPropagation();
     draggingRef.current = { active: true, lastX: e.clientX };
+    const startX = e.clientX;
+    let movedTotal = 0;
     document.body.style.cursor = 'grabbing';
 
     const onMove = (ev: PointerEvent) => {
       if (!draggingRef.current.active) return;
       const dx = ev.clientX - draggingRef.current.lastX;
+      movedTotal += Math.abs(dx);
       draggingRef.current.lastX = ev.clientX;
 
       targetAngleRef.current += dx * 0.018;
@@ -1929,11 +1932,20 @@ const PadlockDialWheel: React.FC<PadlockDialWheelProps> = ({
       draggingRef.current.active = false;
       document.body.style.cursor = hovered ? 'grab' : 'default';
 
-      // Snap/detent to nearest digit
-      const nearestStep = Math.round(-targetAngleRef.current / STEP_ANGLE - 0.5);
-      targetAngleRef.current = -(nearestStep + 0.5) * STEP_ANGLE;
-      const finalDigit = ((nearestStep % 10) + 10) % 10;
-      onCommitDigit(finalDigit);
+      if (movedTotal < 5) {
+        // Simple click advances dial by 1 digit
+        const nextDigit = (digit + 1) % 10;
+        targetAngleRef.current = -(nextDigit + 0.5) * STEP_ANGLE;
+        lastClickStepRef.current = nextDigit;
+        soundEngine.playKeyClick();
+        onCommitDigit(nextDigit);
+      } else {
+        // Snap/detent to nearest digit
+        const nearestStep = Math.round(-targetAngleRef.current / STEP_ANGLE - 0.5);
+        targetAngleRef.current = -(nearestStep + 0.5) * STEP_ANGLE;
+        const finalDigit = ((nearestStep % 10) + 10) % 10;
+        onCommitDigit(finalDigit);
+      }
 
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
@@ -1941,6 +1953,17 @@ const PadlockDialWheel: React.FC<PadlockDialWheelProps> = ({
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+  };
+
+  const handleWheel = (e: ThreeEvent<WheelEvent>) => {
+    if (!isFocused || !isLocked || isUnlocking) return;
+    e.stopPropagation();
+    const delta = e.deltaY > 0 ? 1 : -1;
+    const nextDigit = (digit + delta + 10) % 10;
+    targetAngleRef.current = -(nextDigit + 0.5) * STEP_ANGLE;
+    lastClickStepRef.current = nextDigit;
+    soundEngine.playKeyClick();
+    onCommitDigit(nextDigit);
   };
 
   return (
@@ -1966,6 +1989,7 @@ const PadlockDialWheel: React.FC<PadlockDialWheelProps> = ({
           }
         }}
         onPointerDown={handlePointerDown}
+        onWheel={handleWheel}
       >
         <cylinderGeometry args={[0.022, 0.022, 0.015, 10, 1, true]} />
         <meshStandardMaterial
@@ -2027,10 +2051,39 @@ export const HangingPadlockLockMesh: React.FC<HangingPadlockLockMeshProps> = ({
   onHoverLabel,
 }) => {
   const [hovered, setHovered] = useState(false);
+  const [isUnlocking, setIsUnlocking] = useState(false);
+  const unlockProgressRef = useRef(0);
+  const lockGroupRef = useRef<THREE.Group>(null);
+  const shackleGroupRef = useRef<THREE.Group>(null);
+
   const variant: 'brass' | 'iron' = drawerIndex === 1 ? 'brass' : 'iron';
   const bodyTex = useMemo(() => createPadlockBodyTexture(variant), [variant]);
   const haspTex = useMemo(() => createSteelHaspTexture(), []);
   const wheelTex = useMemo(() => createDialWheelTexture(variant), [variant]);
+
+  useFrame((_, delta) => {
+    if (!isUnlocking) return;
+    unlockProgressRef.current += delta;
+    const t = unlockProgressRef.current;
+
+    if (shackleGroupRef.current) {
+      // Shackle pops upward & swings open during first 0.25s
+      const shackleP = Math.min(1, t / 0.22);
+      shackleGroupRef.current.position.y = 0.056 + shackleP * 0.026;
+      shackleGroupRef.current.rotation.y = shackleP * 0.85;
+    }
+    if (lockGroupRef.current && t > 0.22) {
+      // Padlock detaches & drops downward cleanly
+      const dropP = Math.min(1, (t - 0.22) / 0.34);
+      lockGroupRef.current.position.y = -0.04 - dropP * dropP * 0.35;
+      lockGroupRef.current.rotation.z = dropP * 0.35;
+    }
+    if (t >= 0.58) {
+      setIsUnlocking(false);
+      unlockProgressRef.current = 0;
+      onUnlockComplete();
+    }
+  });
 
   // Detect instant combination match when a wheel snaps to its detent
   const handleWheelCommit = (wheelIdx: number, finalDigit: number) => {
@@ -2040,11 +2093,13 @@ export const HangingPadlockLockMesh: React.FC<HangingPadlockLockMeshProps> = ({
 
     if (
       isLocked &&
+      !isUnlocking &&
       nextDigits.length === passcode.length &&
       passcode.every((v, idx) => v === nextDigits[idx])
     ) {
       soundEngine.playLockUnlock();
-      onUnlockComplete();
+      unlockProgressRef.current = 0;
+      setIsUnlocking(true);
     }
   };
 
@@ -2171,9 +2226,9 @@ export const HangingPadlockLockMesh: React.FC<HangingPadlockLockMeshProps> = ({
       </mesh>
 
       {/* Compact Hanging 4-Wheel Brass/Steel Padlock (~48% scale, shackle through staple) */}
-      <group position={[0, -0.04, 0.012]} scale={0.48}>
+      <group ref={lockGroupRef} position={[0, -0.04, 0.012]} scale={0.48}>
         {/* Curved U-Shaped Steel Shackle */}
-        <group position={[0, 0.056, 0]}>
+        <group ref={shackleGroupRef} position={[0, 0.056, 0]}>
           <mesh position={[0, 0.014, 0]}>
             <torusGeometry args={[0.018, 0.0044, 6, 8, Math.PI]} />
             <meshStandardMaterial
@@ -2244,7 +2299,7 @@ export const HangingPadlockLockMesh: React.FC<HangingPadlockLockMeshProps> = ({
               wheelTex={wheelTex}
               isFocused={isFocused}
               isLocked={isLocked}
-              isUnlocking={false}
+              isUnlocking={isUnlocking}
               onCommitDigit={(d) => handleWheelCommit(wi, d)}
             />
           ))}

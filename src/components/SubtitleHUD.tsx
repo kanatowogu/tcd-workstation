@@ -21,7 +21,6 @@ interface SubtitleHUDProps {
 
 export const SubtitleHUD: React.FC<SubtitleHUDProps> = ({
   lang,
-  actStage,
   focusTarget,
   lensBroken,
   endingARedactedCount,
@@ -32,9 +31,7 @@ export const SubtitleHUD: React.FC<SubtitleHUDProps> = ({
   brightness,
   onChangeBrightness,
   onToggleLang,
-  onJumpActStage,
 }) => {
-  const [devExpanded, setDevExpanded] = useState<boolean>(false);
   const [gearOpen, setGearOpen] = useState<boolean>(false);
   const { ui } = getNarrativeBundle(lang);
   const isMonitorFocused = focusTarget === 'monitor';
@@ -42,36 +39,6 @@ export const SubtitleHUD: React.FC<SubtitleHUDProps> = ({
 
   return (
     <>
-      {/* Subtle Top-Left Collapsible Developer Stage Switcher (Alt+1..4 always active) */}
-      <div
-        className={`dev-stage-bar ${isMonitorFocused ? 'dev-bar-stealth' : ''}`}
-        title="Alt+1 / Alt+2 / Alt+3 / Alt+4"
-      >
-        <button
-          type="button"
-          className="dev-toggle-btn"
-          onClick={() => setDevExpanded((v) => !v)}
-        >
-          {`DEV · A${actStage}`}
-        </button>
-
-        {devExpanded && (
-          <div className="dev-controls-inline">
-            {([1, 2, 3, 4] as ActStage[]).map((stage) => (
-              <button
-                key={stage}
-                type="button"
-                className={`dev-act-btn ${actStage === stage ? 'active' : ''}`}
-                onClick={() => onJumpActStage(stage)}
-              >
-                {`A${stage}`}
-              </button>
-            ))}
-            <span className="dev-hotkey-hint">Alt+1~4</span>
-          </div>
-        )}
-      </div>
-
       {/* Collapsed Corner Settings Gear (⚙) — HIDDEN while zoomed into CRT monitor */}
       {!isMonitorFocused && (
         <div className="hud-corner-gear-wrap">
@@ -144,22 +111,24 @@ export const SubtitleHUD: React.FC<SubtitleHUDProps> = ({
         </div>
       )}
 
-      {/* Single, Unobtrusive Bottom-Edge Subtitle Line */}
-      <div
-        className={`single-line-subtitle-hud ${
-          isMonitorFocused ? 'subtitle-monitor-mode' : ''
-        } ${subtitleLagging ? 'subtitle-lag-pulse' : ''}`}
-        aria-live="polite"
-      >
-        <span
-          className={`subtitle-speaker-tag ${
-            lensBroken ? 'speaker-corrupted' : ''
-          }`}
+      {/* Single, Unobtrusive Bottom-Edge Subtitle Line (Hidden in Overhead Desk View) */}
+      {focusTarget !== 'desk_docs' && (
+        <div
+          className={`single-line-subtitle-hud ${
+            isMonitorFocused ? 'subtitle-monitor-mode' : ''
+          } ${subtitleLagging ? 'subtitle-lag-pulse' : ''}`}
+          aria-live="polite"
         >
-          [{innerVoiceSource}]
-        </span>
-        <span className="single-line-subtitle-text">{innerVoice}</span>
-      </div>
+          <span
+            className={`subtitle-speaker-tag ${
+              lensBroken ? 'speaker-corrupted' : ''
+            }`}
+          >
+            [{innerVoiceSource}]
+          </span>
+          <span className="single-line-subtitle-text">{innerVoice}</span>
+        </div>
+      )}
     </>
   );
 };

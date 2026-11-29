@@ -1,36 +1,73 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ChapterCompleteOverlay } from './components/ChapterCompleteOverlay';
+import { ConsumeOverlay } from './components/ConsumeOverlay';
 import { DeskScene } from './components/DeskScene';
 import { PenBadgeScreenState } from './components/DeskWorkbench3D';
-import { PocketBar } from './components/PocketBar';
+import { OverheadDeskView } from './components/OverheadDeskView';
+import { PocketBar, PocketContextAction } from './components/PocketBar';
 import { TcdOsDesktop } from './components/os/TcdOsDesktop';
 import { SubtitleHUD } from './components/SubtitleHUD';
 import { TRANSFERABLE_ITEMS_CATALOG } from './data/bureaucraticDocs';
+import { evaluateDossierSubmission } from './data/chapter01Dossiers';
 import { getNarrativeBundle } from './data/narrativeAssets';
 import {
   ActStage,
   AuditOptionId,
+  Ch01DocId,
+  ConsumableItemId,
+  CorrectionTagCategory,
   DeskFileId,
   DeskPropItemId,
+  DeskSurfaceItemId,
   EndingARedactId,
   FocusTarget,
   GameState,
   Language,
+  PocketInventoryEntry,
   PocketItemId,
+  RedactionStroke,
   TransferableItemId,
   V2PropId,
 } from './types';
 import { soundEngine } from './utils/soundEngine';
 
 const DRAWER_PASSCODES: Record<1 | 2, number[]> = {
-  1: [0, 3, 0, 2],
+  1: [2, 8, 4, 7],
   2: [0, 4, 5, 1],
 };
 
 const isDeskPropItem = (id: TransferableItemId): id is DeskPropItemId =>
-  id === 'prop_magnifier' || id === 'prop_stamp';
+  id === 'prop_stamp';
 
 const isPocketItem = (id: TransferableItemId): id is PocketItemId =>
-  id === 'prop_cassette' || id === 'prop_photo_scrap';
+  id === 'prop_cassette' ||
+  id === 'prop_photo_scrap' ||
+  id === 'prop_magnifier' ||
+  id === 'item_biscuits' ||
+  id === 'item_mints' ||
+  id === 'item_coffee';
+
+function addToPocket(
+  inv: PocketInventoryEntry[],
+  id: PocketItemId,
+  qty: number
+): PocketInventoryEntry[] {
+  const existing = inv.find((e) => e.id === id);
+  if (existing) {
+    return inv.map((e) => (e.id === id ? { ...e, count: e.count + qty } : e));
+  }
+  return [...inv, { id, count: qty }];
+}
+
+function removeFromPocket(
+  inv: PocketInventoryEntry[],
+  id: PocketItemId,
+  qty = 1
+): PocketInventoryEntry[] {
+  return inv
+    .map((e) => (e.id === id ? { ...e, count: e.count - qty } : e))
+    .filter((e) => e.count > 0);
+}
 
 const INITIAL_GAME_STATE: GameState = {
   actStage: 1,
@@ -51,17 +88,12 @@ const INITIAL_GAME_STATE: GameState = {
   phase2PropsInspected: [],
   phase3PropsInspected: [],
 
-  // Phase 2 Extensibility Interfaces
   drawerLocks: [false, true, true],
   unlockedDrawers: [0],
   openDrawers: [false, false, false],
   isTapePlaying: false,
   activeDeskFiles: ['manual', 'file01', 'file02', 'file03'],
-  drawerContents: [
-    ['prop_magnifier', 'file04', 'prop_cassette'],
-    ['file05', 'memo_requisition', 'prop_photo_scrap'],
-    ['memo_archive_index', 'prop_stamp'],
-  ],
+  drawerContents: [['prop_magnifier', 'prop_cassette'], ['file05'], []],
   deskPropItems: [],
   pocketItems: [],
   tapeCassetteInserted: false,
@@ -69,6 +101,39 @@ const INITIAL_GAME_STATE: GameState = {
 
   lastResignQuoteIndex: -1,
   lastIdleBanterIndex: -1,
+
+  // Chapter 01 Vertical Slice State
+  pocketInventory: [],
+  hasAcquiredPocketItem: false,
+  magnifierOnDesk: false,
+  magnifierDeskPos: { x: 430, y: 270 },
+  deskBiscuitsCount: 6,
+  deskLayout: {
+    arthur_note: { x: 64, y: 42, zIndex: 4, rot: 0 },
+    family_photo: { x: 64, y: 214, zIndex: 5, rot: 0 },
+    desk_biscuits: { x: 64, y: 424, zIndex: 6, rot: 0 },
+    ref101: { x: 286, y: 48, zIndex: 7, rot: 0 },
+    ref102: { x: 306, y: 368, zIndex: 6, rot: 0 },
+    d103: { x: 660, y: 120, zIndex: 8, rot: 0 },
+    d102: { x: 632, y: 84, zIndex: 9, rot: 0 },
+    d101: { x: 604, y: 48, zIndex: 10, rot: 0 },
+  },
+  redactionHistory: { d101: [], d102: [], d103: [] },
+  lastMarkedDocId: null,
+  tagCards: [],
+  dossiers: {
+    d101: { status: 'pending', attempts: 0, feedbackSlip: null },
+    d102: { status: 'pending', attempts: 0, feedbackSlip: null },
+    d103: { status: 'pending', attempts: 0, feedbackSlip: null },
+  },
+  workCredits: 0,
+  cumulativeErrors: 0,
+  discretionaryArthurRemark: 'undecided',
+  activeChuteOp: null,
+  cassettePlayed: false,
+  stgCrashedAndRemoved: false,
+  ch01Completed: false,
+  ch01ModalOpen: false,
 };
 
 type InnerVoiceState =
@@ -130,12 +195,25 @@ export const App: React.FC = () => {
     1: [0, 0, 0, 0],
     2: [0, 0, 0, 0],
   });
+  const [blinkCut, setBlinkCut] = useState<boolean>(false);
+  const [consumingItem, setConsumingItem] = useState<ConsumableItemId | null>(null);
+  const [transferToast, setTransferToast] = useState<string | null>(null);
 
   const screenOverlayRef = useRef<HTMLDivElement>(null);
   const worldDropHandlerRef = useRef<
     ((itemId: PocketItemId, clientX: number, clientY: number) => void) | null
   >(null);
   const peelTimersRef = useRef<number[]>([]);
+  const cassetteTimersRef = useRef<number[]>([]);
+  const chuteTimerRef = useRef<number | null>(null);
+  const consumeTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    setTransferToast(msg);
+    toastTimerRef.current = window.setTimeout(() => setTransferToast(null), 1800);
+  }, []);
 
   const bundle = getNarrativeBundle(lang);
   const { v2_2_3, v2_4_5 } = bundle;
@@ -179,10 +257,15 @@ export const App: React.FC = () => {
     }
   }, [focusTarget]);
 
-  // Cleanup Branch B peel timers on unmount
+  // Cleanup timers on unmount
   useEffect(() => {
     return () => {
       peelTimersRef.current.forEach((t) => window.clearTimeout(t));
+      cassetteTimersRef.current.forEach((t) => window.clearTimeout(t));
+      if (chuteTimerRef.current) window.clearTimeout(chuteTimerRef.current);
+      if (consumeTimerRef.current) window.clearTimeout(consumeTimerRef.current);
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      soundEngine.stopCassetteAudio();
     };
   }, []);
 
@@ -330,8 +413,8 @@ export const App: React.FC = () => {
         return {
           text:
             lang === 'zh'
-              ? '又是地下 B 区的夜班。点击显示器打开 TCD-OS，看看 Arthur 的交班通告吧。'
-              : 'Another night shift in Sector B. Click the CRT monitor to check the shift notice.',
+              ? '又是地下 B 区的夜班。看看桌面上的便签和卷宗，或者点一下显示器。'
+              : 'Another night shift in Sector B. Check the notes and dossiers on the desk, or focus the CRT.',
           source: lang === 'zh' ? '工位 #302' : 'DESK #302',
         };
       case 'monitor_hint':
@@ -506,17 +589,27 @@ export const App: React.FC = () => {
     (index: 1 | 2) => {
       bumpInteraction();
       soundEngine.playLockRattle();
+      if (index === 2) {
+        setVoiceState({
+          kind: 'custom',
+          textZh: '底层抽屉已封存，不在今晚值守范围内。',
+          textEn: "The bottom drawer is sealed off — outside tonight's shift scope.",
+          sourceZh: '档案柜',
+          sourceEn: 'CABINET',
+        });
+        return;
+      }
       setGameState((prev) => ({
         ...prev,
         openDrawers: [false, false, false],
       }));
-      setFocusTarget(index === 1 ? 'lock_drawer_1' : 'lock_drawer_2');
+      setFocusTarget('lock_drawer_1');
       setVoiceState({
         kind: 'custom',
-        textZh: index === 1 ? '黄铜四位密码锁。' : '黑铁四位密码锁。',
-        textEn: index === 1 ? '4-dial brass padlock.' : '4-dial iron padlock.',
-        sourceZh: index === 1 ? '黄铜密码锁' : '黑铁密码锁',
-        sourceEn: index === 1 ? 'Brass Padlock' : 'Iron Padlock',
+        textZh: '黄铜四位密码锁。',
+        textEn: '4-dial brass padlock.',
+        sourceZh: '黄铜密码锁',
+        sourceEn: 'Brass Padlock',
       });
     },
     [bumpInteraction]
@@ -552,6 +645,7 @@ export const App: React.FC = () => {
           drawerLocks: nextLocks,
           unlockedDrawers: nextUnlocked,
           openDrawers: nextOpen,
+          ch01Completed: drawerIdx === 1 ? true : prev.ch01Completed,
         };
       });
       soundEngine.playDrawerSlide(true);
@@ -559,10 +653,15 @@ export const App: React.FC = () => {
       setVoiceState({
         kind: 'custom',
         textZh: `${drawerNamesZh[drawerIdx]}的挂锁落在了地上。`,
-        textEn: `The padlock unlatched and fell beside the cabinet.`,
+        textEn: 'The padlock unlatched and fell beside the cabinet.',
         sourceZh: drawerNamesZh[drawerIdx],
         sourceEn: drawerNamesEn[drawerIdx],
       });
+      if (drawerIdx === 1) {
+        window.setTimeout(() => {
+          setGameState((prev) => ({ ...prev, ch01ModalOpen: true }));
+        }, 1250);
+      }
     },
     [bumpInteraction]
   );
@@ -583,13 +682,11 @@ export const App: React.FC = () => {
         ) as [TransferableItemId[], TransferableItemId[], TransferableItemId[]];
 
         if (isPocketItem(itemId)) {
-          const nextPocket = prev.pocketItems.includes(itemId)
-            ? prev.pocketItems
-            : [...prev.pocketItems, itemId];
           return {
             ...prev,
             drawerContents: nextContents,
-            pocketItems: nextPocket,
+            pocketInventory: addToPocket(prev.pocketInventory, itemId, 1),
+            hasAcquiredPocketItem: true,
           };
         }
 
@@ -614,6 +711,11 @@ export const App: React.FC = () => {
         };
       });
 
+      showToast(
+        lang === 'zh'
+          ? `已放入随身口袋：${meta.titleZh}`
+          : `Added to Pocket: ${meta.titleEn}`
+      );
       setVoiceState({
         kind: 'custom',
         textZh: meta.descZh,
@@ -622,33 +724,167 @@ export const App: React.FC = () => {
         sourceEn: meta.titleEn,
       });
     },
-    [bumpInteraction]
+    [bumpInteraction, lang, showToast]
   );
 
   const handleDropItemToWorld = useCallback(
     (itemId: PocketItemId, clientX: number, clientY: number) => {
+      if (focusTarget === 'desk_docs') {
+        if (itemId === 'prop_magnifier' && clientY > 110) {
+          soundEngine.playKeyClick();
+          setGameState((prev) => ({
+            ...prev,
+            pocketInventory: removeFromPocket(prev.pocketInventory, 'prop_magnifier', 1),
+            magnifierOnDesk: true,
+          }));
+          showToast(lang === 'zh' ? '放大镜已放到桌面' : 'Magnifier placed on desk');
+          return;
+        }
+        if (
+          (itemId === 'item_biscuits' ||
+            itemId === 'item_mints' ||
+            itemId === 'item_coffee') &&
+          clientY > 110
+        ) {
+          const kind =
+            itemId === 'item_biscuits'
+              ? 'biscuit'
+              : itemId === 'item_mints'
+              ? 'mint'
+              : 'coffee';
+          soundEngine.playConsume(kind);
+          setGameState((prev) => ({
+            ...prev,
+            pocketInventory: removeFromPocket(prev.pocketInventory, itemId, 1),
+          }));
+          if (consumeTimerRef.current) window.clearTimeout(consumeTimerRef.current);
+          setConsumingItem(itemId);
+          consumeTimerRef.current = window.setTimeout(() => setConsumingItem(null), 1350);
+          return;
+        }
+      }
       worldDropHandlerRef.current?.(itemId, clientX, clientY);
     },
-    []
+    [focusTarget, lang, showToast]
   );
+
+  const startCassettePlaybackSequence = useCallback(() => {
+    cassetteTimersRef.current.forEach((t) => window.clearTimeout(t));
+    cassetteTimersRef.current = [];
+    soundEngine.startCassetteAudio();
+
+    const lines =
+      lang === 'zh'
+        ? [
+            '“……如果你在听这盘带子，说明你又把自己的事记混了。”',
+            '“第二层抽屉里的东西别乱放，密码我按老习惯设的——”',
+            '“前两位是她今年现在的岁数。去看看 1981 年那张生日照片算一算，今年已经是 1984 年十一月了。”',
+            '“后两位，是你自己工号牌的最后两位数字。……记住，别再忘了。”',
+          ]
+        : [
+            '"...If you are listening to this tape, you have started forgetting again."',
+            '"I locked the second drawer using our usual rule—"',
+            '"First two digits: her current age this year. Check the 1981 birthday photo—remember it is November 1984 now."',
+            '"Last two digits: the final two numbers of your own employee ID. ...Do not forget again."',
+          ];
+
+    setVoiceState({
+      kind: 'direct',
+      text: lines[0],
+      source: lang === 'zh' ? '磁带录音 // 1984' : 'CASSETTE // 1984',
+    });
+
+    [1, 2, 3].forEach((idx) => {
+      const t = window.setTimeout(() => {
+        setVoiceState({
+          kind: 'direct',
+          text: lines[idx],
+          source: lang === 'zh' ? '磁带录音 // 1984' : 'CASSETTE // 1984',
+        });
+      }, idx * 4200);
+      cassetteTimersRef.current.push(t);
+    });
+
+    const endT = window.setTimeout(() => {
+      soundEngine.stopCassetteAudio();
+      setGameState((prev) => ({ ...prev, isTapePlaying: false }));
+    }, 17000);
+    cassetteTimersRef.current.push(endT);
+  }, [lang]);
 
   const handleDropCassetteOnDeck = useCallback(() => {
     bumpInteraction();
     setGameState((prev) => ({
       ...prev,
-      pocketItems: prev.pocketItems.filter((p) => p !== 'prop_cassette'),
+      pocketInventory: removeFromPocket(prev.pocketInventory, 'prop_cassette', 1),
       tapeCassetteInserted: true,
+      cassettePlayed: true,
     }));
     setTapeInsertTrigger((t) => t + 1);
-  }, [bumpInteraction]);
+    showToast(lang === 'zh' ? '磁带已放入录音机' : 'Cassette inserted into deck');
+  }, [bumpInteraction, lang, showToast]);
 
   const handleCassetteInsertComplete = useCallback(() => {
     soundEngine.playTapeMechanism(true);
     setGameState((prev) => ({
       ...prev,
       isTapePlaying: true,
+      cassettePlayed: true,
     }));
-  }, []);
+    startCassettePlaybackSequence();
+  }, [startCassettePlaybackSequence]);
+
+  const handleDropMagnifierOnDesk = useCallback(() => {
+    bumpInteraction();
+    soundEngine.playKeyClick();
+    setGameState((prev) => ({
+      ...prev,
+      pocketInventory: removeFromPocket(prev.pocketInventory, 'prop_magnifier', 1),
+      magnifierOnDesk: true,
+    }));
+    showToast(lang === 'zh' ? '放大镜已放到桌面' : 'Magnifier placed on desk');
+  }, [bumpInteraction, lang, showToast]);
+
+  const handleConsumePocketItem = useCallback(
+    (itemId: PocketItemId) => {
+      if (
+        itemId !== 'item_biscuits' &&
+        itemId !== 'item_mints' &&
+        itemId !== 'item_coffee'
+      ) {
+        return;
+      }
+      bumpInteraction();
+      const kind =
+        itemId === 'item_biscuits'
+          ? 'biscuit'
+          : itemId === 'item_mints'
+          ? 'mint'
+          : 'coffee';
+      soundEngine.playConsume(kind);
+      setGameState((prev) => ({
+        ...prev,
+        pocketInventory: removeFromPocket(prev.pocketInventory, itemId, 1),
+      }));
+      if (consumeTimerRef.current) window.clearTimeout(consumeTimerRef.current);
+      setConsumingItem(itemId);
+      consumeTimerRef.current = window.setTimeout(() => setConsumingItem(null), 1350);
+    },
+    [bumpInteraction]
+  );
+
+  const handleUsePocketItem = useCallback(
+    (itemId: PocketItemId, action: PocketContextAction) => {
+      if (action === 'play_cassette') {
+        handleDropCassetteOnDeck();
+      } else if (action === 'place_magnifier') {
+        handleDropMagnifierOnDesk();
+      } else if (action === 'consume') {
+        handleConsumePocketItem(itemId);
+      }
+    },
+    [handleConsumePocketItem, handleDropCassetteOnDeck, handleDropMagnifierOnDesk]
+  );
 
   const handleToggleMarkerMode = useCallback(() => {
     setMarkerMode((m) => !m);
@@ -672,56 +908,43 @@ export const App: React.FC = () => {
   // Desktop Low-Poly Cassette Tape Recorder Handler
   const handleToggleTape = useCallback(() => {
     bumpInteraction();
-    const nextPlaying = !gameState.isTapePlaying;
-    soundEngine.playTapeMechanism(nextPlaying);
-    setGameState((prev) => {
-      const key = `tape_play_act${prev.actStage}`;
-      const bump =
-        nextPlaying &&
-        prev.actStage >= 2 &&
-        !prev.discoveredAnomalies.includes(key);
-      return {
-        ...prev,
-        isTapePlaying: nextPlaying,
-        awarenessScore: prev.awarenessScore + (bump ? 1 : 0),
-        discoveredAnomalies: bump
-          ? [...prev.discoveredAnomalies, key]
-          : prev.discoveredAnomalies,
-      };
-    });
-
-    if (!nextPlaying) {
+    if (!gameState.tapeCassetteInserted) {
+      soundEngine.playKeyClick();
       setVoiceState({
         kind: 'custom',
-        textZh: '按下停止键，磁带轮盘停了下来。地下室又只剩下日光灯的微响。',
-        textEn:
-          'Pressed STOP. The cassette reels halt, leaving only the fluorescent hum.',
+        textZh: '磁带仓是空的。也许上层抽屉里有一盘旧录音带。',
+        textEn: 'The cassette well is empty. Check the unlocked top drawer for a tape.',
         sourceZh: '磁带录音机',
         sourceEn: 'TAPE RECORDER',
       });
       return;
     }
 
-    setVoiceState({
-      kind: 'custom',
-      textZh: isEffectiveLensBroken
-        ? '磁带里循环播放着柔和的八音盒生日歌……背景却夹杂着铁皮内侧的三声指节叩击。'
-        : isPhase2Doubt
-        ? 'Arthur 的交班口述放着放着突然跳成沙沙白噪，报时录音反复卡在“第1095天”。'
-        : '磁带里传来 Arthur 昨夜的交班口述：“……茶水间锅炉周四检修，别忘了喝热咖啡。”',
-      textEn: isEffectiveLensBroken
-        ? 'A cheerful music-box birthday tune loops softly... cut by three muffled knocks inside steel.'
-        : isPhase2Doubt
-        ? 'Arthur’s dictation dissolves into hiss, looping the timestamp: "Shift Day 1,095."'
-        : 'Arthur’s voice plays off the cassette: "...Pantry boiler maintenance Thursday. Drink your coffee warm."',
-      sourceZh: 'TCD-REC 84',
-      sourceEn: 'TCD-REC 84',
-    });
+    const nextPlaying = !gameState.isTapePlaying;
+    soundEngine.playTapeMechanism(nextPlaying);
+
+    if (!nextPlaying) {
+      cassetteTimersRef.current.forEach((t) => window.clearTimeout(t));
+      cassetteTimersRef.current = [];
+      soundEngine.stopCassetteAudio();
+      setGameState((prev) => ({ ...prev, isTapePlaying: false }));
+      setVoiceState({
+        kind: 'custom',
+        textZh: '按下停止键，磁带轮盘停了下来。',
+        textEn: 'Pressed STOP. The cassette reels halt.',
+        sourceZh: '磁带录音机',
+        sourceEn: 'TAPE RECORDER',
+      });
+      return;
+    }
+
+    setGameState((prev) => ({ ...prev, isTapePlaying: true, cassettePlayed: true }));
+    startCassettePlaybackSequence();
   }, [
     bumpInteraction,
     gameState.isTapePlaying,
-    isEffectiveLensBroken,
-    isPhase2Doubt,
+    gameState.tapeCassetteInserted,
+    startCassettePlaybackSequence,
   ]);
 
   // Cabinet-Top Withered Plant Handler
@@ -810,25 +1033,43 @@ export const App: React.FC = () => {
     });
   }, [bumpInteraction, isEffectiveLensBroken, isPhase2Doubt]);
 
-  // Focus Selection on 3D Desk (memoized for DeskScene)
+  // Focus Selection on 3D Desk (with ~0.15s blink-cut for seated <-> overhead desk)
   const handleSelectFocus = useCallback((target: FocusTarget) => {
     bumpInteraction();
-    if (
-      target !== 'none' &&
-      target !== 'drawer_0' &&
-      target !== 'drawer_1' &&
-      target !== 'drawer_2'
-    ) {
-      setHoveredPropLabel(null);
+    const isBlinkTransition =
+      (focusTarget === 'none' && target === 'desk_docs') ||
+      (focusTarget === 'desk_docs' && target === 'none');
+
+    const applyTarget = () => {
+      if (
+        target !== 'none' &&
+        target !== 'drawer_0' &&
+        target !== 'drawer_1' &&
+        target !== 'drawer_2'
+      ) {
+        setHoveredPropLabel(null);
+      }
+      if (target === 'none') {
+        setGameState((prev) =>
+          prev.openDrawers.some(Boolean)
+            ? { ...prev, openDrawers: [false, false, false] }
+            : prev
+        );
+      }
+      setFocusTarget(target);
+    };
+
+    if (isBlinkTransition) {
+      soundEngine.playPaperRustle();
+      setBlinkCut(true);
+      window.setTimeout(() => {
+        applyTarget();
+        window.setTimeout(() => setBlinkCut(false), 75);
+      }, 75);
+      return;
     }
-    if (target === 'none') {
-      setGameState((prev) =>
-        prev.openDrawers.some(Boolean)
-          ? { ...prev, openDrawers: [false, false, false] }
-          : prev
-      );
-    }
-    setFocusTarget(target);
+
+    applyTarget();
 
     if (target === 'monitor') {
       soundEngine.playKeyClick();
@@ -918,7 +1159,301 @@ export const App: React.FC = () => {
         lineIndex: currentCount,
       });
     }
-  }, [bumpInteraction, isEffectiveLensBroken, isPhase2Doubt, propClickCounts]);
+  }, [bumpInteraction, focusTarget, isEffectiveLensBroken, isPhase2Doubt, propClickCounts]);
+
+  // Overhead Desk & Chapter 01 Archival Handlers
+  const handleMoveDeskItem = useCallback((id: DeskSurfaceItemId, x: number, y: number) => {
+    setGameState((prev) => ({
+      ...prev,
+      deskLayout: {
+        ...prev.deskLayout,
+        [id]: { ...prev.deskLayout[id], x, y },
+      },
+    }));
+  }, []);
+
+  const handleBringDeskItemToFront = useCallback((id: DeskSurfaceItemId) => {
+    setGameState((prev) => {
+      const maxZ = Math.max(
+        ...Object.values(prev.deskLayout).map((p) => p.zIndex),
+        10
+      );
+      return {
+        ...prev,
+        deskLayout: {
+          ...prev.deskLayout,
+          [id]: { ...prev.deskLayout[id], zIndex: maxZ + 1 },
+        },
+      };
+    });
+  }, []);
+
+  const handleAddRedactionStroke = useCallback(
+    (docId: Ch01DocId, stroke: RedactionStroke) => {
+      bumpInteraction();
+      setGameState((prev) => ({
+        ...prev,
+        lastMarkedDocId: docId,
+        redactionHistory: {
+          ...prev.redactionHistory,
+          [docId]: [...prev.redactionHistory[docId], stroke],
+        },
+      }));
+    },
+    [bumpInteraction]
+  );
+
+  const handleUndoRedaction = useCallback(() => {
+    bumpInteraction();
+    setGameState((prev) => {
+      const targetDoc =
+        prev.lastMarkedDocId && prev.redactionHistory[prev.lastMarkedDocId].length > 0
+          ? prev.lastMarkedDocId
+          : (['d101', 'd102', 'd103'] as Ch01DocId[]).find(
+              (id) => prev.redactionHistory[id].length > 0
+            ) ?? null;
+      if (!targetDoc) return prev;
+      soundEngine.playPaperRustle();
+      return {
+        ...prev,
+        redactionHistory: {
+          ...prev.redactionHistory,
+          [targetDoc]: prev.redactionHistory[targetDoc].slice(0, -1),
+        },
+      };
+    });
+  }, [bumpInteraction]);
+
+  const handleResetDossierInk = useCallback(
+    (docId: Ch01DocId) => {
+      bumpInteraction();
+      setGameState((prev) => ({
+        ...prev,
+        redactionHistory: {
+          ...prev.redactionHistory,
+          [docId]: [],
+        },
+      }));
+    },
+    [bumpInteraction]
+  );
+
+  const handleDispenseTagCard = useCallback(() => {
+    bumpInteraction();
+    setGameState((prev) => {
+      const idx = prev.tagCards.filter((c) => c.attachedDocId === null).length;
+      const newCard = {
+        id: `tag_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        categories: [],
+        attachedDocId: null,
+        x: 980 - (idx % 3) * 18,
+        y: 120 + (idx % 3) * 18,
+        zIndex: 28 + prev.tagCards.length,
+      };
+      return {
+        ...prev,
+        tagCards: [...prev.tagCards, newCard],
+      };
+    });
+  }, [bumpInteraction]);
+
+  const handleToggleTagCategory = useCallback(
+    (cardId: string, cat: CorrectionTagCategory) => {
+      bumpInteraction();
+      setGameState((prev) => ({
+        ...prev,
+        tagCards: prev.tagCards.map((c) => {
+          if (c.id !== cardId) return c;
+          const exists = c.categories.includes(cat);
+          return {
+            ...c,
+            categories: exists
+              ? c.categories.filter((x) => x !== cat)
+              : [...c.categories, cat],
+          };
+        }),
+      }));
+    },
+    [bumpInteraction]
+  );
+
+  const handleMoveTagCard = useCallback(
+    (cardId: string, x: number, y: number, attachedDocId: Ch01DocId | null) => {
+      setGameState((prev) => ({
+        ...prev,
+        tagCards: prev.tagCards.map((c) =>
+          c.id === cardId
+            ? {
+                ...c,
+                x,
+                y,
+                attachedDocId,
+                zIndex: 40,
+              }
+            : c
+        ),
+      }));
+    },
+    []
+  );
+
+  const handleDetachTagCard = useCallback((cardId: string) => {
+    soundEngine.playKeyClick();
+    setGameState((prev) => ({
+      ...prev,
+      tagCards: prev.tagCards.map((c) =>
+        c.id === cardId
+          ? { ...c, attachedDocId: null, x: 960, y: 150, zIndex: 35 }
+          : c
+      ),
+    }));
+  }, []);
+
+  const handleSubmitDossier = useCallback(
+    (docId: Ch01DocId) => {
+      bumpInteraction();
+      if (gameState.activeChuteOp !== null) return;
+      if (gameState.dossiers[docId].status === 'approved') return;
+
+      soundEngine.playPneumaticSuction();
+      setGameState((prev) => ({
+        ...prev,
+        activeChuteOp: { kind: 'submission', docId },
+        dossiers: {
+          ...prev.dossiers,
+          [docId]: { ...prev.dossiers[docId], status: 'processing' },
+        },
+      }));
+
+      if (chuteTimerRef.current) window.clearTimeout(chuteTimerRef.current);
+      chuteTimerRef.current = window.setTimeout(() => {
+        soundEngine.playPneumaticReturn();
+        setGameState((prev) => {
+          const strokes = prev.redactionHistory[docId] ?? [];
+          const attachedTag = prev.tagCards.find((c) => c.attachedDocId === docId);
+          const nextErrCount = prev.cumulativeErrors + 1;
+          const res = evaluateDossierSubmission(
+            docId,
+            strokes,
+            attachedTag,
+            nextErrCount
+          );
+
+          if (res.outcome === 'approved') {
+            soundEngine.playCreditChime();
+            return {
+              ...prev,
+              activeChuteOp: null,
+              workCredits: prev.workCredits + 2,
+              complianceScore: prev.complianceScore + 1,
+              discretionaryArthurRemark:
+                res.discretionaryChoice ?? prev.discretionaryArthurRemark,
+              tagCards: attachedTag
+                ? prev.tagCards.filter((c) => c.id !== attachedTag.id)
+                : prev.tagCards,
+              dossiers: {
+                ...prev.dossiers,
+                [docId]: {
+                  status: 'approved',
+                  attempts: prev.dossiers[docId].attempts + 1,
+                  feedbackSlip: null,
+                },
+              },
+            };
+          }
+
+          // Returned with feedback slip
+          const clearInk = res.outcome === 'excessive_redaction';
+          return {
+            ...prev,
+            activeChuteOp: null,
+            cumulativeErrors: nextErrCount,
+            redactionHistory: clearInk
+              ? { ...prev.redactionHistory, [docId]: [] }
+              : prev.redactionHistory,
+            dossiers: {
+              ...prev.dossiers,
+              [docId]: {
+                status: 'pending',
+                attempts: prev.dossiers[docId].attempts + 1,
+                feedbackSlip: res.feedbackSlip,
+              },
+            },
+          };
+        });
+      }, 1950);
+    },
+    [bumpInteraction, gameState.activeChuteOp, gameState.dossiers]
+  );
+
+  const handlePurchaseCommissaryItem = useCallback(
+    (itemId: ConsumableItemId, cost: number) => {
+      bumpInteraction();
+      if (gameState.activeChuteOp !== null) return;
+      if (gameState.workCredits < cost) return;
+
+      const qty =
+        itemId === 'item_biscuits' ? 10 : itemId === 'item_mints' ? 3 : 1;
+
+      soundEngine.playPneumaticSuction();
+      setGameState((prev) => ({
+        ...prev,
+        workCredits: prev.workCredits - cost,
+        activeChuteOp: { kind: 'delivery', itemId },
+      }));
+
+      if (chuteTimerRef.current) window.clearTimeout(chuteTimerRef.current);
+      chuteTimerRef.current = window.setTimeout(() => {
+        soundEngine.playPneumaticReturn();
+        setGameState((prev) => ({
+          ...prev,
+          activeChuteOp: null,
+          pocketInventory: addToPocket(prev.pocketInventory, itemId, qty),
+          hasAcquiredPocketItem: true,
+        }));
+        const meta = TRANSFERABLE_ITEMS_CATALOG[itemId];
+        showToast(
+          lang === 'zh'
+            ? `气动管送达：${meta.titleZh} ×${qty}`
+            : `Delivered via Chute: ${meta.titleEn} x${qty}`
+        );
+      }, 2000);
+    },
+    [bumpInteraction, gameState.activeChuteOp, gameState.workCredits, lang, showToast]
+  );
+
+  const handleEatDeskBiscuit = useCallback(() => {
+    bumpInteraction();
+    soundEngine.playConsume('biscuit');
+    setGameState((prev) => ({
+      ...prev,
+      deskBiscuitsCount: Math.max(0, prev.deskBiscuitsCount - 1),
+    }));
+    if (consumeTimerRef.current) window.clearTimeout(consumeTimerRef.current);
+    setConsumingItem('item_biscuits');
+    consumeTimerRef.current = window.setTimeout(() => setConsumingItem(null), 1350);
+  }, [bumpInteraction]);
+
+  const handlePocketDeskBiscuits = useCallback(() => {
+    bumpInteraction();
+    soundEngine.playKeyClick();
+    setGameState((prev) => {
+      if (prev.deskBiscuitsCount <= 0) return prev;
+      return {
+        ...prev,
+        pocketInventory: addToPocket(
+          prev.pocketInventory,
+          'item_biscuits',
+          prev.deskBiscuitsCount
+        ),
+        hasAcquiredPocketItem: true,
+        deskBiscuitsCount: 0,
+      };
+    });
+    showToast(
+      lang === 'zh' ? '小芦苇饼干已放入随身口袋' : 'Little Reed Biscuits added to Pocket'
+    );
+  }, [bumpInteraction, lang, showToast]);
 
   // Intranet Shift Handover Acknowledgement
   const handleAcknowledgeShift = () => {
@@ -1093,6 +1628,10 @@ export const App: React.FC = () => {
   const handleResetGame = () => {
     peelTimersRef.current.forEach((t) => window.clearTimeout(t));
     peelTimersRef.current = [];
+    cassetteTimersRef.current.forEach((t) => window.clearTimeout(t));
+    cassetteTimersRef.current = [];
+    if (chuteTimerRef.current) window.clearTimeout(chuteTimerRef.current);
+    soundEngine.stopCassetteAudio();
     setGameState(INITIAL_GAME_STATE);
     setFocusTarget('none');
     setMarkerMode(false);
@@ -1141,8 +1680,10 @@ export const App: React.FC = () => {
       {/* Auto-Hide Top-Edge Pocket Inventory Bar */}
       <PocketBar
         lang={lang}
-        items={gameState.pocketItems}
+        items={gameState.pocketInventory}
+        hasAcquiredPocketItem={gameState.hasAcquiredPocketItem}
         onDropItemToWorld={handleDropItemToWorld}
+        onUseItem={handleUsePocketItem}
         onHoverLabel={setHoveredPropLabel}
       />
 
@@ -1151,7 +1692,7 @@ export const App: React.FC = () => {
         lang={lang}
         actStage={gameState.actStage}
         focusTarget={focusTarget}
-        isDeskIdle={isDeskIdle}
+        isDeskIdle={isDeskIdle && !gameState.ch01ModalOpen}
         lensBroken={isEffectiveLensBroken}
         endingChoice={gameState.endingChoice}
         endingARedactedCount={
@@ -1168,6 +1709,9 @@ export const App: React.FC = () => {
         isDeskLampOn={isDeskLampOn}
         activeDeskFiles={gameState.activeDeskFiles}
         deskPropItems={gameState.deskPropItems}
+        magnifierOnDesk={gameState.magnifierOnDesk}
+        deskBiscuitsCount={gameState.deskBiscuitsCount}
+        chuteProcessing={gameState.activeChuteOp !== null}
         markerMode={markerMode}
         redactedTargets={gameState.redactedDocTargets}
         screenOverlayRef={screenOverlayRef}
@@ -1181,6 +1725,8 @@ export const App: React.FC = () => {
         onToggleTape={handleToggleTape}
         onCassetteInsertComplete={handleCassetteInsertComplete}
         onDropCassetteOnDeck={handleDropCassetteOnDeck}
+        onDropMagnifierOnDesk={handleDropMagnifierOnDesk}
+        onDropConsumableToConsume={handleConsumePocketItem}
         onInspectPlant={handleInspectPlant}
         onToggleDeskLamp={handleToggleDeskLamp}
         onInspectCalendar={handleInspectCalendar}
@@ -1189,6 +1735,39 @@ export const App: React.FC = () => {
         onPenBadgeChange={setPenBadge}
         onHoverPropChange={setHoveredPropLabel}
       />
+
+      {/* Clean Overhead Desk View (focusTarget === 'desk_docs') */}
+      {focusTarget === 'desk_docs' && (
+        <OverheadDeskView
+          lang={lang}
+          deskLayout={gameState.deskLayout}
+          redactionHistory={gameState.redactionHistory}
+          tagCards={gameState.tagCards}
+          dossiers={gameState.dossiers}
+          magnifierOnDesk={gameState.magnifierOnDesk}
+          magnifierDeskPos={gameState.magnifierDeskPos}
+          deskBiscuitsCount={gameState.deskBiscuitsCount}
+          activeChuteOp={gameState.activeChuteOp}
+          markerMode={markerMode}
+          onToggleMarkerMode={handleToggleMarkerMode}
+          onMoveDeskItem={handleMoveDeskItem}
+          onBringDeskItemToFront={handleBringDeskItemToFront}
+          onAddRedactionStroke={handleAddRedactionStroke}
+          onUndoRedaction={handleUndoRedaction}
+          onResetDossierInk={handleResetDossierInk}
+          onDispenseTagCard={handleDispenseTagCard}
+          onToggleTagCategory={handleToggleTagCategory}
+          onMoveTagCard={handleMoveTagCard}
+          onDetachTagCard={handleDetachTagCard}
+          onSubmitDossier={handleSubmitDossier}
+          onMoveMagnifier={(x, y) =>
+            setGameState((prev) => ({ ...prev, magnifierDeskPos: { x, y } }))
+          }
+          onEatDeskBiscuit={handleEatDeskBiscuit}
+          onPocketDeskBiscuits={handlePocketDeskBiscuits}
+          onExit={() => handleSelectFocus('none')}
+        />
+      )}
 
       {/* Icon-Only [ALT] + [LMB] Micro-Badge Projected Beside 3D Marker Pen */}
       {penBadge.visible && focusTarget === 'desk_docs' && !markerMode && (
@@ -1240,6 +1819,13 @@ export const App: React.FC = () => {
           endingBSelection={gameState.endingBSelection}
           peelStage={gameState.peelStage}
           isMonitorFocused={focusTarget === 'monitor'}
+          workCredits={gameState.workCredits}
+          activeChuteOp={gameState.activeChuteOp}
+          stgCrashedAndRemoved={gameState.stgCrashedAndRemoved}
+          onPurchaseCommissaryItem={handlePurchaseCommissaryItem}
+          onStgCrashedAndRemoved={() =>
+            setGameState((prev) => ({ ...prev, stgCrashedAndRemoved: true }))
+          }
           onToggleLang={toggleLanguage}
           onExitMonitor={handleExitMonitor}
           onAcknowledgeShift={handleAcknowledgeShift}
@@ -1275,6 +1861,35 @@ export const App: React.FC = () => {
         onChangeBrightness={setBrightness}
         onToggleLang={toggleLanguage}
         onJumpActStage={handleJumpActStage}
+      />
+      {/* Consumable Bite/Sip Animation Overlay */}
+      <ConsumeOverlay lang={lang} item={consumingItem} />
+
+      {/* Transfer Feedback Toast */}
+      {transferToast && (
+        <div className="transfer-toast-pill" role="status">
+          {transferToast}
+        </div>
+      )}
+
+      {/* Fast ~0.15s Blink-Cut Transition Veil */}
+      {blinkCut && <div className="blink-cut-veil" aria-hidden="true" />}
+
+      {/* Chapter 01 Completion Overlay */}
+      <ChapterCompleteOverlay
+        lang={lang}
+        visible={gameState.ch01ModalOpen}
+        workCredits={gameState.workCredits}
+        approvedDossiersCount={
+          (['d101', 'd102', 'd103'] as Ch01DocId[]).filter(
+            (id) => gameState.dossiers[id].status === 'approved'
+          ).length
+        }
+        discretionaryChoice={gameState.discretionaryArthurRemark}
+        onContinueExploring={() =>
+          setGameState((prev) => ({ ...prev, ch01ModalOpen: false }))
+        }
+        onReplayChapter={handleResetGame}
       />
     </div>
   );
