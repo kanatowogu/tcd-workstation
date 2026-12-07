@@ -53,10 +53,10 @@ export const TRANSFERABLE_ITEMS_CATALOG: Record<TransferableItemId, Transferable
   item_mints: {
     id: 'item_mints',
     kind: 'pocket',
-    titleZh: '「海风」薄荷糖',
-    titleEn: '"Sea Breeze" Mints',
-    descZh: '铝箔小袋装清凉薄荷硬糖。',
-    descEn: 'Cool peppermint lozenges in a foil strip.',
+    titleZh: '「海风」薄荷糖盒',
+    titleEn: '"Sea Breeze" Mint Tin',
+    descZh: '海蓝色压纹铁盒薄荷含片，盒盖严密。',
+    descEn: 'Seafoam enamel pocket tin of crisp peppermint lozenges.',
   },
   item_coffee: {
     id: 'item_coffee',
@@ -172,7 +172,7 @@ export function getBureaucraticDocs(lang: Language): Record<DeskFileId, Bureaucr
           },
           {
             id: 'm3',
-            text: '三、档案柜保管：上层抽屉存放日常文具；中层与底层抽屉均加装四位密码挂锁，锁具使用情况由文员按规定保管。',
+            text: '三、档案柜保管：1 号柜（上层）无锁，存放日常文具与手册；2 号柜（中层）与 3 号柜（底层）均加装四位黄铜密码挂锁，密码不得抄录于纸面。',
           },
         ],
         finePrintFootnote:
@@ -352,7 +352,7 @@ export function getBureaucraticDocs(lang: Language): Record<DeskFileId, Bureaucr
         },
         {
           id: 'm3',
-          text: '3. CABINET CUSTODY: The top drawer holds daily stationery. Middle and bottom drawers are secured by 4-dial combination padlocks maintained under station custody rules.',
+          text: '3. CABINET CUSTODY: Cabinet 1 (top drawer) stays unlocked for daily stationery and manuals. Cabinets 2 and 3 (middle and bottom drawers) use 4-dial brass padlocks—never write combinations on paper.',
         },
       ],
       finePrintFootnote:

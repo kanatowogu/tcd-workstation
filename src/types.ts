@@ -134,6 +134,7 @@ export type FocusTarget =
   | 'tape_deck'
   | 'prop_lunchbox'
   | 'prop_mug'
+  | 'prop_mint_tin'
   | 'polaroid'
   | 'prop_magnifier'
   | 'prop_cassette'
@@ -144,6 +145,14 @@ export type FocusTarget =
   | 'lock_drawer_1'
   | 'lock_drawer_2'
   | 'desk_docs';
+
+export type RouteChoiceKey =
+  | 's1_d102_arthur'
+  | 's2_d201_west4'
+  | 's2_d202_clipping'
+  | 'pc_choice_archive_s2'
+  | 'pc_choice_intranet_s2'
+  | 'pc_choice_photo_s2';
 
 export interface GameState {
   // Core narrative progression milestones (decoupled from raw redaction counts)
@@ -156,9 +165,14 @@ export interface GameState {
   endingBSelection: 'E' | 'F' | null;
   peelStage: 0 | 1 | 2 | 3;
 
-  // Dual-track player agency (never soft-locks progression)
+  // Dual-track player agency (never soft-locks progression; strictly hidden from HUD)
   complianceScore: number;
   awarenessScore: number;
+  routeScoreA: number;
+  routeScoreB: number;
+  lockedRoute: 'A' | 'B' | null;
+  routeDecisions: Partial<Record<RouteChoiceKey, 'A' | 'B'>>;
+  mintUseCount: number;
   shiftNoticeAcknowledged: boolean;
   discoveredAnomalies: string[];
 

@@ -1028,17 +1028,53 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       z: 0.172 + (looseIndex % 4) * 0.024,
     };
     const y = looseIndex < 4
-      ? DESK_TOP_Y + 0.030 + looseIndex * 0.0032
-      : DESK_TOP_Y + 0.041 + (looseIndex - 4 + 0.5) * overflowTagStep;
+      ? DESK_TOP_Y + 0.004 + looseIndex * 0.0022
+      : DESK_TOP_Y + 0.013 + (looseIndex - 4 + 0.5) * overflowTagStep;
     return [park.x, y, park.z];
   };
 
+  const chuteIntakeRef = useRef<{
+    key: Ch01DocId;
+    startAt: number;
+    fromX: number;
+    fromZ: number;
+    returnX: number;
+  } | null>(null);
+
   useFrame((state, dt) => {
     const now = performance.now();
-    const blend = Math.min(1, dt * 16);
+    const blend = 1 - Math.exp(-dt * 16);
+    const liftBlend = 1 - Math.exp(-dt * 18);
     let movedSheet = false;
 
+    const intake = chuteIntakeRef.current;
+    if (intake) {
+      const p = Math.min(1, (now - intake.startAt) / 220);
+      const ease = 1 - Math.pow(1 - p, 3);
+      const group = itemGroupRefs.current[intake.key];
+      const item = layoutRef.current[intake.key];
+      if (group && item) {
+        const curX = THREE.MathUtils.lerp(intake.fromX, PNEUMATIC_POS[0], ease);
+        const curZ = THREE.MathUtils.lerp(intake.fromZ, PNEUMATIC_POS[2], ease);
+        const sc = THREE.MathUtils.lerp(1, 0.35, ease);
+        group.position.set(curX, DESK_TOP_Y + 0.018 * (1 - ease), curZ);
+        group.scale.setScalar(sc);
+        movedSheet = true;
+      }
+      if (p >= 1) {
+        chuteIntakeRef.current = null;
+        if (group && item) {
+          item.x = intake.returnX;
+          item.z = PNEUMATIC_POS[2];
+          group.position.set(item.x, item.targetY ?? DESK_TOP_Y, item.z);
+          group.scale.setScalar(1);
+        }
+        onSubmitDossier?.(intake.key);
+      }
+    }
+
     for (const key of surfaceKeys) {
+      if (chuteIntakeRef.current?.key === key) continue;
       const item = layoutRef.current[key];
       const group = itemGroupRefs.current[key];
       if (!group) continue;
@@ -1051,10 +1087,19 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
         group.position.x = item.x;
         movedSheet = true;
       }
-      const targetY = activeSheetRef.current === key ? HAND_HEIGHT : item.targetY!;
-      if (group.position.y !== targetY) movedSheet = true;
-      group.position.y = targetY;
-      sheetYMapRef.current[key] = targetY;
+      const isHeld = activeSheetRef.current === key;
+      const targetY = isHeld ? HAND_HEIGHT : item.targetY!;
+      const nextY = THREE.MathUtils.lerp(group.position.y, targetY, liftBlend);
+      if (Math.abs(nextY - group.position.y) > 0.0001) {
+        group.position.y = Math.abs(nextY - targetY) < 0.0002 ? targetY : nextY;
+        movedSheet = true;
+      }
+      // Subtle paper tilt settling smoothly back to 0 on release
+      if (!isHeld && Math.abs(group.rotation.z) > 0.0005) {
+        group.rotation.z = THREE.MathUtils.lerp(group.rotation.z, 0, liftBlend);
+        if (Math.abs(group.rotation.z) < 0.0005) group.rotation.z = 0;
+      }
+      sheetYMapRef.current[key] = group.position.y;
     }
     for (const card of tagCards) {
       if (!card.attachedDocId || card.id === activeTagRef.current ||
@@ -1222,33 +1267,32 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     soundEngine.playPaperRustle();
     document.body.style.cursor = 'grabbing';
 
-    const minX = -0.54 + item.w * 0.5;
-    const matRight = 0.64 - item.w * 0.5;
-    const minZ = 0.08 + item.h * 0.175;
-    const maxZ = 0.54 - item.h * 0.175;
-    const overChute = () => Math.hypot(item.x - PNEUMATIC_POS[0], item.z - PNEUMATIC_POS[2]) < CHUTE_RADIUS;
+    const minX = -0.56 + item.w * 0.5;
+    const matRight = 0.70 - item.w * 0.5;
+    const minZ = 0.07 + item.h * 0.175;
+    const maxZ = 0.55 - item.h * 0.175;
+    const overChute = () => Math.hypot(item.x - PNEUMATIC_POS[0], item.z - PNEUMATIC_POS[2]) < Math.max(CHUTE_RADIUS, 0.24);
     const setHatchHover = (hover: boolean) => {
       if (chuteDragHoverRef.current === hover) return;
       chuteDragHoverRef.current = hover;
       setChuteDragHover(hover);
     };
 
+    let lastX = item.x;
     beginPointerSession(event.pointerId, (move) => {
       const hit = raycastToDesk(move.clientX, move.clientY);
       if (!hit) return;
-      item.x = THREE.MathUtils.clamp(origX + hit.x - startX, minX, canSubmit ? 0.84 : matRight);
-      item.z = THREE.MathUtils.clamp(origZ + hit.z - startZ, minZ, maxZ);
-      const biscuits = biscuitPosRef.current;
-      const biscuitRight = biscuits.x + 0.071 + item.w * 0.5;
-      const biscuitBack = biscuits.z - 0.041 - item.h * 0.5;
-      if (deskBiscuitsCount > 0 && item.x < biscuitRight && item.z > biscuitBack) {
-        if (biscuitRight - item.x < item.z - biscuitBack) item.x = biscuitRight;
-        else item.z = biscuitBack;
-      }
+      const nextX = THREE.MathUtils.clamp(origX + hit.x - startX, minX, canSubmit ? 0.86 : matRight);
+      const nextZ = THREE.MathUtils.clamp(origZ + hit.z - startZ, minZ, maxZ);
+      const vx = nextX - lastX;
+      lastX = nextX;
+      item.x = nextX;
+      item.z = nextZ;
       const group = itemGroupRefs.current[key];
       if (group) {
         group.position.x = item.x;
         group.position.z = item.z;
+        group.rotation.z = THREE.MathUtils.clamp(-vx * 1.4, -0.05, 0.05);
       }
       if (key === 'family_photo' && actStage >= 2) {
         photoPointerRef.current = { x: 0.55, y: 0.45, active: true };
@@ -1261,9 +1305,13 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       activeSheetRef.current = null;
       setHatchHover(false);
       if (!canceled && canSubmit && overChute()) {
-        item.x = matRight;
-        item.z = PNEUMATIC_POS[2];
-        onSubmitDossier?.(key);
+        chuteIntakeRef.current = {
+          key,
+          startAt: performance.now(),
+          fromX: item.x,
+          fromZ: item.z,
+          returnX: matRight,
+        };
       } else if (item.x > matRight) {
         item.returnX = matRight;
       }

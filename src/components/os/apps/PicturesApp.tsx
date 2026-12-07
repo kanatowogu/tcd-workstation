@@ -8,7 +8,7 @@ import {
   VINTAGE_PHOTOS,
   VintagePhotoConfig,
 } from '../../../data/photoMaskConfig';
-import { ActStage, Language } from '../../../types';
+import { ActStage, Language, RouteChoiceKey } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
 import { getCampaignScript } from '../../../data/campaignScript';
 import { inkSpread } from '../../../utils/campaignDesk';
@@ -16,6 +16,8 @@ import { inkSpread } from '../../../utils/campaignDesk';
 interface PicturesAppProps {
   lang: Language;
   actStage: ActStage;
+  routeDecisions?: Partial<Record<RouteChoiceKey, 'A' | 'B'>>;
+  onRecordRouteChoice?: (key: RouteChoiceKey, side: 'A' | 'B', weight: number, feedback: string) => void;
   onDiscoverAnomaly: (key: string, subtitle?: string) => void;
 }
 
@@ -152,8 +154,12 @@ interface FaceRuntimeState {
 export const PicturesApp: React.FC<PicturesAppProps> = ({
   lang,
   actStage,
+  routeDecisions,
+  onRecordRouteChoice,
   onDiscoverAnomaly,
 }) => {
+  const photoChoice = actStage === 2 ? getCampaignScript(lang).v4.pcChoices.pc_choice_photo_s2 : null;
+  const pickedPhotoChoice = routeDecisions?.pc_choice_photo_s2;
   const [selectedId, setSelectedId] = useState<AlbumPhotoId>(
     VINTAGE_PHOTO_ORDER[0]
   );
@@ -538,6 +544,41 @@ export const PicturesApp: React.FC<PicturesAppProps> = ({
               )}
             </div>
           </div>
+          {photoChoice && onRecordRouteChoice && selectedId === 'family_2582' && (
+            <div className="os-v4-choice-box" data-testid="pc-choice-photo-s2">
+              <strong>{photoChoice.promptTitle}</strong>
+              <p>{photoChoice.promptBody}</p>
+              <div className="os-v4-choice-actions">
+                <button
+                  type="button"
+                  className={`os-retro-btn ${pickedPhotoChoice === 'A' ? 'active' : ''}`}
+                  disabled={Boolean(pickedPhotoChoice)}
+                  onClick={() => {
+                    soundEngine.playKeyClick();
+                    onRecordRouteChoice(photoChoice.id, 'A', photoChoice.weight, photoChoice.optionAFeedback);
+                  }}
+                >
+                  {photoChoice.optionALabel}
+                </button>
+                <button
+                  type="button"
+                  className={`os-retro-btn ${pickedPhotoChoice === 'B' ? 'active' : ''}`}
+                  disabled={Boolean(pickedPhotoChoice)}
+                  onClick={() => {
+                    soundEngine.playKeyClick();
+                    onRecordRouteChoice(photoChoice.id, 'B', photoChoice.weight, photoChoice.optionBFeedback);
+                  }}
+                >
+                  {photoChoice.optionBLabel}
+                </button>
+              </div>
+              {pickedPhotoChoice && (
+                <p className="os-v4-choice-feedback">
+                  {pickedPhotoChoice === 'A' ? photoChoice.optionAFeedback : photoChoice.optionBFeedback}
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -1,26 +1,39 @@
 import React, { useMemo, useState } from 'react';
-import { getArchiveRecords } from '../../../data/archiveDbData';
-import { ActStage, Language } from '../../../types';
+import { getArchiveRecordsV4 } from '../../../data/archiveDbData';
+import { getCampaignScript } from '../../../data/campaignScript';
+import { ActStage, Language, RouteChoiceKey } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
 
 interface ArchiveDbAppProps {
   lang: Language;
   actStage: ActStage;
+  lockedRoute?: 'A' | 'B' | null;
+  routeDecisions?: Partial<Record<RouteChoiceKey, 'A' | 'B'>>;
+  onRecordRouteChoice?: (key: RouteChoiceKey, side: 'A' | 'B', weight: number, feedback: string) => void;
 }
 
-export const ArchiveDbApp: React.FC<ArchiveDbAppProps> = ({ lang, actStage }) => {
+export const ArchiveDbApp: React.FC<ArchiveDbAppProps> = ({
+  lang,
+  actStage,
+  lockedRoute = null,
+  routeDecisions,
+  onRecordRouteChoice,
+}) => {
   const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState(() => getArchiveRecords(actStage)[0]?.id);
+  const [selectedId, setSelectedId] = useState(() => getArchiveRecordsV4(actStage, lockedRoute)[0]?.id);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const records = getArchiveRecords(actStage);
+    const records = getArchiveRecordsV4(actStage, lockedRoute);
     if (!q) return records;
     return records.filter((r) => {
       const hay = `${r.id} ${r.codeZh} ${r.codeEn} ${r.titleZh} ${r.titleEn} ${r.categoryZh} ${r.categoryEn} ${r.bodyZh.join(' ')} ${r.bodyEn.join(' ')}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [actStage, query]);
+  }, [actStage, lockedRoute, query]);
+
+  const choice = actStage === 2 ? getCampaignScript(lang).v4.pcChoices.pc_choice_archive_s2 : null;
+  const picked = routeDecisions?.pc_choice_archive_s2;
 
   const selected =
     filtered.find((r) => r.id === selectedId) ?? filtered[0];
@@ -100,6 +113,41 @@ export const ArchiveDbApp: React.FC<ArchiveDbAppProps> = ({ lang, actStage }) =>
           <pre key={selected.id} className="os-doc-pre" data-testid="archive-doc-body" tabIndex={0}>
             {(lang === 'zh' ? selected.bodyZh : selected.bodyEn).join('\n')}
           </pre>
+          {choice && onRecordRouteChoice && (
+            <div className="os-v4-choice-box" data-testid="pc-choice-archive-s2">
+              <strong>{choice.promptTitle}</strong>
+              <p>{choice.promptBody}</p>
+              <div className="os-v4-choice-actions">
+                <button
+                  type="button"
+                  className={`os-retro-btn ${picked === 'A' ? 'active' : ''}`}
+                  disabled={Boolean(picked)}
+                  onClick={() => {
+                    soundEngine.playKeyClick();
+                    onRecordRouteChoice(choice.id, 'A', choice.weight, choice.optionAFeedback);
+                  }}
+                >
+                  {choice.optionALabel}
+                </button>
+                <button
+                  type="button"
+                  className={`os-retro-btn ${picked === 'B' ? 'active' : ''}`}
+                  disabled={Boolean(picked)}
+                  onClick={() => {
+                    soundEngine.playKeyClick();
+                    onRecordRouteChoice(choice.id, 'B', choice.weight, choice.optionBFeedback);
+                  }}
+                >
+                  {choice.optionBLabel}
+                </button>
+              </div>
+              {picked && (
+                <p className="os-v4-choice-feedback">
+                  {picked === 'A' ? choice.optionAFeedback : choice.optionBFeedback}
+                </p>
+              )}
+            </div>
+          )}
         </div>}
       </div>
     </div>

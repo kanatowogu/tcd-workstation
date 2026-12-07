@@ -8,6 +8,7 @@ import {
   EndingARedactId,
   Language,
   OsAppId,
+  RouteChoiceKey,
 } from '../../types';
 import { soundEngine } from '../../utils/soundEngine';
 import { CalcApp, NotepadApp } from './apps/AccessoriesApps';
@@ -39,6 +40,9 @@ interface TcdOsDesktopProps {
   complianceScore: number;
   awarenessScore: number;
   drawerLocks: [boolean, boolean, boolean];
+  lockedRoute?: 'A' | 'B' | null;
+  routeDecisions?: Partial<Record<RouteChoiceKey, 'A' | 'B'>>;
+  onRecordRouteChoice?: (key: RouteChoiceKey, side: 'A' | 'B', weight: number, feedback: string) => void;
   endingChoice: 'A' | 'B' | null;
   endingARedacted: EndingARedactId[];
   endingBSelection: 'E' | 'F' | null;
@@ -47,6 +51,7 @@ interface TcdOsDesktopProps {
   workCredits: number;
   activeChuteOp: ActiveChuteOp;
   stgCrashedAndRemoved: boolean;
+  launchAppRequest?: { appId: OsAppId; nonce: number } | null;
   onPurchaseCommissaryItem: (itemId: ConsumableItemId, cost: number) => void;
   onStgCrashedAndRemoved: () => void;
   onToggleLang: () => void;
@@ -145,13 +150,20 @@ function createInitialWindows(): Record<OsAppId, OsWindowState> {
     pony: {
       id: 'pony',
       isOpen: false,
+      isMaximized: true,
+      restoreRect: {
+        x: 112,
+        y: 12,
+        width: 800,
+        height: 540,
+      },
       zIndex: 16,
-      x: 204,
-      y: 22,
-      width: 616,
-      height: 516,
+      x: 0,
+      y: 0,
+      width: VIRTUAL_CRT_W,
+      height: VIRTUAL_CRT_H - TASKBAR_H,
       minWidth: 580,
-      minHeight: 490,
+      minHeight: 440,
     },
     paint: {
       id: 'paint',
@@ -264,6 +276,9 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   complianceScore,
   awarenessScore,
   drawerLocks,
+  lockedRoute = null,
+  routeDecisions,
+  onRecordRouteChoice,
   endingChoice,
   endingARedacted,
   endingBSelection,
@@ -272,6 +287,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   workCredits,
   activeChuteOp,
   stgCrashedAndRemoved,
+  launchAppRequest,
   onPurchaseCommissaryItem,
   onStgCrashedAndRemoved,
   onToggleLang,
@@ -355,18 +371,44 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
     setStartMenuOpen(false);
     setTopZ((prevZ) => {
       const nextZ = prevZ + 1;
-      setWindows((prev) => ({
-        ...prev,
-        [appId]: {
-          ...prev[appId],
-          isOpen: true,
-          zIndex: nextZ,
-        },
-      }));
+      setWindows((prev) => {
+        const cur = prev[appId];
+        const openMaximized = appId === 'pony' && !cur.isOpen;
+        return {
+          ...prev,
+          [appId]: {
+            ...cur,
+            isOpen: true,
+            zIndex: nextZ,
+            ...(openMaximized
+              ? {
+                  isMaximized: true,
+                  restoreRect: cur.restoreRect ?? {
+                    x: 112,
+                    y: 12,
+                    width: 800,
+                    height: 540,
+                  },
+                  x: 0,
+                  y: 0,
+                  width: VIRTUAL_CRT_W,
+                  height: VIRTUAL_CRT_H - TASKBAR_H,
+                }
+              : {}),
+          },
+        };
+      });
       return nextZ;
     });
     setActiveApp(appId);
   }, [onEmitSubtitle, stgLines]);
+
+  const lastLaunchNonceRef = useRef<number>(0);
+  useEffect(() => {
+    if (!launchAppRequest || launchAppRequest.nonce === lastLaunchNonceRef.current) return;
+    lastLaunchNonceRef.current = launchAppRequest.nonce;
+    openOrFocusApp(launchAppRequest.appId);
+  }, [launchAppRequest, openOrFocusApp]);
 
   const closeApp = useCallback((appId: OsAppId) => {
     setWindows((prev) => ({
@@ -630,7 +672,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               [290, 470, 0.9],
             ].map(([cx, cy, sc], idx) => (
               <g
-                key={idx}
+                key={`cloud-${idx}`}
                 transform={`translate(${cx}, ${cy}) scale(${sc})`}
                 fill="#ffffff"
                 opacity="0.88"
@@ -649,7 +691,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               [180, 390],
             ].map(([sx, sy], idx) => (
               <text
-                key={idx}
+                key={`sparkle-${idx}`}
                 x={sx}
                 y={sy}
                 fill="#f0a830"
@@ -765,7 +807,15 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             onMove={(nx, ny) => moveApp(win.id, nx, ny)}
             onResize={(nw, nh) => resizeApp(win.id, nw, nh)}
           >
-            {win.id === 'archivedb' && <ArchiveDbApp lang={lang} actStage={actStage} />}
+            {win.id === 'archivedb' && (
+              <ArchiveDbApp
+                lang={lang}
+                actStage={actStage}
+                lockedRoute={lockedRoute}
+                routeDecisions={routeDecisions}
+                onRecordRouteChoice={onRecordRouteChoice}
+              />
+            )}
             {win.id === 'commissary' && (
               <CommissaryApp
                 lang={lang}
@@ -778,16 +828,27 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             {win.id === 'pony' && !stgCrashedAndRemoved && (
               <PonyStgApp
                 lang={lang}
+                actStage={actStage}
+                routeBias={endingChoice ?? 'neutral'}
                 onTriggerBossCrash={handleTriggerStgCrash}
               />
             )}
             {win.id === 'paint' && <PaintApp lang={lang} />}
-            {win.id === 'intranet' && <IntranetApp lang={lang} actStage={actStage} />}
+            {win.id === 'intranet' && (
+              <IntranetApp
+                lang={lang}
+                actStage={actStage}
+                routeDecisions={routeDecisions}
+                onRecordRouteChoice={onRecordRouteChoice}
+              />
+            )}
             {win.id === 'mydocs' && <MyDocsApp lang={lang} actStage={actStage} />}
             {win.id === 'pictures' && (
               <PicturesApp
                 lang={lang}
                 actStage={actStage}
+                routeDecisions={routeDecisions}
+                onRecordRouteChoice={onRecordRouteChoice}
                 onDiscoverAnomaly={onDiscoverAnomaly}
               />
             )}

@@ -68,37 +68,71 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
     axis: 'e' | 's' | 'se';
   } | null>(null);
 
-  const getScale = (): number => {
+  const getScale = (): { sx: number; sy: number } => {
     const el = containerRef.current;
-    if (!el) return 1;
+    if (!el) return { sx: 1, sy: 1 };
     const rect = el.getBoundingClientRect();
-    return rect.width > 0 ? rect.width / VIRTUAL_CRT_W : 1;
+    return {
+      sx: rect.width > 0 ? rect.width / VIRTUAL_CRT_W : 1,
+      sy: rect.height > 0 ? rect.height / VIRTUAL_CRT_H : 1,
+    };
   };
 
   const handleTitlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest('button')) return;
     e.preventDefault();
     onFocus();
-    if (isMaximized) return;
 
-    const scale = getScale();
+    const { sx, sy } = getScale();
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    let restoredFromMax = !isMaximized;
+    let origX = x;
+    let origY = y;
+    let activeW = width;
+
     dragStartRef.current = {
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      origX: x,
-      origY: y,
-      scale,
+      startClientX,
+      startClientY,
+      origX,
+      origY,
+      scale: sx,
     };
 
     const handleMove = (moveEvent: PointerEvent) => {
       if (!dragStartRef.current) return;
-      const { startClientX, startClientY, origX, origY, scale: s } = dragStartRef.current;
-      const dx = (moveEvent.clientX - startClientX) / s;
-      const dy = (moveEvent.clientY - startClientY) / s;
-      const maxX = Math.max(4, VIRTUAL_CRT_W - width - 4);
+      const rawDx = moveEvent.clientX - startClientX;
+      const rawDy = moveEvent.clientY - startClientY;
+
+      if (!restoredFromMax) {
+        if (Math.hypot(rawDx, rawDy) < 8) return;
+        restoredFromMax = true;
+        onToggleMaximize();
+        const el = containerRef.current;
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          const cursorVirtualX = (moveEvent.clientX - rect.left) / sx;
+          origX = Math.max(4, Math.min(VIRTUAL_CRT_W - activeW - 4, cursorVirtualX - activeW * 0.5));
+          origY = 8;
+          dragStartRef.current = {
+            startClientX: moveEvent.clientX,
+            startClientY: moveEvent.clientY,
+            origX,
+            origY,
+            scale: sx,
+          };
+          onMove(Math.round(origX), Math.round(origY));
+          return;
+        }
+      }
+
+      const dx = (moveEvent.clientX - dragStartRef.current.startClientX) / sx;
+      const dy = (moveEvent.clientY - dragStartRef.current.startClientY) / sy;
+      const maxX = Math.max(4, VIRTUAL_CRT_W - activeW - 4);
       const maxY = Math.max(4, VIRTUAL_CRT_H - TASKBAR_H - 36);
-      const nextX = Math.min(Math.max(4, origX + dx), maxX);
-      const nextY = Math.min(Math.max(4, origY + dy), maxY);
+      const nextX = Math.min(Math.max(4, dragStartRef.current.origX + dx), maxX);
+      const nextY = Math.min(Math.max(4, dragStartRef.current.origY + dy), maxY);
       onMove(Math.round(nextX), Math.round(nextY));
     };
 
@@ -106,40 +140,45 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
       dragStartRef.current = null;
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+      window.removeEventListener('blur', handleUp);
     };
 
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+    window.addEventListener('blur', handleUp);
   };
 
   const startResize = (
     e: React.PointerEvent<HTMLDivElement>,
     axis: 'e' | 's' | 'se'
   ) => {
+    if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     onFocus();
     if (isMaximized) return;
 
-    const scale = getScale();
+    const { sx, sy } = getScale();
     resizeStartRef.current = {
       startClientX: e.clientX,
       startClientY: e.clientY,
       origW: width,
       origH: height,
-      scale,
+      scale: sx,
       axis,
     };
 
     const handleMove = (moveEvent: PointerEvent) => {
       if (!resizeStartRef.current) return;
-      const { startClientX, startClientY, origW, origH, scale: s, axis: a } =
+      const { startClientX, startClientY, origW, origH, axis: a } =
         resizeStartRef.current;
-      const dx = (moveEvent.clientX - startClientX) / s;
-      const dy = (moveEvent.clientY - startClientY) / s;
+      const dx = (moveEvent.clientX - startClientX) / sx;
+      const dy = (moveEvent.clientY - startClientY) / sy;
 
-      const maxW = VIRTUAL_CRT_W - x - 4;
-      const maxH = VIRTUAL_CRT_H - TASKBAR_H - y - 4;
+      const maxW = Math.max(minWidth, VIRTUAL_CRT_W - x - 4);
+      const maxH = Math.max(minHeight, VIRTUAL_CRT_H - TASKBAR_H - y - 4);
 
       const nextW =
         a === 'e' || a === 'se'
@@ -157,10 +196,14 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
       resizeStartRef.current = null;
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+      window.removeEventListener('blur', handleUp);
     };
 
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+    window.addEventListener('blur', handleUp);
   };
 
   return (

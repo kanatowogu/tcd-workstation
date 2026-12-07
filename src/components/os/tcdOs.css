@@ -2382,28 +2382,118 @@
   user-select: none;
 }
 
-/* 《天堂征服者》 Heaven Conqueror Arcade Layout */
+/* 《天堂征服者》 Heaven Conqueror Centered 3-Column Full-CRT Arcade Layout */
 .hc-stg-shell {
   display: flex;
+  align-items: stretch;
+  justify-content: center;
+  width: 100%;
   height: 100%;
-  background: #0a1020;
+  min-height: 0;
+  background: radial-gradient(circle at 50% 45%, #111b36 0%, #080d1c 100%);
   color: #f4f6fc;
+  overflow: hidden;
+}
+
+.hc-stg-shell.hc-route-a {
+  background: radial-gradient(circle at 50% 45%, #240c12 0%, #0d0507 100%);
+}
+
+.hc-stg-shell.hc-route-b {
+  background: radial-gradient(circle at 50% 45%, #c96b6e 0%, #6e3248 58%, #4d2334 100%);
+  color: #fff7ec;
+}
+
+.hc-left-panel {
+  flex: 1;
+  min-width: 140px;
+  max-width: 260px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: linear-gradient(180deg, rgba(16, 26, 52, 0.92) 0%, rgba(10, 16, 34, 0.96) 100%);
+  border-right: 1px solid rgba(255, 224, 128, 0.22);
+}
+
+.hc-route-a .hc-left-panel,
+.hc-route-a .hc-sidebar-hud {
+  background: linear-gradient(180deg, rgba(36, 12, 18, 0.94) 0%, rgba(18, 6, 10, 0.98) 100%);
+  border-color: rgba(212, 72, 92, 0.35);
+}
+
+.hc-route-b .hc-left-panel,
+.hc-route-b .hc-sidebar-hud {
+  background: linear-gradient(180deg, rgba(126, 56, 74, 0.92) 0%, rgba(77, 35, 52, 0.96) 100%);
+  border-color: rgba(245, 195, 150, 0.55);
+}
+
+.hc-left-controls {
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px solid rgba(255, 224, 128, 0.2);
+  background: rgba(6, 10, 22, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.hc-left-ctrl-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #ffd97a;
+  margin-bottom: 2px;
+}
+
+.hc-left-ctrl-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10.5px;
+  color: #cdd9f0;
+  gap: 6px;
+}
+
+.hc-left-ctrl-row kbd {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  padding: 1px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff6d6;
+}
+
+.hc-left-footer {
+  margin-top: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: rgba(210, 224, 250, 0.65);
+  border-top: 1px solid rgba(255, 224, 128, 0.16);
+  padding-top: 8px;
 }
 
 .hc-playfield-wrap {
   position: relative;
-  width: 384px;
-  height: 468px;
+  height: 100%;
+  aspect-ratio: 384 / 468;
+  width: auto;
+  max-width: 58%;
   flex-shrink: 0;
+  border-left: 2px solid #3c4f7a;
   border-right: 2px solid #3c4f7a;
   background: #060c1d;
   overflow: hidden;
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.55);
 }
 
 .hc-playfield-canvas {
   display: block;
-  width: 384px;
-  height: 468px;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
   transform: translateZ(0);
   will-change: contents;
 }
@@ -2452,12 +2542,47 @@
 
 .hc-sidebar-hud {
   flex: 1;
+  min-width: 140px;
+  max-width: 260px;
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
+  overflow-y: auto;
   background: radial-gradient(circle at 80% 10%, #1d2c54 0%, #111a33 58%, #0a1022 100%);
   border-left: 1px solid rgba(255, 224, 128, 0.18);
+}
+
+/* v4.0 Diegetic S2 PC Route Decision Box (no HUD meter / no meta labels) */
+.os-v4-choice-box {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 2px solid #2b352c;
+  background: #e4e8dd;
+  color: #162018;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.os-v4-choice-box p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.os-v4-choice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.os-v4-choice-feedback {
+  font-style: italic;
+  color: #2f4232;
+  border-top: 1px dashed #6d7c6e;
+  padding-top: 5px;
 }
 
 .hc-title-crest {

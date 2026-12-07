@@ -4,15 +4,20 @@ type Point3 = [number, number, number];
 
 /** Octagonal ABS casing around the rectangular live CRT projection. */
 export function createCrtHousingGeometry(screenWidth: number, screenHeight: number, screenY: number) {
+  const outerW = screenWidth + 0.105;
+  const frontW = outerW - 0.024;
+  const bottom = Math.max(0.115, screenY - screenHeight / 2 - 0.085);
+  const top = screenY + screenHeight / 2 + 0.048;
+  const heightSpan = top - bottom;
   const sections = [
-    { z: -0.375, width: 0.57, bottom: 0.215, top: 0.626, cut: 0.038 },
-    { z: -0.329, width: 0.65, bottom: 0.177, top: 0.652, cut: 0.042 },
-    { z: -0.102, width: 0.843, bottom: 0.138, top: 0.694, cut: 0.035 },
-    { z: -0.078, width: 0.88, bottom: 0.12, top: 0.710, cut: 0.028 },
-    { z: 0.136, width: 0.88, bottom: 0.12, top: 0.710, cut: 0.028 },
-    { z: 0.162, width: 0.857, bottom: 0.131, top: 0.695, cut: 0.022 },
-    { z: 0.162, width: screenWidth + 0.027, bottom: screenY - screenHeight / 2 - 0.015, top: screenY + screenHeight / 2 + 0.015, cut: 0.01 },
-    { z: 0.155, width: screenWidth + 0.004, bottom: screenY - screenHeight / 2 - 0.002, top: screenY + screenHeight / 2 + 0.002, cut: 0.001 },
+    { z: -0.39, width: outerW * 0.65, bottom: bottom + heightSpan * 0.16, top: top - heightSpan * 0.14, cut: 0.04 },
+    { z: -0.34, width: outerW * 0.74, bottom: bottom + heightSpan * 0.10, top: top - heightSpan * 0.10, cut: 0.044 },
+    { z: -0.105, width: outerW * 0.96, bottom: bottom + heightSpan * 0.03, top: top - heightSpan * 0.025, cut: 0.036 },
+    { z: -0.08, width: outerW, bottom, top, cut: 0.028 },
+    { z: 0.142, width: outerW, bottom, top, cut: 0.028 },
+    { z: 0.168, width: frontW, bottom: bottom + 0.011, top: top - 0.015, cut: 0.022 },
+    { z: 0.168, width: screenWidth + 0.027, bottom: screenY - screenHeight / 2 - 0.015, top: screenY + screenHeight / 2 + 0.015, cut: 0.01 },
+    { z: 0.161, width: screenWidth + 0.004, bottom: screenY - screenHeight / 2 - 0.002, top: screenY + screenHeight / 2 + 0.002, cut: 0.001 },
   ];
   const rings = sections.map(({ z, width, bottom, top, cut }): Point3[] => {
     const side = width / 2;

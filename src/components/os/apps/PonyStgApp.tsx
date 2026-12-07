@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Language } from '../../../types';
+import { ActStage, Language } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
 
 interface PonyStgAppProps {
   lang: Language;
+  actStage?: ActStage;
+  routeBias?: 'neutral' | 'A' | 'B';
   onTriggerBossCrash: () => void;
 }
 
@@ -890,6 +892,8 @@ const DemonEmblemSvg: React.FC = () => (
 
 export const PonyStgApp: React.FC<PonyStgAppProps> = ({
   lang,
+  actStage = 1,
+  routeBias = 'neutral',
   onTriggerBossCrash,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1839,6 +1843,52 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
 
       drawScrollingBackground(ctx, backdrops, stageTime, decreeAlpha);
 
+      // v4.0 Perceptual Stage & Route Backdrop Mutation (S2 / S3-A Clinical Flesh / S3-B Fleshy Garden)
+      const isS3A = actStage >= 3 && routeBias === 'A';
+      const isS3B = actStage >= 3 && routeBias === 'B';
+      if (actStage === 2) {
+        ctx.fillStyle = 'rgba(14, 24, 22, 0.28)';
+        ctx.fillRect(0, 0, FIELD_W, FIELD_H);
+      } else if (isS3A) {
+        // S3-A: Dark visceral flesh corridor with scrolling crimson rib-arches
+        ctx.fillStyle = 'rgba(28, 7, 12, 0.72)';
+        ctx.fillRect(0, 0, FIELD_W, FIELD_H);
+        const scroll = (stageTime * 48) % 64;
+        ctx.strokeStyle = 'rgba(168, 32, 52, 0.42)';
+        ctx.lineWidth = 4;
+        for (let ry = -64 + scroll; ry < FIELD_H + 64; ry += 64) {
+          ctx.beginPath();
+          ctx.moveTo(0, ry);
+          ctx.quadraticCurveTo(FIELD_W * 0.5, ry + 26 + Math.sin(stageTime * 2.2 + ry * 0.04) * 5, FIELD_W, ry);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(110, 14, 26, 0.25)';
+        ctx.fillRect(0, 0, 26, FIELD_H);
+        ctx.fillRect(FIELD_W - 26, 0, 26, FIELD_H);
+      } else if (isS3B) {
+        // S3-B: Saya no Uta luminous warm peach-gold / pastel-rose blooming garden
+        const grad = ctx.createLinearGradient(0, 0, 0, FIELD_H);
+        grad.addColorStop(0, 'rgba(77, 35, 52, 0.88)');
+        grad.addColorStop(0.5, 'rgba(201, 107, 110, 0.86)');
+        grad.addColorStop(1, 'rgba(245, 195, 150, 0.84)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, FIELD_W, FIELD_H);
+        // Drifting golden pollen motes & blush-rose petals behind bullets
+        for (let p = 0; p < 20; p++) {
+          const px = ((p * 67 + Math.sin(stageTime * 0.9 + p) * 32) % FIELD_W + FIELD_W) % FIELD_W;
+          const py = ((p * 43 + stageTime * (20 + (p % 4) * 8)) % (FIELD_H + 24)) - 12;
+          ctx.fillStyle =
+            p % 3 === 0
+              ? 'rgba(255, 244, 210, 0.72)'
+              : p % 3 === 1
+              ? 'rgba(255, 214, 196, 0.68)'
+              : 'rgba(255, 178, 196, 0.64)';
+          ctx.beginPath();
+          ctx.ellipse(px, py, p % 3 === 0 ? 3.2 : 5.5, p % 3 === 0 ? 3.2 : 2.6, stageTime * 0.8 + p, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
       if (stageTime < PREP_DURATION) {
         const lineAlpha = Math.sin((stageTime / PREP_DURATION) * Math.PI) * 0.45;
         ctx.save();
@@ -2057,10 +2107,45 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [screen, selectedDifficulty, onTriggerBossCrash, lang, runId, returnToTitle]);
+  }, [screen, selectedDifficulty, onTriggerBossCrash, lang, runId, returnToTitle, actStage, routeBias]);
+
+  const isS3A = actStage >= 3 && routeBias === 'A';
+  const isS3B = actStage >= 3 && routeBias === 'B';
+  const stageSubtitle = isS3A
+    ? lang === 'zh' ? '第三重天 · 检疫回廊' : 'STAGE III · CONTAINMENT ARCHIVE'
+    : isS3B
+      ? lang === 'zh' ? '第三重天 · 归家花庭' : 'STAGE III · GARDEN OF HOMECOMING'
+      : lang === 'zh' ? '第一重天 · 珍珠圣门' : 'STAGE I · PEARLY GATES';
 
   return (
-    <div className="hc-stg-shell" data-testid="heaven-conqueror-app">
+    <div
+      className={`hc-stg-shell ${isS3A ? 'hc-route-a' : isS3B ? 'hc-route-b' : ''}`}
+      data-testid="heaven-conqueror-app"
+    >
+      {/* Left Symmetrical Arcade Cabinet Bezel Panel */}
+      <aside className="hc-left-panel">
+        <div className="hc-title-crest">
+          {lang === 'zh' ? '天堂征服者' : 'HEAVEN CONQUEROR'}
+        </div>
+        <div className="hc-stage-tag">{stageSubtitle}</div>
+        <div className="hc-left-controls">
+          <div className="hc-left-ctrl-title">
+            {lang === 'zh' ? '街机键位' : 'ARCADE CONTROLS'}
+          </div>
+          <div className="hc-left-ctrl-row"><kbd>WASD / ↑↓←→</kbd><span>{lang === 'zh' ? '移动' : 'Move'}</span></div>
+          <div className="hc-left-ctrl-row"><kbd>Z</kbd><span>{lang === 'zh' ? '射击 (自动)' : 'Fire (Auto)'}</span></div>
+          <div className="hc-left-ctrl-row"><kbd>Shift</kbd><span>{lang === 'zh' ? '聚焦显核' : 'Focus Core'}</span></div>
+          <div className="hc-left-ctrl-row"><kbd>X</kbd><span>{lang === 'zh' ? '劫火清屏' : 'Hellfire'}</span></div>
+        </div>
+        <div className="hc-left-footer">
+          {isS3A
+            ? lang === 'zh' ? '记录编号 · 302-47' : 'SPECIMEN · 302-47'
+            : isS3B
+              ? lang === 'zh' ? '欢迎回家 · 302' : 'WELCOME HOME · 302'
+              : lang === 'zh' ? '深渊先锋 · 投币免费' : 'ABYSS VANGUARD · FREE PLAY'}
+        </div>
+      </aside>
+
       <div className="hc-playfield-wrap">
         <canvas
           ref={canvasRef}
@@ -2324,10 +2409,10 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
 
       <aside className="hc-sidebar-hud">
         <div className="hc-title-crest">
-          {lang === 'zh' ? '天堂征服者' : 'HEAVEN CONQUEROR'}
+          {lang === 'zh' ? '战况统计' : 'BATTLE STATUS'}
         </div>
         <div className="hc-stage-tag">
-          {lang === 'zh' ? '第一重天 · 珍珠圣门' : 'STAGE I · PEARLY GATES'}
+          {stageSubtitle}
         </div>
 
         <div

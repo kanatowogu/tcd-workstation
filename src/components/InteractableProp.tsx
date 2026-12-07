@@ -6,6 +6,7 @@ import { TRANSFERABLE_ITEMS_CATALOG } from '../data/bureaucraticDocs';
 import { getCampaignScript } from '../data/campaignScript';
 import { DeskFileId, DrawerItemId, Language, isDrawerEvidence } from '../types';
 import { soundEngine } from '../utils/soundEngine';
+import { BloomingMugOverlay } from './OrganicMutations3D';
 import {
   createCabinetLabelTexture,
   createCassetteLabelTexture,
@@ -352,57 +353,79 @@ export const LunchboxMesh: React.FC<{ lensBroken: boolean; lang: Language }> = (
 };
 
 /* ============================================================================
-   2. STAINED CERAMIC COFFEE MUG 3D LOW-POLY MESH (prop_mug)
+   2. STAINED CERAMIC COFFEE MUG & INDEPENDENT COASTER (prop_mug)
    ============================================================================ */
-const MUG_PROFILE = [
-  [0, 0.01], [0.032, 0.01], [0.035, 0.015], [0.041, 0.018],
-  [0.045, 0.033], [0.047, 0.103], [0.046, 0.107], [0.042, 0.107],
-  [0.04, 0.102], [0.037, 0.031], [0.032, 0.024], [0, 0.024],
-].map(([radius, height]) => new THREE.Vector2(radius, height));
-
-export const CoffeeMugMesh: React.FC<{ lensBroken: boolean }> = ({ lensBroken }) => {
-  const glaze = lensBroken ? '#75645f' : '#d8d1bc';
+export const CoffeeCoasterMesh: React.FC<{
+  lensBroken: boolean;
+  actStage?: 1 | 2 | 3 | 4;
+  route?: 'neutral' | 'A' | 'B';
+  position: [number, number, number];
+  rotation?: [number, number, number];
+}> = ({ lensBroken, actStage = 1, route = 'neutral', position, rotation = [0, 0, 0] }) => {
+  const isS3A = actStage >= 3 && route === 'A';
+  const isS3B = actStage >= 3 && route === 'B';
   return (
-    <group scale={1.15}>
-      {/* Square Cork/Paper Coaster */}
+    <group position={position} rotation={rotation} scale={1.15}>
+      {/* Square Cork/Paper Coaster (stays grounded on desk when mug is picked up) */}
       <mesh position={[0, 0.004, 0]} receiveShadow>
         <boxGeometry args={[0.13, 0.008, 0.13]} />
         <meshStandardMaterial
-          color={lensBroken ? '#2e1517' : '#a89982'}
+          color={isS3B ? '#6e5a63' : isS3A || lensBroken ? '#2e1517' : '#a89982'}
           roughness={0.9}
           flatShading
         />
       </mesh>
-
       {/* Dark Coffee Stain Ring on Coaster */}
       <mesh position={[0.008, 0.009, 0.005]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[0.042, 0.052, 12]} />
         <meshBasicMaterial
-          color={lensBroken ? '#4a0c12' : '#4a3221'}
+          color={isS3B ? '#c47b8c' : isS3A || lensBroken ? '#4a0c12' : '#4a3221'}
           side={THREE.DoubleSide}
         />
       </mesh>
+    </group>
+  );
+};
 
+const MUG_PROFILE = [
+  [0, 0.0], [0.032, 0.0], [0.035, 0.005], [0.041, 0.008],
+  [0.045, 0.023], [0.047, 0.093], [0.046, 0.097], [0.042, 0.097],
+  [0.04, 0.092], [0.037, 0.021], [0.032, 0.014], [0, 0.014],
+].map(([radius, height]) => new THREE.Vector2(radius, height));
+
+export const CoffeeMugMesh: React.FC<{
+  lensBroken: boolean;
+  actStage?: 1 | 2 | 3 | 4;
+  route?: 'neutral' | 'A' | 'B';
+}> = ({ lensBroken, actStage = 1, route = 'neutral' }) => {
+  const isS3A = actStage >= 3 && route === 'A';
+  const isS3B = actStage >= 3 && route === 'B';
+  const glaze = isS3B ? '#ebd6cf' : isS3A || lensBroken ? '#75645f' : '#d8d1bc';
+  return (
+    <group scale={1.15}>
       <mesh castShadow receiveShadow>
         <latheGeometry args={[MUG_PROFILE, 12]} />
         <meshStandardMaterial color={glaze} roughness={0.35} flatShading />
       </mesh>
-      <mesh position={[0, 0.099, 0]}>
+      <mesh position={[0, 0.089, 0]}>
         <cylinderGeometry args={[0.04715, 0.047, 0.004, 12, 1, true]} />
-        <meshStandardMaterial color={lensBroken ? '#554344' : '#66735d'} roughness={0.41} flatShading />
+        <meshStandardMaterial color={isS3B ? '#c97e88' : isS3A || lensBroken ? '#554344' : '#66735d'} roughness={0.41} flatShading />
       </mesh>
 
-      <mesh position={[0, 0.082, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[0, 0.072, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <circleGeometry args={[0.041, 12]} />
         <meshStandardMaterial
-          color={lensBroken ? '#38060b' : '#3a271b'}
+          color={isS3B ? '#8f3045' : isS3A || lensBroken ? '#38060b' : '#3a271b'}
           roughness={0.27}
         />
       </mesh>
 
-      {/* Arthur's Bloodied #209 Plastic ID Badge Protruding when Lens Broken */}
-      {lensBroken && (
-        <group position={[0.005, 0.109, 0]} rotation={[0.25, 0.3, -0.22]}>
+      {/* S3-A Rim Maggots / Hairline Crack OR S3-B Blooming Fleshy Calyx & Petals */}
+      <BloomingMugOverlay actStage={actStage} route={route} />
+
+      {/* Arthur's Bloodied #209 Plastic ID Badge Protruding when Lens Broken (S3-A only) */}
+      {lensBroken && !isS3B && (
+        <group position={[0.005, 0.099, 0]} rotation={[0.25, 0.3, -0.22]}>
           <mesh>
             <boxGeometry args={[0.058, 0.042, 0.004]} />
             <meshStandardMaterial color="#d8cec0" roughness={0.4} flatShading />
@@ -414,7 +437,7 @@ export const CoffeeMugMesh: React.FC<{ lensBroken: boolean }> = ({ lensBroken })
         </group>
       )}
 
-      <mesh position={[0.049, 0.059, 0]} rotation={[0, 0, -Math.PI * 0.61]}>
+      <mesh position={[0.049, 0.049, 0]} rotation={[0, 0, -Math.PI * 0.61]}>
         <torusGeometry args={[0.024, 0.0065, 6, 9, Math.PI * 1.22]} />
         <meshStandardMaterial color={glaze} roughness={0.38} flatShading />
       </mesh>
@@ -573,6 +596,8 @@ export const DossierFolderMesh: React.FC<{
 export const WitheredPlantMesh: React.FC<{
   position: [number, number, number];
   lensBroken: boolean;
+  actStage?: 1 | 2 | 3 | 4;
+  route?: 'neutral' | 'A' | 'B';
   lang: Language;
   showWorldPrompt?: boolean;
   interactionEnabled?: boolean;
@@ -581,12 +606,16 @@ export const WitheredPlantMesh: React.FC<{
 }> = ({
   position,
   lensBroken,
+  actStage = 1,
+  route = 'neutral',
   lang,
   interactionEnabled = true,
   onInspect,
   onHoverLabel,
 }) => {
   const [hovered, setHovered] = useState(false);
+  const isS3A = actStage >= 3 && route === 'A';
+  const isS3B = actStage >= 3 && route === 'B';
 
   const stems: Array<{
     pos: [number, number, number];
@@ -594,11 +623,11 @@ export const WitheredPlantMesh: React.FC<{
     len: number;
     bloomColor: string;
   }> = [
-    { pos: [-0.02, 0.14, 0.01], rot: [0.32, 0.2, 0.42], len: 0.13, bloomColor: '#ff2e63' },
-    { pos: [0.025, 0.15, -0.01], rot: [-0.28, 0.4, -0.36], len: 0.14, bloomColor: '#ff8fb8' },
-    { pos: [0.0, 0.155, 0.025], rot: [0.46, -0.3, 0.12], len: 0.12, bloomColor: '#ffe066' },
-    { pos: [-0.015, 0.13, -0.025], rot: [-0.4, 0.1, 0.28], len: 0.11, bloomColor: '#ff4f87' },
-    { pos: [0.018, 0.125, 0.022], rot: [0.22, -0.5, -0.45], len: 0.10, bloomColor: '#ffbe55' },
+    { pos: [-0.02, 0.14, 0.01], rot: [0.32, 0.2, 0.42], len: 0.13, bloomColor: '#f2a29b' },
+    { pos: [0.025, 0.15, -0.01], rot: [-0.28, 0.4, -0.36], len: 0.14, bloomColor: '#f5e6d3' },
+    { pos: [0.0, 0.155, 0.025], rot: [0.46, -0.3, 0.12], len: 0.12, bloomColor: '#e88b92' },
+    { pos: [-0.015, 0.13, -0.025], rot: [-0.4, 0.1, 0.28], len: 0.11, bloomColor: '#f2a29b' },
+    { pos: [0.018, 0.125, 0.022], rot: [0.22, -0.5, -0.45], len: 0.10, bloomColor: '#f5e6d3' },
   ];
 
   return (
@@ -641,47 +670,66 @@ export const WitheredPlantMesh: React.FC<{
           flatShading
         />
       </mesh>
-      {/* Dry Soil Bed */}
+      {/* Soil Bed (Wet Moldy in S3-A, Rich Warm in S3-B) */}
       <mesh position={[0, 0.116, 0]}>
         <cylinderGeometry args={[0.068, 0.068, 0.008, 7]} />
-        <meshStandardMaterial color="#3b2b1e" roughness={0.95} flatShading />
+        <meshStandardMaterial
+          color={isS3A ? '#191311' : isS3B ? '#4a262c' : '#3b2b1e'}
+          roughness={isS3A ? 0.42 : 0.95}
+          flatShading
+        />
       </mesh>
 
-      {/* Crooked Stems & Drooping Leaves / Act 3 Cheerful Blossoms */}
+      {/* S3-A Glossy Dark Beetle Perched on Pot Rim */}
+      {isS3A && (
+        <mesh position={[0.056, 0.124, 0.042]} rotation={[0.15, -0.6, 0]} scale={[0.014, 0.008, 0.02]}>
+          <sphereGeometry args={[1, 6, 5]} />
+          <meshStandardMaterial color="#1a1412" roughness={0.22} metalness={0.35} />
+        </mesh>
+      )}
+
+      {/* Crooked Stems & Drooping Leaves (S3-A Blackened Skeletal / S3-B Smooth-Shaded Fleshy Orchids) */}
       {stems.map((s, idx) => (
         <group key={idx} position={s.pos} rotation={s.rot}>
           <mesh position={[0, s.len * 0.5, 0]}>
             <boxGeometry args={[0.01, s.len, 0.01]} />
             <meshStandardMaterial
-              color={lensBroken ? '#3d9932' : '#5e5332'}
-              roughness={0.85}
-              flatShading
+              color={isS3A ? '#1f1916' : isS3B ? '#6e3242' : '#5e5332'}
+              roughness={isS3A ? 0.72 : 0.85}
+              flatShading={!isS3B}
             />
           </mesh>
-          {/* Low-Poly Leaf Blade */}
-          <mesh
-            position={[0.018, s.len * 0.72, 0]}
-            rotation={[0.45, 0.2, lensBroken ? -0.35 : -0.95]}
-          >
-            <boxGeometry args={[0.044, 0.006, 0.022]} />
-            <meshStandardMaterial
-              color={lensBroken ? '#52c445' : idx % 2 === 0 ? '#7e6f3d' : '#8d7841'}
-              roughness={0.8}
-              flatShading
-            />
-          </mesh>
-          {/* Act 3 Unnaturally Bright Cheerful Paper/Crimson Blossoms */}
-          {lensBroken && (
-            <mesh position={[0, s.len + 0.012, 0]}>
-              <octahedronGeometry args={[0.024, 0]} />
+          {/* Low-Poly Leaf Blade (absent/shrivelled in S3-A) */}
+          {!isS3A && (
+            <mesh
+              position={[0.018, s.len * 0.72, 0]}
+              rotation={[0.45, 0.2, isS3B ? -0.35 : -0.95]}
+            >
+              <boxGeometry args={[0.044, 0.006, 0.022]} />
               <meshStandardMaterial
-                color={s.bloomColor}
-                emissive={s.bloomColor}
-                emissiveIntensity={0.22}
-                roughness={0.5}
-                flatShading
+                color={isS3B ? '#8f4656' : idx % 2 === 0 ? '#7e6f3d' : '#8d7841'}
+                roughness={isS3B ? 0.36 : 0.8}
+                flatShading={!isS3B}
               />
             </mesh>
+          )}
+          {/* S3-B Smooth-Shaded Fleshy Orchid Blooms (NEVER shown in S3-A!) */}
+          {isS3B && (
+            <group position={[0, s.len + 0.012, 0]}>
+              <mesh scale={[0.028, 0.018, 0.028]}>
+                <sphereGeometry args={[1, 8, 6]} />
+                <meshStandardMaterial
+                  color={s.bloomColor}
+                  emissive="#8c1d35"
+                  emissiveIntensity={0.14}
+                  roughness={0.32}
+                />
+              </mesh>
+              <mesh position={[0, 0.01, 0]} scale={[0.012, 0.012, 0.012]}>
+                <sphereGeometry args={[1, 6, 5]} />
+                <meshStandardMaterial color="#8c1d35" roughness={0.28} />
+              </mesh>
+            </group>
           )}
         </group>
       ))}
@@ -697,6 +745,8 @@ interface FilingCabinetMeshProps {
   rotation: [number, number, number];
   lang: Language;
   lensBroken: boolean;
+  actStage?: 1 | 2 | 3 | 4;
+  route?: 'neutral' | 'A' | 'B';
   isDeskIdle: boolean;
   drawerLocks: [boolean, boolean, boolean];
   openDrawers: [boolean, boolean, boolean];
@@ -809,6 +859,8 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
   rotation,
   lang,
   lensBroken,
+  actStage = 1,
+  route = 'neutral',
   isDeskIdle,
   drawerLocks,
   openDrawers,
@@ -1242,10 +1294,12 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
         </group>
       </group>
 
-      {/* CABINET-TOP WITHERED POTTED PLANT (Morphs into Cheerful Blooms in Act 3) */}
+      {/* CABINET-TOP WITHERED POTTED PLANT (S3-A Blackened Skeletal + Beetle / S3-B Smooth Fleshy Orchids) */}
       <WitheredPlantMesh
         position={[0.11, 1.28, 0.1]}
         lensBroken={lensBroken}
+        actStage={actStage}
+        route={route}
         lang={lang}
         interactionEnabled={isDeskIdle}
         onInspect={onInspectPlant}
@@ -1516,6 +1570,8 @@ interface VintageDeskLampMeshProps {
   rotation: [number, number, number];
   isOn: boolean;
   isOverheadDocs: boolean;
+  actStage?: 1 | 2 | 3 | 4;
+  route?: 'neutral' | 'A' | 'B';
   lang: Language;
   showWorldPrompt?: boolean;
   interactionEnabled?: boolean;
@@ -1546,6 +1602,8 @@ export const VintageDeskLampMesh: React.FC<VintageDeskLampMeshProps> = ({
   rotation,
   isOn,
   isOverheadDocs,
+  actStage = 1,
+  route = 'neutral',
   lang,
   interactionEnabled = true,
   onToggle,
@@ -1554,8 +1612,47 @@ export const VintageDeskLampMesh: React.FC<VintageDeskLampMeshProps> = ({
   const [hovered, setHovered] = useState(false);
   const enamel = useMemo(() => createMoldedFinishTexture(), []);
   const lampTarget = useMemo(() => new THREE.Object3D(), []);
+  const headGroupRef = useRef<THREE.Group>(null);
+  const spotRef = useRef<THREE.SpotLight>(null);
   useEffect(() => () => enamel.dispose(), [enamel]);
-  const enamelColor = hovered ? '#667260' : '#525c4d';
+  const isS3A = actStage >= 3 && route === 'A';
+  const isS3B = actStage >= 3 && route === 'B';
+  const enamelColor = hovered
+    ? isS3B ? '#997a74' : '#667260'
+    : isS3B ? '#7c5f5d' : isS3A ? '#3e4238' : '#525c4d';
+
+  useFrame((state, delta) => {
+    const t = state.clock.elapsedTime;
+    if (headGroupRef.current) {
+      if (isS3B) {
+        // S3-B Living Lamp: gently breathes and tracks the player's cursor like an affectionate pet
+        const breath = Math.sin(t * 1.45) * 0.055;
+        const targetRotX = -0.38 - state.pointer.y * 0.22 + breath;
+        const targetRotY = state.pointer.x * 0.34;
+        const targetRotZ = 0.27 - state.pointer.x * 0.12;
+        const lerpK = 1 - Math.exp(-delta * 4.5);
+        headGroupRef.current.rotation.x = THREE.MathUtils.lerp(headGroupRef.current.rotation.x, targetRotX, lerpK);
+        headGroupRef.current.rotation.y = THREE.MathUtils.lerp(headGroupRef.current.rotation.y, targetRotY, lerpK);
+        headGroupRef.current.rotation.z = THREE.MathUtils.lerp(headGroupRef.current.rotation.z, targetRotZ, lerpK);
+        const sc = 1 + Math.sin(t * 1.9) * 0.024;
+        headGroupRef.current.scale.set(sc, sc, sc);
+      } else {
+        headGroupRef.current.rotation.set(-0.38, 0, 0.27);
+        headGroupRef.current.scale.set(1, 1, 1);
+      }
+    }
+    if (spotRef.current && isOn) {
+      const baseInt = isOverheadDocs ? 0.85 : 1.15;
+      if (isS3B) {
+        spotRef.current.intensity = baseInt * (1.05 + Math.sin(t * 2.1) * 0.12);
+      } else if (isS3A) {
+        const sputter = Math.sin(t * 19.3) * Math.sin(t * 7.1) > 0.84 ? 0.55 : 0.88;
+        spotRef.current.intensity = baseInt * sputter;
+      } else {
+        spotRef.current.intensity = baseInt;
+      }
+    }
+  });
 
   return (
     <group
@@ -1619,8 +1716,22 @@ export const VintageDeskLampMesh: React.FC<VintageDeskLampMeshProps> = ({
         </mesh>
       ))}
 
+      {/* S3-B Living Organic Tendrils Wrapping Articulated Arm Joints */}
+      {isS3B && (
+        <group>
+          <mesh position={[-0.056, 0.396, -0.126]} rotation={[0.4, 0.2, 0.6]}>
+            <torusGeometry args={[0.026, 0.0085, 8, 12]} />
+            <meshStandardMaterial color="#d98c88" roughness={0.34} />
+          </mesh>
+          <mesh position={[0.082, 0.533, 0.186]} rotation={[-0.3, 0.5, 0.4]}>
+            <torusGeometry args={[0.025, 0.008, 8, 12]} />
+            <meshStandardMaterial color="#e6a69d" roughness={0.32} />
+          </mesh>
+        </group>
+      )}
+
       {/* Faceted Metal Lamp Shade & Bulb Mouth */}
-      <group position={[0.105, 0.495, 0.22]} rotation={[-0.38, 0, 0.27]}>
+      <group ref={headGroupRef} position={[0.105, 0.495, 0.22]} rotation={[-0.38, 0, 0.27]}>
         <mesh castShadow>
           <cylinderGeometry args={[0.037, 0.101, 0.113, 10, 1, true]} />
           <meshStandardMaterial
@@ -1655,6 +1766,7 @@ export const VintageDeskLampMesh: React.FC<VintageDeskLampMeshProps> = ({
         <primitive object={lampTarget} position={[0.02, -0.6, 0.035]} />
         {isOn && (
           <spotLight
+            ref={spotRef}
             target={lampTarget}
             position={[0, -0.067, 0]}
             intensity={isOverheadDocs ? 0.85 : 1.15}
@@ -1662,7 +1774,7 @@ export const VintageDeskLampMesh: React.FC<VintageDeskLampMeshProps> = ({
             decay={1.8}
             angle={0.91}
             penumbra={0.62}
-            color="#ffe0a8"
+            color={isS3B ? '#ffbf9e' : isS3A ? '#d9a566' : '#ffe0a8'}
           />
         )}
       </group>
@@ -2047,7 +2159,7 @@ const PadlockDialWheel: React.FC<PadlockDialWheelProps> = ({
       const distance = ev.clientX - startX;
       dragged ||= Math.abs(distance) >= 5;
       if (!dragged) return;
-      targetAngleRef.current = startAngle + distance * 0.018;
+      targetAngleRef.current = startAngle + distance * 0.022;
       const step = stepForAngle(targetAngleRef.current);
       if (step !== lastStep) soundEngine.playKeyClick();
       lastStep = step;
@@ -2091,6 +2203,26 @@ const PadlockDialWheel: React.FC<PadlockDialWheelProps> = ({
 
   return (
     <group position={[0, yPos, 0.004]}>
+      {/* Gapless Invisible Hit Cylinder (zero dead zones between adjacent wheels) */}
+      {isFocused && isLocked && !isUnlocking && (
+        <mesh
+          onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+            e.stopPropagation();
+            setHovered(true);
+            if (!dragCleanupRef.current) document.body.style.cursor = 'grab';
+          }}
+          onPointerOut={(e: ThreeEvent<PointerEvent>) => {
+            e.stopPropagation();
+            setHovered(false);
+            if (!dragCleanupRef.current) document.body.style.cursor = 'default';
+          }}
+          onPointerDown={handlePointerDown}
+          onWheel={handleWheel}
+        >
+          <cylinderGeometry args={[0.0255, 0.0255, 0.0178, 10]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        </mesh>
+      )}
       {/* Horizontal 10-sided Numbered Drum */}
       <mesh
         ref={wheelMeshRef}
@@ -2350,14 +2482,14 @@ export const HangingPadlockLockMesh: React.FC<HangingPadlockLockMeshProps> = ({
         />
       </mesh>
 
-      {/* Compact Hanging 4-Wheel Brass/Steel Padlock (shackle through staple) */}
+      {/* Generous invisible click proxy when seated so padlock is effortless to target */}
       {!isFocused && isDeskIdle && (
-        <mesh position={[0, -0.035, 0.025]}>
-          <boxGeometry args={[0.10, 0.14, 0.06]} />
+        <mesh position={[0, -0.032, 0.038]}>
+          <boxGeometry args={[0.145, 0.185, 0.085]} />
           <meshBasicMaterial transparent opacity={0} depthWrite={false} />
         </mesh>
       )}
-      <group ref={lockGroupRef} position={[0, -0.04, 0.012]} scale={0.56}>
+      <group ref={lockGroupRef} position={[0, -0.046, 0.014]} scale={0.72}>
         {/* Curved U-Shaped Steel Shackle */}
         <group ref={shackleGroupRef} position={[0, 0.056, 0]}>
           <mesh position={[0, 0.014, 0]}>
@@ -2422,6 +2554,15 @@ export const HangingPadlockLockMesh: React.FC<HangingPadlockLockMeshProps> = ({
 
         {/* 4 Vertically Stacked Cylindrical Number Dials (0–9) Peeking Through Slots */}
         <group position={[0, 0, 0.004]}>
+          {/* Crisp Center Alignment Pointer Notches Framing the Active Digit Column */}
+          <mesh position={[-0.024, 0, 0.0175]}>
+            <boxGeometry args={[0.004, 0.074, 0.003]} />
+            <meshStandardMaterial color={variant === 'brass' ? '#e5c872' : '#adb4b8'} metalness={0.75} roughness={0.35} flatShading />
+          </mesh>
+          <mesh position={[0.024, 0, 0.0175]}>
+            <boxGeometry args={[0.004, 0.074, 0.003]} />
+            <meshStandardMaterial color={variant === 'brass' ? '#e5c872' : '#adb4b8'} metalness={0.75} roughness={0.35} flatShading />
+          </mesh>
           {dialYPositions.map((dy, wi) => (
             <PadlockDialWheel
               key={wi}

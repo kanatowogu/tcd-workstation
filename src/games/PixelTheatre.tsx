@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import { withBase } from '../utils/withBase';
 
 const WIDTH = 480;
 const HEIGHT = 270;
@@ -48,6 +47,11 @@ type Manifest = {
 };
 type ShowState = 'idle' | 'accept' | 'refuse' | 'collapse';
 
+export function endingAsset(path: string) {
+  if (path.startsWith(import.meta.env.BASE_URL) || path.startsWith('/@fs/')) return path;
+  return `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`;
+}
+
 function isAsset(path: unknown): path is string {
   return typeof path === 'string' && /^(?:assets|textures)\/[\w./-]+$/.test(path) && !path.includes('..');
 }
@@ -73,7 +77,7 @@ function rectangle(raw: unknown) {
   const rect = raw as (RevealRect & { w?: number; h?: number }) | undefined;
   if (!rect) return;
   const result = { x: rect.x, y: rect.y, width: rect.width ?? rect.w ?? 0, height: rect.height ?? rect.h ?? 0 };
-  if (point(result) && [result.width, result.height].every((size) => Number.isFinite(size) && size > 0)) return result;
+  if (point(result) && result.width > 0 && result.height > 0) return result;
 }
 
 type ArtSprite = {
@@ -128,7 +132,7 @@ function stagePresets(config: {
 }
 
 export function loadBranchBManifest() {
-  manifest ??= fetch(withBase(MANIFEST_PATH))
+  manifest ??= fetch(endingAsset(MANIFEST_PATH))
     .then(async (response) => response.ok ? response.json() : null)
     .then((config) => {
       if (config?.version !== 1 && config?.version !== '1.0') return { scenes: {} };
@@ -138,29 +142,28 @@ export function loadBranchBManifest() {
         return [[id, {
           backdrop: isAsset(scene.backdrop) ? scene.backdrop : undefined,
           actors: Array.isArray(scene.actors) ? scene.actors.filter(isActor) : undefined,
-          candles: Array.isArray(scene.candles) ? scene.candles.filter(point) : undefined,
         }]];
       }));
       const reveal = config.reveal ?? {};
       const revealAsset = reveal.asset ?? reveal.file;
       const mouth = reveal.mouthBar;
       const gazeLimit = { x: reveal.eyeBar?.maxShiftX, y: reveal.eyeBar?.maxShiftY };
-      return { scenes, stagePresets: stagePresets(config), reveal: {
-        asset: isAsset(revealAsset) ? revealAsset : undefined,
-        eyeBar: rectangle(reveal.eyeBar),
-        pinpoints: [reveal.leftPinpoint ?? reveal.eyeBar?.leftPinpoint,
-          reveal.rightPinpoint ?? reveal.eyeBar?.rightPinpoint].filter(point),
-        gazeLimit: point(gazeLimit) ? gazeLimit : undefined,
-        mouthBar: rectangle(mouth),
-        slit: rectangle(mouth && { x: mouth.slitXStart, y: mouth.slitY, width: mouth.slitXEnd - mouth.slitXStart + 1, height: 1 }),
-        deskPhotoRect: rectangle(reveal.deskPhotoRect),
-        deskPhotoInk: Array.isArray(reveal.deskPhotoInk)
-          ? reveal.deskPhotoInk.flatMap((value: unknown) => {
-            const rect = rectangle(value);
-            return rect ? [rect] : [];
-          })
-          : undefined,
-      } };
+      return {
+        scenes, stagePresets: stagePresets(config), reveal: {
+          asset: isAsset(revealAsset) ? revealAsset : undefined,
+          eyeBar: rectangle(reveal.eyeBar),
+          pinpoints: [reveal.eyeBar?.leftPinpoint, reveal.eyeBar?.rightPinpoint].filter(point),
+          gazeLimit: point(gazeLimit) ? gazeLimit : undefined,
+          mouthBar: rectangle(mouth),
+          slit: rectangle(mouth && { x: mouth.slitXStart, y: mouth.slitY, width: mouth.slitXEnd - mouth.slitXStart + 1, height: 1 }),
+          deskPhotoRect: rectangle(reveal.deskPhotoRect),
+          deskPhotoInk: Array.isArray(reveal.deskPhotoInk)
+            ? reveal.deskPhotoInk
+                .map((item: unknown) => rectangle(item))
+                .filter((rect: RevealRect | undefined): rect is RevealRect => Boolean(rect))
+            : undefined,
+        }
+      };
     }).catch(() => ({ scenes: {} }));
   return manifest;
 }
@@ -341,7 +344,7 @@ export function PixelTheatre({ sceneId, step, backdrop, state, interference = 0,
       let img = images.get(path);
       if (!img) {
         img = new Image();
-        img.src = withBase(path);
+        img.src = endingAsset(path);
         images.set(path, img);
       }
       return img.complete && img.naturalWidth > 0 ? img : undefined;
@@ -398,8 +401,7 @@ export function PixelTheatre({ sceneId, step, backdrop, state, interference = 0,
       const visibleActors = onStage?.map(({ actor, image }, index) => {
         const hover = actor.sheet.includes('cherub') && current === 'idle' && !freeze && !reduced
           ? Math.round(Math.sin(tick * .44 + index) * 5) : 0;
-        return drawSheetActor(ctx, actor, image, tick, current, offset + hover, stretch,
-          freeze && current === 'idle' ? pointer.current : undefined,
+        return drawSheetActor(ctx, actor, image, tick, current, offset + hover, stretch, freeze ? pointer.current : undefined,
           dialogue.current && !freeze && !reduced);
       });
       if (!visibleActors?.some(Boolean) && art.actors?.length !== 0) {

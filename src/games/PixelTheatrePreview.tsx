@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { PixelTheatre, type SceneArt } from './PixelTheatre';
 import impAtlas from './preview/imp-faces.png?url';
-import impFaces from './preview/imp-faces.json';
 import './pixelTheatrePreview.css';
 
 const scenes = [
@@ -17,14 +16,10 @@ const states = [
   { id: 'collapse', label: 'Collapse' },
 ] as const;
 
-const impPoses = ['base', ...Object.keys(impFaces.poses)];
-const impFrames = (clip: keyof typeof impFaces.clips) => impFaces.clips[clip].map((pose) => impPoses.indexOf(pose));
-
 const impPreview: SceneArt = {
   actors: [{
     sheet: impAtlas, frameWidth: 64, frameHeight: 64, x: 240, y: 230, scale: 2,
-    idle: impFrames('idle'), blink: impFrames('blink'), talk: impFrames('talk'),
-    react: impFrames('react'), refuse: impFrames('refuse'),
+    idle: [0], blink: [1], talk: [2, 0], react: [3], refuse: [4],
   }],
 };
 

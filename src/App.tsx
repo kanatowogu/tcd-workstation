@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ConsumeOverlay } from './components/ConsumeOverlay';
 import { EndingA, EndingB, type EndingBJumpTarget } from './components/CampaignEnding';
-import { DevMenu } from './components/DevMenu';
+import { DevMenu, type DevPresetId } from './components/DevMenu';
 import { DeskScene } from './components/DeskScene';
 import { EmployeeManualDrawer } from './components/EmployeeManualDrawer';
 import { PocketBar, PocketContextAction } from './components/PocketBar';
@@ -27,9 +27,11 @@ import {
   FocusTarget,
   GameState,
   Language,
+  OsAppId,
   PocketInventoryEntry,
   PocketItemId,
   RedactionStroke,
+  RouteChoiceKey,
   TapeDeckTransportState,
   TransferableItemId,
   V2PropId,
@@ -40,7 +42,7 @@ import { campaignDossierAt, campaignReceipt, evaluateCampaignInk, evaluateCampai
 
 const DRAWER_PASSCODES: Record<1 | 2, number[]> = {
   1: [2, 8, 4, 7],
-  2: [0, 4, 5, 1],
+  2: [8, 0, 1, 4],
 };
 
 const isDeskPropItem = (id: TransferableItemId): id is DeskPropItemId =>
@@ -88,6 +90,11 @@ const INITIAL_GAME_STATE: GameState = {
 
   complianceScore: 0,
   awarenessScore: 0,
+  routeScoreA: 0,
+  routeScoreB: 0,
+  lockedRoute: null,
+  routeDecisions: {},
+  mintUseCount: 0,
   shiftNoticeAcknowledged: false,
   discoveredAnomalies: [],
 
@@ -190,13 +197,16 @@ export const App: React.FC = () => {
   const [photoPeelAt, setPhotoPeelAt] = useState<number | null>(null);
   const [shiftRevision, setShiftRevision] = useState(0);
   const query = new URLSearchParams(window.location.search);
-  const devModeEnabled = query.get('dev') === '1' || query.get('demo') === '1';
-  const [devMenuOpen, setDevMenuOpen] = useState(false);
-  const devMenuOpenRef = useRef(false);
+  const devModeEnabled = true; // F9 / DEV toggle always accessible for v4.0 testing
+  const [devMenuOpen, setDevMenuOpen] = useState(
+    query.get('dev') === '1' || query.get('demo') === '1'
+  );
+  const devMenuOpenRef = useRef(devMenuOpen);
   const setDevMenuVisibility = useCallback((open: boolean) => {
     devMenuOpenRef.current = open;
     setDevMenuOpen(open);
   }, []);
+  const [launchAppRequest, setLaunchAppRequest] = useState<{ appId: OsAppId; nonce: number } | null>(null);
   const [endingBJump, setEndingBJump] = useState<EndingBJumpTarget | null>(null);
   const [guiltLineIndex, setGuiltLineIndex] = useState<number | null>(null);
   const stageAnomaliesRef = useRef({ inkSpread: false, magnifierEvade: false });
@@ -798,7 +808,8 @@ export const App: React.FC = () => {
         chuteTimerRef.current = null;
       }
       setGameState((prev) => {
-        const advances = drawerIdx === 1 && prev.actStage === 1;
+        const advancesToTwo = drawerIdx === 1 && prev.actStage === 1;
+        const advancesToThree = drawerIdx === 2 && prev.actStage <= 2;
         const nextLocks = [...prev.drawerLocks] as [boolean, boolean, boolean];
         nextLocks[drawerIdx] = false;
         const nextUnlocked = prev.unlockedDrawers.includes(drawerIdx)
@@ -806,11 +817,33 @@ export const App: React.FC = () => {
           : [...prev.unlockedDrawers, drawerIdx];
         const nextOpen: [boolean, boolean, boolean] = [false, false, false];
         nextOpen[drawerIdx] = true;
+
+        let lockedRoute = prev.lockedRoute;
+        if (advancesToThree && !lockedRoute) {
+          const retainedS2 =
+            prev.routeDecisions.s2_d201_west4 === 'B' ||
+            prev.routeDecisions.s2_d202_clipping === 'B';
+          lockedRoute =
+            prev.routeScoreB > prev.routeScoreA
+              ? 'B'
+              : prev.routeScoreB === prev.routeScoreA && retainedS2
+              ? 'B'
+              : 'A';
+        }
+
         return {
           ...prev,
-          ...(advances ? {
+          ...(advancesToTwo ? {
             ...resetDeskDocuments,
             actStage: 2 as const,
+            activeChuteOp: prev.activeChuteOp?.kind === 'submission' ? null : prev.activeChuteOp,
+          } : {}),
+          ...(advancesToThree ? {
+            ...resetDeskDocuments,
+            actStage: 3 as const,
+            lockedRoute,
+            endingChoice: lockedRoute,
+            lensBroken: true,
             activeChuteOp: prev.activeChuteOp?.kind === 'submission' ? null : prev.activeChuteOp,
           } : {}),
           drawerLocks: nextLocks,
@@ -1559,21 +1592,66 @@ export const App: React.FC = () => {
           enterEnding(strokes.length ? 'A' : 'B', docId);
           return;
         }
-        if (res.outcome === 'approved') {
+        if (res.outcome === 'approved' || (actStage === 2 && strokes.length === 0)) {
           soundEngine.playCreditChime();
           if (actStage === 3 && docId === 'd101' && guiltMonologue.length) setGuiltLineIndex(0);
-          else if (doc) setVoiceState({ kind: 'direct', text: doc.onApproveSubtitle, source: 'desk-campaign' });
+          else if (actStage === 2 && strokes.length === 0 && res.outcome !== 'approved') {
+            setVoiceState({
+              kind: 'custom',
+              textZh: '档案未经涂黑直接入库——系统记录了一次“保留原件”覆写。',
+              textEn: 'Submitted unredacted — the chute logs a RETENTION OVERRIDE without blocking the shift.',
+              sourceZh: '气动回执',
+              sourceEn: 'CHUTE RECEIPT',
+            });
+          } else if (doc) setVoiceState({ kind: 'direct', text: doc.onApproveSubtitle, source: 'desk-campaign' });
         }
         setGameState((prev) => {
           const nextErrCount = prev.cumulativeErrors + 1;
+          const isS2Retention = actStage === 2 && strokes.length === 0 && res.outcome !== 'approved';
 
-          if (res.outcome === 'approved') {
-            const advancesToThree = actStage === 2 && prev.dossiers[docId === 'd101' ? 'd102' : 'd101'].status === 'approved';
+          if (res.outcome === 'approved' || isS2Retention) {
+            const nextDecisions = { ...prev.routeDecisions };
+            let nextScoreA = prev.routeScoreA;
+            let nextScoreB = prev.routeScoreB;
+
+            if (actStage === 1 && docId === 'd102' && res.discretionaryChoice && !nextDecisions.s1_d102_arthur) {
+              if (res.discretionaryChoice === 'redacted') {
+                nextDecisions.s1_d102_arthur = 'A';
+                nextScoreA += 1;
+              } else {
+                nextDecisions.s1_d102_arthur = 'B';
+                nextScoreB += 1;
+              }
+            } else if (actStage === 2 && (docId === 'd101' || docId === 'd102')) {
+              const choiceKey: RouteChoiceKey = docId === 'd101' ? 's2_d201_west4' : 's2_d202_clipping';
+              if (!nextDecisions[choiceKey]) {
+                if (isS2Retention) {
+                  nextDecisions[choiceKey] = 'B';
+                  nextScoreB += 2;
+                } else {
+                  nextDecisions[choiceKey] = 'A';
+                  nextScoreA += 2;
+                }
+              }
+            }
+
+            const retentionSlip = isS2Retention
+              ? {
+                  kind: 'approved' as const,
+                  textZh: '保留原件已登记 · 未执行涂黑（覆写放行）',
+                  textEn: 'RETENTION LOGGED · UNREDACTED OVERRIDE ACCEPTED',
+                }
+              : null;
+
             return {
               ...prev,
               activeChuteOp: null,
               workCredits: prev.workCredits + (doc?.creditReward ?? 2),
-              complianceScore: prev.complianceScore + 1,
+              complianceScore: prev.complianceScore + (isS2Retention ? 0 : 1),
+              awarenessScore: prev.awarenessScore + (isS2Retention ? 1 : 0),
+              routeScoreA: nextScoreA,
+              routeScoreB: nextScoreB,
+              routeDecisions: nextDecisions,
               discretionaryArthurRemark:
                 res.discretionaryChoice ?? prev.discretionaryArthurRemark,
               tagCards: attachedTag
@@ -1584,12 +1662,9 @@ export const App: React.FC = () => {
                 [docId]: {
                   status: 'approved',
                   attempts: prev.dossiers[docId].attempts + 1,
-                  feedbackSlip: res.feedbackSlip ?? campaignReceipt(actStage, 'approved'),
+                  feedbackSlip: retentionSlip ?? res.feedbackSlip ?? campaignReceipt(actStage, 'approved'),
                 },
               },
-              ...(advancesToThree
-                ? { ...resetDeskDocuments, actStage: 3 as const }
-                : {}),
             };
           }
 
@@ -1870,6 +1945,133 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleDevJumpPreset = useCallback((preset: DevPresetId) => {
+    if (preset === 'S1') {
+      resetShiftView(1);
+      return;
+    }
+    if (preset === 'S2') {
+      resetShiftView(2);
+      return;
+    }
+    if (preset === 'S3-A') {
+      resetShiftView(3);
+      setDialDigits({ 1: DRAWER_PASSCODES[1], 2: DRAWER_PASSCODES[2] });
+      setFocusTarget('none');
+      setGameState((prev) => ({
+        ...prev,
+        actStage: 3,
+        lockedRoute: 'A',
+        endingChoice: 'A',
+        lensBroken: true,
+        mintUseCount: 3,
+        drawerLocks: [false, false, false],
+        unlockedDrawers: [0, 1, 2],
+        routeScoreA: 6,
+        routeScoreB: 1,
+        complianceScore: 10,
+        awarenessScore: 2,
+      }));
+      return;
+    }
+    if (preset === 'S3-B') {
+      resetShiftView(3);
+      setDialDigits({ 1: DRAWER_PASSCODES[1], 2: DRAWER_PASSCODES[2] });
+      setFocusTarget('none');
+      setGameState((prev) => ({
+        ...prev,
+        actStage: 3,
+        lockedRoute: 'B',
+        endingChoice: 'B',
+        lensBroken: true,
+        mintUseCount: 3,
+        drawerLocks: [false, false, false],
+        unlockedDrawers: [0, 1, 2],
+        routeScoreA: 1,
+        routeScoreB: 6,
+        complianceScore: 2,
+        awarenessScore: 10,
+      }));
+      return;
+    }
+    if (preset === 'S4-A') {
+      resetShiftView(4);
+      setGameState((prev) => ({
+        ...prev,
+        actStage: 4,
+        endingChoice: 'A',
+        lensBroken: false,
+        drawerLocks: [false, false, false],
+        unlockedDrawers: [0, 1, 2],
+      }));
+      setFocusTarget('none');
+      setIsDeskLampOn(true);
+      return;
+    }
+    if (preset === 'S4-B') {
+      resetShiftView(4);
+      setGameState((prev) => ({
+        ...prev,
+        actStage: 4,
+        endingChoice: 'B',
+        lensBroken: true,
+        drawerLocks: [false, false, false],
+        unlockedDrawers: [0, 1, 2],
+      }));
+      setFocusTarget('monitor');
+    }
+  }, [resetShiftView]);
+
+  const handleDevLaunchStg = useCallback(() => {
+    setSeating(false);
+    setManualOpen(false);
+    setEvidenceId(null);
+    setMarkerMode(false);
+    setEndingBJump(null);
+    setGameState((prev) => ({ ...prev, stgCrashedAndRemoved: false, openDrawers: [false, false, false] }));
+    setFocusTarget('monitor');
+    devJumpNonceRef.current += 1;
+    setLaunchAppRequest({ appId: 'pony', nonce: devJumpNonceRef.current });
+  }, []);
+
+  const handleRecordRouteChoice = useCallback(
+    (key: RouteChoiceKey, side: 'A' | 'B', weight: number, feedback: string) => {
+      bumpInteraction();
+      setGameState((prev) => {
+        if (prev.routeDecisions[key]) return prev;
+        return {
+          ...prev,
+          routeScoreA: prev.routeScoreA + (side === 'A' ? weight : 0),
+          routeScoreB: prev.routeScoreB + (side === 'B' ? weight : 0),
+          routeDecisions: { ...prev.routeDecisions, [key]: side },
+        };
+      });
+      setVoiceState({ kind: 'direct', text: feedback, source: 'TCD-OS' });
+    },
+    [bumpInteraction]
+  );
+
+  const handleUseMintTin = useCallback(() => {
+    bumpInteraction();
+    soundEngine.playKeyClick();
+    setGameState((prev) => {
+      const nextCount = prev.mintUseCount + 1;
+      const route = prev.lockedRoute ?? prev.endingChoice;
+      const mintSpec =
+        prev.actStage >= 3 && route === 'A'
+          ? campaign.v4.mintTin.s3aOverride
+          : prev.actStage >= 3 && route === 'B'
+          ? campaign.v4.mintTin.s3bOverride
+          : campaign.v4.mintTin.baseStages[Math.min(3, nextCount) as 0 | 1 | 2 | 3];
+      setVoiceState({
+        kind: 'direct',
+        text: mintSpec.eatSubtitle,
+        source: mintSpec.lidLabel,
+      });
+      return { ...prev, mintUseCount: nextCount };
+    });
+  }, [bumpInteraction, campaign]);
+
   const handleResetGame = useCallback(() => resetShiftView(1), [resetShiftView]);
 
   const handleDevEnding = (target: Omit<EndingBJumpTarget, 'nonce'> | null) => {
@@ -1987,7 +2189,7 @@ export const App: React.FC = () => {
 
       {/* Fullscreen First-Person 3D Low-Poly Office Desk Scene (Includes True 3D Overhead Desk & Tape Deck Close-Up) */}
       <DeskScene
-        key={shiftRevision}
+        key={`desk-${shiftRevision}`}
         seating={seating}
         photoPeelAt={photoPeelAt}
         lang={lang}
@@ -1996,6 +2198,9 @@ export const App: React.FC = () => {
         isDeskIdle={isDeskIdle}
         lensBroken={isEffectiveLensBroken}
         endingChoice={gameState.endingChoice}
+        lockedRoute={gameState.lockedRoute}
+        mintUseCount={gameState.mintUseCount}
+        onUseMintTin={handleUseMintTin}
         endingARedactedCount={
           gameState.endingChoice === 'A' ? gameState.endingARedacted.length : 0
         }
@@ -2079,7 +2284,7 @@ export const App: React.FC = () => {
         style={{ opacity: 0, pointerEvents: 'none', visibility: 'hidden' }}
       >
         <TcdOsDesktop
-          key={shiftRevision}
+          key={`os-${shiftRevision}`}
           lang={lang}
           actStage={gameState.actStage}
           isEffectiveLensBroken={isEffectiveLensBroken}
@@ -2088,6 +2293,9 @@ export const App: React.FC = () => {
           complianceScore={gameState.complianceScore}
           awarenessScore={gameState.awarenessScore}
           drawerLocks={gameState.drawerLocks}
+          lockedRoute={gameState.lockedRoute}
+          routeDecisions={gameState.routeDecisions}
+          onRecordRouteChoice={handleRecordRouteChoice}
           endingChoice={gameState.endingChoice}
           endingARedacted={gameState.endingARedacted}
           endingBSelection={gameState.endingBSelection}
@@ -2096,6 +2304,7 @@ export const App: React.FC = () => {
           workCredits={gameState.workCredits}
           activeChuteOp={gameState.activeChuteOp}
           stgCrashedAndRemoved={gameState.stgCrashedAndRemoved}
+          launchAppRequest={launchAppRequest}
           onPurchaseCommissaryItem={handlePurchaseCommissaryItem}
           onStgCrashedAndRemoved={() =>
             setGameState((prev) => ({ ...prev, stgCrashedAndRemoved: true }))
@@ -2138,11 +2347,13 @@ export const App: React.FC = () => {
         <DevMenu
           open={devMenuOpen}
           stage={gameState.actStage}
+          routeTag={gameState.endingChoice ? `ROUTE ${gameState.endingChoice}` : 'NEUTRAL'}
           focusTarget={focusTarget}
           credits={gameState.workCredits}
           onToggle={() => setDevMenuVisibility(!devMenuOpenRef.current)}
           onClose={() => setDevMenuVisibility(false)}
-          onStage={handleJumpActStage}
+          onJumpPreset={handleDevJumpPreset}
+          onLaunchStg={handleDevLaunchStg}
           onEnding={handleDevEnding}
           onUnlock={handleDevUnlock}
           onGrantMagnifier={handleDevGrantMagnifier}
@@ -2166,10 +2377,10 @@ export const App: React.FC = () => {
       {blinkCut && <div className="blink-cut-veil" aria-hidden="true" />}
       {seating && <div className="seating-blackout" aria-hidden="true" />}
       {gameState.actStage === 4 && gameState.endingChoice === 'A' && (
-        <EndingA key={shiftRevision} script={campaign.branchA} lang={lang} onReplay={handleResetGame} />
+        <EndingA key={`ending-a-${shiftRevision}`} script={campaign.branchA} lang={lang} onReplay={handleResetGame} />
       )}
       {gameState.actStage === 4 && gameState.endingChoice === 'B' && (
-        <EndingB key={shiftRevision} initialJump={endingBJump} script={campaign.branchB} lang={lang} openingLine={campaign.stage3ForkFeedback.onRefuseBranchBTransition} onReveal={handlePerspectiveReveal} onReplay={handleResetGame} />
+        <EndingB key={`ending-b-${shiftRevision}`} initialJump={endingBJump} script={campaign.branchB} lang={lang} openingLine={campaign.stage3ForkFeedback.onRefuseBranchBTransition} onReveal={handlePerspectiveReveal} onReplay={handleResetGame} />
       )}
 
       {evidence && (

@@ -1,4 +1,4 @@
-import { CassetteId } from '../types';
+import { CassetteId, Language } from '../types';
 
 export interface CassetteTapeSpec {
   id: CassetteId;
@@ -87,3 +87,45 @@ export const CASSETTE_TAPES: Record<CassetteId, CassetteTapeSpec> = {
     ],
   },
 };
+
+export const CASSETTE_S3_ECHOES: Record<
+  'A' | 'B',
+  Record<CassetteId, { en: string; zh: string }>
+> = {
+  A: {
+    tape_handover: {
+      en: 'A clean splice click right before "eighty-three." You have been replaying a dead partner\'s voice to avoid sitting alone with what you did.',
+      zh: '在“八三年”之前有一声极干脆的剪接咔哒。你一直反复放着旧搭档的录音，只是不敢独自面对自己犯下的事。',
+    },
+    tape_ambient: {
+      en: 'Hall stood outside the concrete bulkhead. That slow knocking on the tape was coming from inside your own room.',
+      zh: '霍尔一直站在水泥隔离舱壁外面。磁带里那阵缓慢的敲击声，是从你这间屋子里传出去的。',
+    },
+    tape_personal: {
+      en: 'Your own voice sounds thinner on the second listen, like someone practicing a lie until the syllables stick.',
+      zh: '再听一遍，你自己的声音听起来单薄发虚，像在把一句谎话背到舌头发麻。',
+    },
+  },
+  B: {
+    tape_handover: {
+      en: 'Arthur\'s old voice feels like a polite postcard from another climate—warm enough to keep, no longer needed to explain this room.',
+      zh: '亚瑟当年的声音像一张从另一种气候寄来的明信片——值得留作纪念，却已不再需要它来解释这间屋子。',
+    },
+    tape_ambient: {
+      en: 'Behind the bulkhead, the steady tapping keeps the exact rhythm of the warm lamp and the petals opening on the cup.',
+      zh: '隔离墙后那阵均匀的轻响，与温热的台灯和杯口舒展的花瓣踩着同一个节拍。',
+    },
+    tape_personal: {
+      en: 'That voice belonged to Martin Hale in November 2580. It sounds kind, distant, and small—like a shell left neatly on the shore.',
+      zh: '那是 2580 年 11 月马丁·黑尔留下的声音。温和、遥远、轻巧，像一枚工整留在岸边的旧壳。',
+    },
+  },
+};
+
+export function getCassetteS3Echo(
+  route: 'A' | 'B',
+  cassetteId: CassetteId,
+  lang: Language
+): string {
+  return CASSETTE_S3_ECHOES[route][cassetteId][lang];
+}
