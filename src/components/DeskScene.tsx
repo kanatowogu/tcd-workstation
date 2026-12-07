@@ -1,3 +1,4 @@
+import { horrorEventEngine } from '../utils/horrorEventEngine';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -132,7 +133,43 @@ export interface DeskSceneProps {
   onSetTapeTransport?: (state: TapeDeckTransportState) => void;
 }
 
-// World-space constants for the enlarged CRT screen plane (centered on monitor front face)
+function CabinetHorrorMotion({ children, focusTarget }: { children: React.ReactNode; focusTarget: FocusTarget }) {
+  const cabinet = useRef<THREE.Group>(null);
+  const insects = useRef<THREE.Group>(null);
+  const events = useRef({ knock: -Infinity, scatter: -Infinity });
+  useEffect(() => horrorEventEngine.subscribe(event => {
+    if (event === 'knock' || event === 'scatter') events.current[event] = performance.now();
+  }), []);
+  useFrame(() => {
+    const now = performance.now();
+    const knock = (now - events.current.knock) / 180;
+    if (cabinet.current) cabinet.current.position.x = knock < 1 ? .003 * (1 - knock) * Math.sin(knock * 25) : 0;
+    if (!insects.current) return;
+    const drawer = focusTarget === 'drawer_0' ? 0 : focusTarget === 'drawer_1' ? 1 : null;
+    const scatter = (now - events.current.scatter - 110) / 950;
+    const visible = drawer !== null && scatter >= 0 && scatter < 1;
+    insects.current.visible = visible;
+    if (!visible) return;
+    insects.current.children.forEach((bug, index) => {
+      const path = (index - 3) * .034;
+      bug.position.set(-1.12 + path + scatter * path * 1.5,
+        1.025 - drawer * .4 + .043 * Math.sin(Math.PI * scatter), .21 + scatter * (.28 + index * .023));
+      bug.rotation.y = path * 9 + .15 * Math.sin(scatter * 50 + index);
+      bug.scale.setScalar(Math.min(1, (1 - scatter) * 5));
+    });
+  });
+  return <>
+    <group ref={cabinet}>{children}</group>
+    <group ref={insects} visible={false}>
+      {Array.from({ length: 7 }, (_, index) => <group key={index}>
+        <mesh raycast={() => null} scale={[.008, .005, .014]}><sphereGeometry args={[1, 6, 4]} /><meshStandardMaterial color="#211514" roughness={.31} /></mesh>
+        <mesh raycast={() => null} position={[0, 0, .011]} scale={[.004, .003, .006]}><sphereGeometry args={[1, 5, 3]} /><meshStandardMaterial color="#504139" /></mesh>
+      </group>)}
+    </group>
+  </>;
+}
+
+// World-space constants for the enlarged CRT screen plane.
 const MONITOR_GROUP_POS: [number, number, number] = [0, 0.76, -0.24];
 const SCREEN_LOCAL_Y = 0.50;
 const SCREEN_LOCAL_Z = 0.165;
@@ -947,6 +984,15 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   onSelectCassette,
   onSetTapeTransport,
 }) => {
+  const previousFocus = useRef(focusTarget);
+  const [mugTurn, setMugTurn] = useState(0);
+  useEffect(() => {
+    const previous = previousFocus.current;
+    previousFocus.current = focusTarget;
+    if (actStage >= 2 && focusTarget === 'none' && (previous === 'monitor' || previous === 'desk_docs')) {
+      setMugTurn(turn => (turn + 1) % 3);
+    }
+  }, [actStage, focusTarget]);
   const walnutTex = useMemo(() => createWalnutDeskTexture(), []);
   const deskMatTex = useMemo(() => createDeskMatTexture(), []);
   const concreteTex = useMemo(() => createConcreteWallTexture(), []);
@@ -959,6 +1005,9 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   const effectiveRoute: 'neutral' | 'A' | 'B' = lockedRoute ?? endingChoice ?? 'neutral';
   const finish = organFinish(actStage, effectiveRoute);
   const tabletopMaps = useOrganSurface('walnut', finish === 'seep' ? 'clean' : finish);
+  const deskPedestalMaps = useOrganSurface('desk-panel', finish === 'seep' ? 'clean' : finish);
+  const upperDeskDrawerMaps = useOrganSurface('desk-panel', finish === 'seep' ? 'clean' : finish, 1);
+  const lowerDeskDrawerMaps = useOrganSurface('desk-panel', finish === 'seep' ? 'clean' : finish, 2);
   const blotterMaps = useOrganSurface('blotter', finish);
   const tabletopGeometry = useMemo(() => finish === 'rot' || finish === 'bloom'
     ? createSplitTabletopGeometry(finish) : new THREE.BoxGeometry(1.96, 0.07, 1.2), [finish]);
@@ -1045,6 +1094,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         camera={{ fov: 42, position: [0, 1.48, 2.12], near: 0.05, far: 20 }}
       >
         <RetroDeskRenderer
+          cacheIdleShadows={actStage >= 3 && isDeskIdle}
           mode={isOverheadDocs || focusTarget === 'monitor' ? 'reading' : isDeskIdle ? 'rest' : 'detail'}
         />
         <color
@@ -1239,11 +1289,11 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           {/* Left & Right Desk Drawer Pedestals */}
           <mesh position={[-0.64, 0.345, 0.05]} receiveShadow castShadow>
             <boxGeometry args={[0.42, 0.69, 1.08]} />
-            <meshStandardMaterial map={walnutTex} roughness={tabletopMaps ? 1 : 0.82} {...tabletopMaps} bumpScale={0.012} flatShading />
+            <meshStandardMaterial map={walnutTex} roughness={0.82} {...deskPedestalMaps} bumpScale={0.005} flatShading />
           </mesh>
           <mesh position={[0.86, 0.345, 0.05]} receiveShadow castShadow>
             <boxGeometry args={[0.46, 0.69, 1.08]} />
-            <meshStandardMaterial map={walnutTex} roughness={tabletopMaps ? 1 : 0.82} {...tabletopMaps} bumpScale={0.012} flatShading />
+            <meshStandardMaterial map={walnutTex} roughness={0.82} {...deskPedestalMaps} bumpScale={0.005} flatShading />
           </mesh>
           {[-0.64, 0.86].map((x) => (
             <group key={x} position={[x, 0, 0.597]}>
@@ -1251,7 +1301,8 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
                 <group key={y} position={[0, y, 0]}>
                   <mesh receiveShadow>
                     <boxGeometry args={[0.38, 0.255, 0.023]} />
-                    <meshStandardMaterial map={walnutTex} color={tabletopMaps ? "#e0b8a9" : "#bda688"} roughness={tabletopMaps ? 1 : 0.74} {...tabletopMaps} bumpScale={0.012} />
+                    <meshStandardMaterial map={walnutTex} color={deskPedestalMaps ? '#e0b8a9' : '#bda688'}
+                      roughness={0.74} {...(y > 0.3 ? upperDeskDrawerMaps : lowerDeskDrawerMaps)} bumpScale={0.005} />
                   </mesh>
                   <mesh position={[0, 0.064, 0.028]}>
                     <boxGeometry args={[0.114, 0.017, 0.036]} />
@@ -1264,34 +1315,36 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         </group>
 
         {/* INSTITUTIONAL GREEN 3-TIER METAL FILING CABINET (POPULATED DRAWER #1) */}
-        <FilingCabinetMesh
-          position={[-1.15, 0, -0.06]}
-          rotation={[0, 0.08, 0]}
-          lang={lang}
-          lensBroken={lensBroken}
-          actStage={actStage}
-          route={effectiveRoute}
-          isDeskIdle={isDeskIdle}
-          drawerLocks={drawerLocks}
-          openDrawers={openDrawers}
-          drawerContents={drawerContents}
-          dialDigits={dialDigits}
-          passcodes={passcodes}
-          focusedLockDrawer={
-            focusTarget === 'lock_drawer_1'
-              ? 1
-              : focusTarget === 'lock_drawer_2'
-              ? 2
-              : null
-          }
-          onToggleDrawer={onToggleDrawer}
-          onFocusLock={onFocusLock}
-          onCommitDialDigit={onCommitDialDigit}
-          onUnlockComplete={onUnlockComplete}
-          onPickDrawerItem={onPickDrawerItem}
-          onInspectPlant={onInspectPlant}
-          onHoverLabel={onHoverPropChange}
-        />
+        <CabinetHorrorMotion focusTarget={focusTarget}>
+          <FilingCabinetMesh
+            position={[-1.15, 0, -0.06]}
+            rotation={[0, 0.08, 0]}
+            lang={lang}
+            lensBroken={lensBroken}
+            actStage={actStage}
+            route={effectiveRoute}
+            isDeskIdle={isDeskIdle}
+            drawerLocks={drawerLocks}
+            openDrawers={openDrawers}
+            drawerContents={drawerContents}
+            dialDigits={dialDigits}
+            passcodes={passcodes}
+            focusedLockDrawer={
+              focusTarget === 'lock_drawer_1'
+                ? 1
+                : focusTarget === 'lock_drawer_2'
+                ? 2
+                : null
+            }
+            onToggleDrawer={onToggleDrawer}
+            onFocusLock={onFocusLock}
+            onCommitDialDigit={onCommitDialDigit}
+            onUnlockComplete={onUnlockComplete}
+            onPickDrawerItem={onPickDrawerItem}
+            onInspectPlant={onInspectPlant}
+            onHoverLabel={onHoverPropChange}
+          />
+        </CabinetHorrorMotion>
 
         {/* IMMOVABLE INTERACTABLES: FROSTED PARTITION & CRT MONITOR */}
         <FrostedPartitionMesh
@@ -1415,7 +1468,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         />
         <InteractableProp
           restPosition={[0.96, 0.772, 0.48]}
-          restRotation={[0, -0.45, 0]}
+          restRotation={[0, -0.45 + mugTurn * 0.062, 0]}
           showWorldPrompt={showWorldPrompts}
           inspectPosition={[0, 1.31, 1.46]}
           inspectRotation={[0.32, -0.35, 0]}
@@ -1447,6 +1500,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             inspectPosition={[0, 1.31, 1.42]}
             inspectRotation={[0.45, 0.15, 0]}
             inspectScale={2.2}
+            horrorInspectStage={actStage}
             isFocused={focusTarget === 'prop_mint_tin'}
             interactionEnabled={isDeskIdle}
             onHoverChange={(h) =>

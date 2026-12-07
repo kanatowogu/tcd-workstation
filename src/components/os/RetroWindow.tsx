@@ -22,6 +22,7 @@ interface RetroWindowProps {
   onFocus: () => void;
   onClose: () => void;
   onToggleMaximize: () => void;
+  onDragEnd?: () => void;
   onMove: (x: number, y: number) => void;
   onResize: (width: number, height: number) => void;
   children: React.ReactNode;
@@ -48,6 +49,7 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
   onClose,
   onToggleMaximize,
   onMove,
+  onDragEnd,
   onResize,
   children,
 }) => {
@@ -100,6 +102,7 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
       scale: sx,
     };
 
+    let moved = false;
     const handleMove = (moveEvent: PointerEvent) => {
       if (!dragStartRef.current) return;
       const rawDx = moveEvent.clientX - startClientX;
@@ -133,10 +136,12 @@ export const RetroWindow: React.FC<RetroWindowProps> = ({
       const maxY = Math.max(4, VIRTUAL_CRT_H - TASKBAR_H - 36);
       const nextX = Math.min(Math.max(4, dragStartRef.current.origX + dx), maxX);
       const nextY = Math.min(Math.max(4, dragStartRef.current.origY + dy), maxY);
+      moved ||= Math.abs(dx) + Math.abs(dy) > 5;
       onMove(Math.round(nextX), Math.round(nextY));
     };
 
     const handleUp = () => {
+      if (moved) onDragEnd?.();
       dragStartRef.current = null;
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);

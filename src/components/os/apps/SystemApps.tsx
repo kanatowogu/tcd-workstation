@@ -4,16 +4,26 @@ import { ActStage, Language } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
 
 export function RecycleBinApp({ lang, actStage }: { lang: Language; actStage: ActStage }) {
-  const [emptied, setEmptied] = useState(false);
+  const [contents, setContents] = useState<'original' | 'empty' | 'returned'>('original');
+  useEffect(() => {
+    if (contents !== 'empty' || actStage < 2) return;
+    const timer = window.setTimeout(() => setContents('returned'), 1750);
+    return () => window.clearTimeout(timer);
+  }, [contents, actStage]);
+  const files = lang === 'zh'
+    ? ['诺拉_克拉拉_2582.bak', '双眼已移除.tmp', '值班_1096.log']
+    : ['nora_clara_2582.bak', 'eyes_removed.tmp', 'shift_1096.log'];
   const slips = getCampaignScript(lang).pneumaticSlips;
   return <div className="os-recycle">
     <div className="os-recycle-toolbar">
       <span>{lang === 'zh' ? '回收站' : 'Recycle Bin'}</span>
-      <button type="button" className="os-retro-btn" onClick={() => { soundEngine.playKeyClick(); setEmptied(true); }}>
+      <button type="button" className="os-retro-btn" onClick={() => { soundEngine.playKeyClick(); setContents('empty'); }}>
         {lang === 'zh' ? '清空' : 'Empty'}
       </button>
     </div>
-    {!emptied && actStage >= 2 && <div className="os-doc-pre"><p>{actStage === 2 ? slips.excessive_redaction.stage2AbnormalText : slips.excessive_redaction.stage3ColdText}</p></div>}
+    {contents === 'original' && actStage >= 2 && <div className="os-doc-pre"><p>{actStage === 2 ? slips.excessive_redaction.stage2AbnormalText : slips.excessive_redaction.stage3ColdText}</p></div>}
+    {contents === 'empty' && <p className="os-doc-pre">{lang === 'zh' ? '回收站为空。' : 'Recycle Bin is empty.'}</p>}
+    {contents === 'returned' && <ul className="os-doc-pre">{files.map(file => <li key={file}>{file}</li>)}</ul>}
   </div>;
 }
 interface SysMonAppProps {

@@ -1,3 +1,6 @@
+import { PerceptualAlienationLayer } from './components/PerceptualAlienationLayer';
+import { horrorEventEngine } from './utils/horrorEventEngine';
+import type { HorrorEvent } from './utils/horrorEventEngine';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ConsumeOverlay } from './components/ConsumeOverlay';
 import { EndingA, EndingB, type EndingBJumpTarget } from './components/CampaignEnding';
@@ -377,7 +380,16 @@ export const App: React.FC = () => {
     };
   }, [clearBlink]);
 
+  const openedBefore = useRef(new Set<number>());
+  useEffect(() => horrorEventEngine.subscribe(event => {
+    if (event === 'knock' || event === 'scatter' || event === 'inspect' || event === 'discrepancy') {
+      soundEngine.playHorrorAccent(event);
+    }
+  }), []);
+
   const resetShiftView = useCallback((stage: ActStage) => {
+    horrorEventEngine.reset();
+    openedBefore.current.clear();
     for (const timer of [...peelTimersRef.current, ...cassetteTimersRef.current,
       chuteTimerRef.current, consumeTimerRef.current, toastTimerRef.current, subtitleLagTimerRef.current]) {
       if (timer !== null) window.clearTimeout(timer);
@@ -741,6 +753,10 @@ export const App: React.FC = () => {
       if (gameState.drawerLocks[index]) return;
       const nextOpen = !gameState.openDrawers[index];
       soundEngine.playDrawerSlide(nextOpen);
+      if (nextOpen && index <= 1) {
+        if (openedBefore.current.has(index)) horrorEventEngine.trigger('scatter', gameState.actStage);
+        openedBefore.current.add(index);
+      }
       setGameState((prev) => {
         const nextArr: [boolean, boolean, boolean] = [false, false, false];
         nextArr[index] = nextOpen;
@@ -761,7 +777,7 @@ export const App: React.FC = () => {
         sourceEn: drawerNamesEn[index],
       });
     },
-    [bumpInteraction, gameState.drawerLocks, gameState.openDrawers]
+    [bumpInteraction, gameState.drawerLocks, gameState.openDrawers, gameState.actStage]
   );
 
   const handleFocusLock = useCallback(
@@ -852,6 +868,7 @@ export const App: React.FC = () => {
         };
       });
       soundEngine.playDrawerSlide(true);
+      openedBefore.current.add(drawerIdx);
       setFocusTarget(`drawer_${drawerIdx}` as FocusTarget);
       setVoiceState({
         kind: 'custom',
@@ -971,6 +988,7 @@ export const App: React.FC = () => {
               ? 'mint'
               : 'coffee';
           soundEngine.playConsume(kind);
+      if (kind === 'mint') horrorEventEngine.trigger('mint', gameState.actStage);
           setGameState((prev) => ({
             ...prev,
             pocketInventory: removeFromPocket(prev.pocketInventory, itemId, 1),
@@ -996,6 +1014,7 @@ export const App: React.FC = () => {
     (cassetteId: CassetteId) => {
       stopCassettePlaybackInternal();
       soundEngine.startCassetteAudio();
+      if (horrorEventEngine.trigger('tape', gameState.actStage)) soundEngine.playCassetteWow();
 
       const tape = CASSETTE_TAPES[cassetteId];
       const lineCount = Math.max(tape.linesEn.length, tape.linesZh.length);
@@ -1018,7 +1037,7 @@ export const App: React.FC = () => {
       }, lineCount * 4300 + 800);
       cassetteTimersRef.current.push(endT);
     },
-    [stopCassettePlaybackInternal]
+    [stopCassettePlaybackInternal, gameState.actStage]
   );
 
   const handleToggleTapeLid = useCallback(() => {
@@ -1575,6 +1594,7 @@ export const App: React.FC = () => {
         : evaluateDossierSubmission(docId, strokes, attachedTag, cumulativeErrors + 1);
 
       soundEngine.playPneumaticSuction();
+      if (actStage === 2 && !strokes.length) horrorEventEngine.trigger('discrepancy', actStage);
       setGameState((prev) => ({
         ...prev,
         activeChuteOp: { kind: 'submission', docId },
@@ -2053,6 +2073,7 @@ export const App: React.FC = () => {
 
   const handleUseMintTin = useCallback(() => {
     bumpInteraction();
+    horrorEventEngine.trigger('mint', gameState.actStage);
     soundEngine.playKeyClick();
     setGameState((prev) => {
       const nextCount = prev.mintUseCount + 1;
@@ -2070,7 +2091,19 @@ export const App: React.FC = () => {
       });
       return { ...prev, mintUseCount: nextCount };
     });
-  }, [bumpInteraction, campaign]);
+  }, [bumpInteraction, campaign, gameState.actStage]);
+
+  const handleDevHorror = (event: HorrorEvent) => {
+    setDevMenuVisibility(false);
+    if (event === 'hijack') setFocusTarget('monitor');
+    if (event === 'knock' || event === 'eye') setFocusTarget('none');
+    horrorEventEngine.trigger(event, gameState.actStage, { force: true });
+  };
+  const handleDevOpenHorrorApp = (appId: OsAppId) => {
+    setDevMenuVisibility(false);
+    setFocusTarget('monitor');
+    setLaunchAppRequest({ appId, nonce: ++devJumpNonceRef.current });
+  };
 
   const handleResetGame = useCallback(() => resetShiftView(1), [resetShiftView]);
 
@@ -2188,6 +2221,11 @@ export const App: React.FC = () => {
       />
 
       {/* Fullscreen First-Person 3D Low-Poly Office Desk Scene (Includes True 3D Overhead Desk & Tape Deck Close-Up) */}
+      <PerceptualAlienationLayer
+        key={shiftRevision}
+        stage={gameState.actStage}
+        route={gameState.lockedRoute ?? gameState.endingChoice}
+      />
       <DeskScene
         key={`desk-${shiftRevision}`}
         seating={seating}
@@ -2301,6 +2339,7 @@ export const App: React.FC = () => {
           endingBSelection={gameState.endingBSelection}
           peelStage={gameState.peelStage}
           isMonitorFocused={focusTarget === 'monitor'}
+          isScreenVisible={focusTarget === 'monitor' || focusTarget === 'none'}
           workCredits={gameState.workCredits}
           activeChuteOp={gameState.activeChuteOp}
           stgCrashedAndRemoved={gameState.stgCrashedAndRemoved}
@@ -2354,6 +2393,8 @@ export const App: React.FC = () => {
           onClose={() => setDevMenuVisibility(false)}
           onJumpPreset={handleDevJumpPreset}
           onLaunchStg={handleDevLaunchStg}
+          onHorrorEvent={handleDevHorror}
+          onOpenHorrorApp={handleDevOpenHorrorApp}
           onEnding={handleDevEnding}
           onUnlock={handleDevUnlock}
           onGrantMagnifier={handleDevGrantMagnifier}

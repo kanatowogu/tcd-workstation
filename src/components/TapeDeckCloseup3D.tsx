@@ -1,3 +1,4 @@
+import { horrorEventEngine } from '../utils/horrorEventEngine';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ThreeEvent, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -305,6 +306,11 @@ export const TapeDeckCloseup3D: React.FC<TapeDeckCloseup3DProps> = ({
     prevLoadedRef.current = loadedCassetteId;
   }, [loadedCassetteId]);
 
+  const wowStarted = useRef(-Infinity);
+  useEffect(() => horrorEventEngine.subscribe(event => {
+    if (event === 'tape') wowStarted.current = performance.now();
+  }), []);
+
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
     const t = state.clock.elapsedTime;
@@ -373,7 +379,9 @@ export const TapeDeckCloseup3D: React.FC<TapeDeckCloseup3DProps> = ({
           Math.sin(t * 7.4) * 0.22 +
           Math.sin(t * 17.3) * 0.14 +
           Math.cos(t * 29.1) * 0.08;
-        targetAngle = THREE.MathUtils.clamp(-0.08 + wave, -0.52, 0.48);
+        const wow = (performance.now() - wowStarted.current) / 460;
+        const dip = wow < 1 ? .23 * Math.sin(wow * Math.PI) : 0;
+        targetAngle = THREE.MathUtils.clamp(-0.08 + wave + dip, -0.52, 0.48);
       } else if ((isFf || isRew) && loadedCassetteId && !tapeDeckLidOpen) {
         targetAngle = 0.28 + Math.sin(t * 42) * 0.12;
       }

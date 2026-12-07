@@ -16,6 +16,8 @@ interface StageProps {
 
 const TAU = Math.PI * 2;
 const noRaycast = () => {};
+const crtPerch = (x: number, z: number): Position =>
+  [x, 1.591 + .6 * crtShellRidge(x, 1, z + .24, false), z];
 function useCanvasTexture(size: number, paint: (ctx: CanvasRenderingContext2D) => void) {
   const texture = useMemo(() => {
     const canvas = document.createElement('canvas');
@@ -208,7 +210,7 @@ export function MintTinMesh({ actStage, route, mintUseCount }: StageProps & { mi
 }
 
 
-type Tissue = 'fascia' | 'bone' | 'root' | 'petal' | 'velvet';
+type Tissue = 'fascia' | 'bone' | 'root' | 'petal' | 'velvet' | 'corolla';
 type Strand = { points: Position[]; radius: number; material: Tissue; ribs?: number };
 type TissueMaterials = Record<Tissue, THREE.MeshStandardMaterial>;
 
@@ -219,6 +221,7 @@ function createTissueMaterials(): TissueMaterials {
     root: ['#d8ad98', '#8b374e', '#f7d9b9', 0.47],
     petal: ['#e6a799', '#9f4259', '#ffddac', 0.41],
     velvet: ['#9f4256', '#471c32', '#ec9d92', 0.58],
+    corolla: ['#eaae98', '#85384c', '#ffe4b8', 0.48],
   };
   const make = (kind: Tissue) => {
     const [body, vessel, edge, roughness] = palettes[kind];
@@ -263,14 +266,17 @@ function createTissueMaterials(): TissueMaterials {
       side: THREE.DoubleSide, emissive: body,
       emissiveIntensity: kind === 'fascia' ? 0.075 : 0.10,
     };
-    if (kind === 'bone' || kind === 'root') return new THREE.MeshStandardMaterial(finish);
+    if (kind === 'bone' || kind === 'root' || kind === 'corolla') return new THREE.MeshStandardMaterial(finish);
     return new THREE.MeshPhysicalMaterial({
       ...finish, clearcoat: kind === 'fascia' ? 0.64 : 0.24,
-      clearcoatRoughness: 0.25, transparent: kind === 'petal', opacity: kind === 'petal' ? 0.9 : 1,
+      clearcoatRoughness: 0.25, transparent: kind === 'petal', opacity: kind === 'petal' ? 0.83 : 1, depthWrite: kind !== 'petal', forceSinglePass: kind === 'petal',
       sheen: kind === 'velvet' ? 0.85 : 0, sheenColor: new THREE.Color(edge),
     });
   };
-  return { fascia: make('fascia'), bone: make('bone'), root: make('root'), petal: make('petal'), velvet: make('velvet') };
+  return {
+    fascia: make('fascia'), bone: make('bone'), root: make('root'),
+    petal: make('petal'), velvet: make('velvet'), corolla: make('corolla'),
+  };
 }
 
 function useTissueMaterials() {
@@ -344,7 +350,10 @@ function Tendons({ strands, materials, phase = 0 }: {
     });
   }, [strands, materials, phase]);
   useEffect(() => () => meshes.forEach(({ geometry }) => geometry.dispose()), [meshes]);
+  const nextPulse = useRef(0);
   useFrame(({ clock }) => {
+    if (clock.elapsedTime < nextPulse.current) return;
+    nextPulse.current = clock.elapsedTime + 1 / 28;
     const t = clock.elapsedTime * 1.75;
     for (const { geometry, rest, wave } of meshes) {
       const position = geometry.attributes.position;
@@ -419,7 +428,8 @@ function FasciaMembrane({ materials }: { materials: TissueMaterials }) {
     for (let i = 0; i < vertices.count; i++) {
       const u = uv.getX(i);
       const v = uv.getY(i);
-      const fold = Math.pow(Math.sin(Math.PI * u), 0.8);
+      const fold = Math.sin(Math.PI * u) ** 2;
+      const roll = 0.5 + 0.5 * Math.cos(u * 6 * Math.PI + 0.5);
       const across = -0.835 + u * (0.41 - 0.10 * v);
       const topStart = 0.44 + 0.10 * u + 0.03 * Math.sin(u * 22);
       if (v < 0.61) {
@@ -429,8 +439,8 @@ function FasciaMembrane({ materials }: { materials: TissueMaterials }) {
           THREE.MathUtils.lerp(topStart, 0.6555, amount));
       } else {
         const amount = (v - 0.61) / 0.39;
-        vertices.setXYZ(i, across, 0.758 - amount * (0.071 + fold * (0.045 + 0.025 * Math.sin(u * 29))),
-          THREE.MathUtils.lerp(0.6555, 0.617, amount) + 0.015 * fold * Math.sin(amount * Math.PI));
+        vertices.setXYZ(i, across, 0.758 - amount * (0.038 + fold * (0.030 + 0.019 * roll)),
+          0.6555 + (0.009 + 0.015 * roll) * Math.sin(amount * Math.PI * .86) - 0.007 * amount);
       }
     }
     mesh.computeVertexNormals();
@@ -450,7 +460,13 @@ function FasciaMembrane({ materials }: { materials: TissueMaterials }) {
     }
     position.needsUpdate = true;
   });
-  return <mesh geometry={geometry} material={materials.fascia} raycast={noRaycast} receiveShadow castShadow={false} />;
+  return <>
+    <mesh geometry={geometry} material={materials.fascia} raycast={noRaycast} receiveShadow />
+    <mesh geometry={geometry} position={[0, -.0004, .0025]} raycast={noRaycast}>
+      <meshPhysicalMaterial color="#d38379" roughness={.13} clearcoat={.9}
+        transparent opacity={.28} depthWrite={false} forceSinglePass side={THREE.DoubleSide} />
+    </mesh>
+  </>;
 }
 
 const noduleVeins: Strand[] = [
@@ -613,6 +629,8 @@ const crtRoots: Strand[] = [
     [-0.514, 1.348, -0.349]], radius: 0.012, material: 'velvet', ribs: 9 },
   { points: [[0.373, 0.894, -0.089], [0.25, 0.889, -0.062], [0.068, 0.895, -0.074],
     [-0.071, 0.89, -0.093]], radius: 0.014, material: 'root', ribs: 16 },
+  { points: [[0.526, 1.504, -0.138], [0.541, 1.569, -0.126],
+    [0.59, 1.614, -0.133], [0.612, 1.685, -0.147]], radius: .014, material: 'root', ribs: 12 },
 ];
 
 const deskRoots: Strand[] = [
@@ -623,6 +641,9 @@ const deskRoots: Strand[] = [
     [-0.747, 0.839, 0.447]], radius: 0.016, material: 'velvet', ribs: 10 },
   { points: [[-0.56, 0.763, 0.626], [-0.535, 0.754, 0.651], [-0.482, 0.717, 0.653],
     [-0.413, 0.711, 0.651]], radius: 0.013, material: 'velvet', ribs: 8 },
+  { points: [[-0.382, 0.763, 0.626], [-0.04, 0.755, 0.646], [0.35, 0.761, 0.64],
+    [0.64, 0.756, 0.655], [0.81, 0.783, 0.662], [0.90, 0.821, 0.622],
+    [1.043, 0.835, 0.557]], radius: .014, material: 'root', ribs: 33 },
 ];
 
 type BloomSpecies = 'calyx' | 'orchid' | 'mug';
@@ -790,6 +811,8 @@ function paintChitin(ctx: CanvasRenderingContext2D) {
   }
 }
 
+const roachPerches: Position[] = [crtPerch(-.31, -.108), cabinet(.18, 1.28, .246), [-.798, .759, .653]];
+
 function Crawlers({ paper, active }: { paper: PaperSamplerRef; active: boolean }) {
   const map = useCanvasTexture(64, paintChitin);
   const shells = useRef<THREE.InstancedMesh>(null);
@@ -813,7 +836,8 @@ function Crawlers({ paper, active }: { paper: PaperSamplerRef; active: boolean }
     end: new THREE.Vector3(), joint: new THREE.Vector3(), direction: new THREE.Vector3(),
     closest: new THREE.Vector3(), origin: new THREE.Vector3(), matrix: new THREE.Matrix4(),
   }), []);
-  const insects = useMemo(() => crawlerSeeds.map(([x, z], i): Crawler => ({
+  const insects = useMemo(() => [...crawlerSeeds, ...roachPerches.map(([x, , z]): [number, number] => [x, z])]
+    .map(([x, z], i): Crawler => ({
     x, z, direction: i * 1.41, target: 0, state: 'crawl', cooldown: 1.3 + i * 0.37,
     phase: i * 2, feelers: 0, pace: 0, size: 0.80 + i % 5 * 0.117, side: i >= 8 ? Math.sign(x) : 0, bodyY: DESK_TOP_Y + 0.004,
   })), []);
@@ -840,8 +864,10 @@ function Crawlers({ paper, active }: { paper: PaperSamplerRef; active: boolean }
     const watchPointer = active && pointerPresent.current;
     if (watchPointer) pointerRay.setFromCamera(pointer, camera);
     insects.forEach((bug, i) => {
-      const wall = bug.side !== 0;
-      if (wall) {
+      const perch = roachPerches[i - crawlerSeeds.length];
+      const wall = !perch && bug.side !== 0;
+      if (perch) root.position.set(...perch);
+      else if (wall) {
         root.position.set(0.237 * bug.side, bug.z, 0.285).applyAxisAngle(THREE.Object3D.DEFAULT_UP, 0.08);
         root.position.add(origin.set(-1.15, 0, -0.06));
       } else {
@@ -851,7 +877,10 @@ function Crawlers({ paper, active }: { paper: PaperSamplerRef; active: boolean }
       }
       const near = watchPointer && pointerRay.ray.distanceSqToPoint(root.position) < 0.10 ** 2;
       bug.cooldown -= dt;
-      if (near && bug.state !== 'flee') {
+      if (perch) {
+        bug.direction = i * 1.3 + .18 * Math.sin(t * 1.6 + i);
+        bug.state = Math.sin(t * 1.27 + i) > .3 ? 'antennae-twitch' : 'pause';
+      } else if (near && bug.state !== 'flee') {
         pointerRay.ray.closestPointToPoint(root.position, closest);
         bug.state = 'flee';
         bug.cooldown = 0.65;
@@ -1015,9 +1044,11 @@ function Maggots({ rim = false, paper }: { rim?: boolean; paper?: PaperSamplerRe
 }
 
 const butterflyRoutes: Position[][] = [
-  [[-0.62, 1.18, 0.21], [-0.51, 1.36, 0.24], [-0.34, 1.43, 0.36], [-0.18, 1.39, 0.43], [-0.27, 1.23, 0.37], [-0.51, 1.13, 0.29]],
-  [[0.32, 1.72, -0.30], [0.55, 1.78, -0.27], [0.68, 1.74, -0.08], [0.53, 1.71, 0.15], [0.32, 1.75, 0.05], [0.17, 1.77, -0.17]],
-  [[0.64, 1.09, 0.18], [0.51, 1.22, 0.23], [0.28, 1.31, 0.32], [0.22, 1.24, 0.48], [0.47, 1.08, 0.44], [0.68, 1.0, 0.32]],
+  [[-.70, 1.19, .29], [-.77, 1.27, .37], [-.69, 1.38, .28], [-.63, 1.25, .25]],
+  [[-.46, .99, .47], [-.56, 1.06, .43], [-.59, 1.12, .40], [-.54, .99, .52]],
+  [[-.31, .91, .56], [-.19, .92, .51], [-.13, .97, .58], [-.24, .99, .63]],
+  [[.35, .91, .55], [.49, .97, .57], [.61, .94, .57], [.53, .89, .61]],
+  [[.67, 1.11, .13], [.73, 1.20, .16], [.78, 1.34, .14], [.65, 1.26, .22]],
 ];
 
 const flyRoutes: Position[][] = [
@@ -1029,6 +1060,11 @@ const flyRoutes: Position[][] = [
   [[0.62, 1.19, 0.11], [0.64, 1.41, -0.041], [0.58, 1.597, -0.123],
     [0.36, 1.683, -0.16], [0.31, 1.596, -0.191], [0.30, 1.624, -0.214],
     [0.27, 1.676, -0.27], [0.56, 1.706, -0.21], [0.72, 1.45, 0.01]],
+];
+
+const flyPerches: Position[] = [cabinet(-.18, 1.285, .25), [-.761, .769, .636]];
+const mothPerches: Position[] = [
+  crtPerch(.394, -.117), cabinet(.176, 1.283, .264),
 ];
 
 function paintWing(ctx: CanvasRenderingContext2D, butterfly: boolean) {
@@ -1060,7 +1096,7 @@ function paintWing(ctx: CanvasRenderingContext2D, butterfly: boolean) {
   }
 }
 
-function FlyingInsects({ butterflies = false }: { butterflies?: boolean }) {
+function FlyingInsects({ butterflies = false, includeFlight = true }: { butterflies?: boolean; includeFlight?: boolean }) {
   const paint = useMemo(() => (ctx: CanvasRenderingContext2D) => paintWing(ctx, butterflies), [butterflies]);
   const map = useCanvasTexture(64, paint);
   const bodies = useRef<THREE.InstancedMesh>(null);
@@ -1087,7 +1123,9 @@ function FlyingInsects({ butterflies = false }: { butterflies?: boolean }) {
     return geometry;
   }, [butterflies]);
   useEffect(() => () => wing.dispose(), [wing]);
-  const count = butterflies ? 6 : 5;
+  const perches = butterflies ? bloomPerches : flyPerches;
+  const airborne = includeFlight ? (butterflies ? 2 : 5) : 0;
+  const count = airborne + perches.length;
   useFrame(({ clock }) => {
     if (!bodies.current || !wings.current) return;
     const bodyMesh = bodies.current;
@@ -1095,6 +1133,7 @@ function FlyingInsects({ butterflies = false }: { butterflies?: boolean }) {
     const { root, part, tangent, matrix } = pose;
     const t = clock.elapsedTime;
     for (let i = 0; i < count; i++) {
+      const perch = perches[i - airborne];
       const routeIndex = i % routes.length;
       const circuit = routes[routeIndex];
       const speed = butterflies ? 0.094 + i * 0.009 : routeIndex === 0 ? 0.48 : 0.26;
@@ -1127,6 +1166,10 @@ function FlyingInsects({ butterflies = false }: { butterflies?: boolean }) {
       const bank = butterflies ? 0.25 * Math.sin(t * 2.4 + i) : 0.14 * Math.sin(t * 21 + i);
       root.rotation.set(landed ? 0 : -tangent.y * 0.35, Math.atan2(tangent.x, tangent.z), landed ? 0 : bank);
       if (!landed && routeIndex === 0 && !butterflies) root.position.y += 0.009 * Math.sin(t * 20 + i);
+      if (perch) {
+        root.position.set(perch[0], perch[1] + bodySize * .54, perch[2]);
+        root.rotation.set(0, i * 1.7 + .21 * Math.sin(t * 1.5 + i), 0);
+      }
       root.updateMatrix();
       for (let j = 0; j < 3; j++) {
         part.rotation.set(0, 0, 0);
@@ -1136,11 +1179,14 @@ function FlyingInsects({ butterflies = false }: { butterflies?: boolean }) {
         bodyMesh.setMatrixAt(i * 3 + j, matrix.multiplyMatrices(root.matrix, part.matrix));
       }
       for (let j = 0; j < 2; j++) {
-        const span = butterflies ? 0.032 + i % 3 * 0.006 : 0.014;
-        const phase = t * (butterflies ? 39 + i : 118 + i * 3) + i * 1.67;
+        const span = butterflies ? .049 + i % 3 * .007 : .014;
+        const phase = t * (butterflies ? 21 + i : 118 + i * 3) + i * 1.67;
         const lift = butterflies ? Math.sin(phase) * (0.84 + 0.24 * Math.cos(t * 2.9 + i)) : 0.56 * Math.sin(phase);
-        const fold = landed ? (j ? -0.8 : 0.8) : 0;
-        const stroke = landed ? 0.10 : aboveCasing && root.position.y < 1.62 ? Math.max(0, lift) : lift;
+        const groom = Math.max(0, Math.sin(t * 1.27 + i * 2)) ** 9;
+        const fold = (landed || perch) && !butterflies ? (j ? -.8 : .8) : 0;
+        const stroke = perch
+          ? butterflies ? .48 + .66 * groom * Math.sin(phase) : .11 + .35 * groom * Math.abs(Math.sin(t * 26 + j))
+          : landed ? .10 : aboveCasing && root.position.y < 1.62 ? Math.max(0, lift) : lift;
         // Mirroring around Y preserves the vertical component of both wing strokes.
         part.rotation.set(0, (j ? Math.PI : 0) + fold, stroke * (j ? 0.94 : 1), 'YXZ');
         part.position.set(0, bodySize * 0.08, 0);
@@ -1159,7 +1205,8 @@ function FlyingInsects({ butterflies = false }: { butterflies?: boolean }) {
     </instancedMesh>
     <instancedMesh ref={wings} args={[undefined, undefined, count * 2]} geometry={wing} frustumCulled={false} raycast={noRaycast} castShadow={false}>
       <meshPhysicalMaterial map={map} side={THREE.DoubleSide} roughness={0.37} iridescence={0.77}
-        iridescenceIOR={1.48} transparent depthWrite={false} flatShading={false} />
+        emissive={butterflies ? "#ce8d68" : "#000000"} emissiveMap={map} emissiveIntensity={butterflies ? .44 : 0}
+        iridescenceIOR={1.48} transparent forceSinglePass depthWrite={false} flatShading={false} />
     </instancedMesh>
   </>;
 }
@@ -1212,17 +1259,300 @@ function SeepageRings() {
   </>;
 }
 
+type Colony = {
+  anchor: Position;
+  tip: Position;
+  radius: number;
+  flower?: { rotation: Position; size: number };
+};
+
+// Rear colonies climb the camera-facing partition rails. Foreground colonies sit on
+// the outer cabinet stiles, above the CRT bezel or below the front edge of the desk.
+const rearColonies: Colony[] = [
+  { anchor: [-.99, 1.38, -.778], tip: [-.99, 1.66, -.68], radius: .104,
+    flower: { rotation: [1.15, .2, -.23], size: .156 } },
+  { anchor: [-.28, 1.90, -.775], tip: [-.39, 1.76, -.65], radius: .093,
+    flower: { rotation: [1.12, -.34, .21], size: .136 } },
+  { anchor: [.08, 1.89, -.781], tip: [.11, 1.78, -.715], radius: .075 },
+  { anchor: [.44, 1.89, -.777], tip: [.48, 1.76, -.73], radius: .089 },
+  { anchor: [1.15, 1.86, -.776], tip: [1.11, 1.70, -.65], radius: .109,
+    flower: { rotation: [1.30, -.36, -.42], size: .166 } },
+  { anchor: [1.15, 1.44, -.777], tip: [1.11, 1.48, -.65], radius: .079 },
+  { anchor: [1.15, 1.26, -.777], tip: [1.22, 1.19, -.69], radius: .074 },
+];
+const foregroundColonies: Colony[] = [
+  { anchor: cabinet(-.22, 1.28, .10), tip: cabinet(-.23, 1.41, .18), radius: .072,
+    flower: { rotation: [.78, -.24, .20], size: .148 } },
+  { anchor: cabinet(.25, 1.26, .16), tip: cabinet(.24, 1.34, .23), radius: .061 },
+  { anchor: cabinet(-.25, 1.04, .09), tip: cabinet(-.29, 1.03, .22), radius: .078 },
+  { anchor: cabinet(-.25, .71, .14), tip: cabinet(-.30, .68, .24), radius: .057,
+    flower: { rotation: [1.08, -.38, .68], size: .107 } },
+  { anchor: cabinet(.25, .87, .14), tip: cabinet(.29, .90, .21), radius: .047 },
+  { anchor: [-.48, 1.575, -.20], tip: [-.432, 1.67, -.168], radius: .051,
+    flower: { rotation: [1.01, .38, -.24], size: .136 } },
+  { anchor: [.483, 1.59, -.32], tip: [.51, 1.651, -.28], radius: .047 },
+  { anchor: [-.845, 1.12, -.444], tip: [-.868, 1.17, -.434], radius: .034 },
+  { anchor: [-.822, .739, .62], tip: [-.773, .699, .675], radius: .057 },
+  { anchor: [-.725, .712, .656], tip: [-.685, .645, .675], radius: .056 },
+  { anchor: [1.074, .73, .649], tip: [1.057, .692, .676], radius: .062,
+    flower: { rotation: [1.17, -.38, -.59], size: .125 } },
+  { anchor: [1.118, .739, .23], tip: [1.15, .682, .25], radius: .059 },
+  { anchor: [1.118, .742, -.34], tip: [1.16, .745, -.36], radius: .057 },
+];
+const colonies = [...rearColonies, ...foregroundColonies];
+
+function colonyStrands(bloom: boolean): Strand[] {
+  const rind = bloom ? 'root' : 'fascia';
+  const fiber = bloom ? 'velvet' : 'bone';
+  const rails: Position[][] = [
+    [[-.99, 1.27, -.79], [-1.01, 1.41, -.775], [-.972, 1.62, -.765], [-1, 1.84, -.769],
+      [-.81, 1.89, -.777], [-.57, 1.878, -.773], [-.285, 1.895, -.78]],
+    [[.41, 1.897, -.772], [.62, 1.884, -.766], [.90, 1.906, -.773], [1.145, 1.87, -.779],
+      [1.159, 1.69, -.769], [1.123, 1.57, -.778], [1.164, 1.37, -.771], [1.133, 1.245, -.774]],
+    [[1.145, 1.87, -.779], [1.034, 1.813, -.764], [.99, 1.72, -.713], [1.018, 1.59, -.679],
+      [.989, 1.54, -.664], [.959, 1.579, -.66]],
+    [cabinet(-.249, .69, .23), cabinet(-.258, .88, .26), cabinet(-.254, 1.06, .24),
+      cabinet(-.245, 1.272, .27), cabinet(-.121, 1.287, .27), cabinet(.11, 1.284, .257),
+      cabinet(.25, 1.268, .235)],
+  ];
+  const branches = colonies.flatMap(({ anchor, tip: [x, y, z], radius }, i) => {
+    const [ax, ay, az] = anchor;
+    const side = i % 2 ? -1 : 1;
+    const drop = az > .60 && ay < .76 ? 1 : i < rearColonies.length ? -1 : Math.sign(y - ay);
+    const bend = (i < rearColonies.length ? .59 : .28) * radius * side;
+    const middle: Position = [(ax + x) / 2 + bend, (ay + y) / 2, (az + z) / 2 + radius * .43];
+    return [
+      { points: [anchor, middle, [x, y, z]], radius: radius * .29, ribs: 7, material: rind },
+      ...[1, 2, 3].map((branch): Strand => {
+        const angle = i * 2.41 + branch * 2.1;
+        const reach = radius * (1.1 + branch * .22 + .35 * Math.sin(angle));
+        const across = Math.cos(angle) * reach;
+        const drift = drop * reach * (.65 + Math.sin(angle) * .32);
+        const curl = Math.sin(angle * 2) * radius * .31;
+        return {
+          points: [
+            branch === 1 ? anchor : middle,
+            [x + across * .48 - curl, y + drift * .36, z + radius * .34],
+            [x + across, y + drift * .73, z + radius * .25],
+            [x + across + curl, y + drift * (bloom ? .83 : 1.31), z + radius * .05],
+            [x + across * .59 + curl, y + drift * (bloom ? .61 : 1.36), z - radius * .21],
+          ],
+          radius: radius * (.116 - branch * .018), ribs: bloom ? 5 : 8, material: branch === 1 ? rind : fiber,
+        };
+      }),
+    ] satisfies Strand[];
+  });
+  return [...rails.map((points, i): Strand => ({
+    points, material: i === 2 ? fiber : rind, radius: (bloom ? .023 : .028) - i * .0024, ribs: 17 + i * 3,
+  })), ...branches];
+}
+
+type TissueInstance = { position: Position; scale: Position; rotation: Position; tint?: THREE.Color };
+
+function useInstancePlacement(instances: TissueInstance[]) {
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  useEffect(() => {
+    const target = mesh.current;
+    if (!target) return;
+    const pose = new THREE.Object3D();
+    instances.forEach(({ position, scale, rotation, tint }, i) => {
+      pose.position.set(...position);
+      pose.scale.set(...scale);
+      pose.rotation.set(...rotation);
+      pose.updateMatrix();
+      target.setMatrixAt(i, pose.matrix);
+      if (tint) target.setColorAt(i, tint);
+    });
+    target.instanceMatrix.needsUpdate = true;
+    if (target.instanceColor) target.instanceColor.needsUpdate = true;
+    target.computeBoundingSphere();
+  }, [instances]);
+  return mesh;
+}
+
+function TissueBatch({ instances, geometry, material }: {
+  instances: TissueInstance[]; geometry: THREE.BufferGeometry; material: THREE.Material;
+}) {
+  const mesh = useInstancePlacement(instances);
+  return <instancedMesh ref={mesh} args={[geometry, material, instances.length]} raycast={noRaycast} />;
+}
+
+function paintPores(ctx: CanvasRenderingContext2D) {
+  const base = ctx.createLinearGradient(0, 0, 64, 128);
+  base.addColorStop(0, '#c48b62');
+  base.addColorStop(.38, '#7a5040');
+  base.addColorStop(1, '#361d24');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, 128, 128);
+  paintGrain(ctx, 128);
+  for (let i = 0; i < 38; i++) {
+    const x = 8 + i * 43 % 112;
+    const y = 14 + i * 71 % 100;
+    const rx = 1 + i % 4;
+    const ry = rx * (1.2 + i % 3 * .29);
+    const angle = Math.sin(i * 1.7) * .55;
+    ctx.fillStyle = '#d29a76';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 1.4, rx + 1.5, ry + 1.5, angle, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#221d1b';
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, angle, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#130e13';
+    ctx.fillRect(x - rx * .55, y - ry * .45, rx, ry * .66);
+  }
+}
+
+function ColonyTissue({ bloom, materials }: { bloom: boolean; materials: TissueMaterials }) {
+  const map = useCanvasTexture(128, paintPores);
+  const { lobe, polyp, porous } = useMemo(() => {
+    const lobe = new THREE.SphereGeometry(1, 13, 10);
+    const vertices = lobe.attributes.position;
+    for (let i = 0; i < vertices.count; i++) {
+      const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
+      const deformation = 1 + .14 * Math.sin(x * 9 + y * 3) * Math.cos(z * 8 + y * 4) + y * .16;
+      vertices.setXYZ(i, x * deformation, y, z * deformation);
+    }
+    lobe.computeVertexNormals();
+    const porous = new THREE.MeshStandardMaterial({
+      map, roughness: .48, emissive: '#b37e69', emissiveMap: map, emissiveIntensity: .44,
+    });
+    return { lobe, polyp: new THREE.IcosahedronGeometry(1, 0), porous };
+  }, [map]);
+  useEffect(() => () => { lobe.dispose(); polyp.dispose(); porous.dispose(); }, [lobe, polyp, porous]);
+  const { organs, buds, polyps } = useMemo(() => {
+    const organs: TissueInstance[] = [], buds: TissueInstance[] = [], polyps: TissueInstance[] = [];
+    colonies.forEach(({ anchor, tip: [x, y, z], radius }, i) => {
+      const small = i >= rearColonies.length;
+      const tint = new THREE.Color(bloom ? '#ffb9ad' : '#e2c2a3');
+      organs.push({
+        position: [x, y, z], rotation: [.33 * Math.sin(i), i * .97, .52 * Math.cos(i)],
+        scale: [radius * (small ? .64 : .78), radius * (small ? .75 : 1.08), radius * .52], tint,
+      });
+      for (let j = 0; j < 5; j++) {
+        const bearing = i * 1.53 + j * 2.4;
+        const radial = radius * (.48 + j * .115);
+        const size = radius * (.46 - j * .039);
+        buds.push({
+          position: [x + Math.cos(bearing) * radial, y + Math.sin(bearing) * radial, z + radius * (.26 - j * .07)],
+          rotation: [.44 * Math.sin(bearing), j * 1.7, -Math.cos(bearing) * .9],
+          scale: [size * .81, size * (bloom ? 1.38 : 1.16), size],
+          tint: new THREE.Color(bloom ? (j % 3 ? '#fbd7c1' : '#df8a9e') : (j % 3 ? '#c99d92' : '#f6c2a0')),
+        });
+      }
+      for (let j = 0; j < 13; j++) {
+        const bearing = i * 2.4 + j * 2.4;
+        const travel = (j % 6) / 6;
+        const spread = .37 + j % 4 * .23;
+        const size = radius * (.055 + j % 4 * .018);
+        polyps.push({
+          position: [THREE.MathUtils.lerp(x, anchor[0], travel) + Math.cos(bearing) * radius * spread,
+            THREE.MathUtils.lerp(y, anchor[1], travel) + Math.sin(bearing) * radius * spread,
+            THREE.MathUtils.lerp(z, anchor[2], travel) + radius * (.34 + j % 4 * .063)],
+          rotation: [j * .52, i, bearing], scale: [size, size * 1.47, size * .85],
+          tint: new THREE.Color(bloom ? (j % 4 ? '#ffe2bd' : '#e9839c') : (j % 4 ? '#cda88a' : '#8f5850')),
+        });
+      }
+    });
+    return { organs, buds, polyps };
+  }, [bloom]);
+  return <>
+    <TissueBatch instances={organs} geometry={lobe} material={bloom ? materials.velvet : porous} />
+    <TissueBatch instances={buds} geometry={lobe} material={bloom ? materials.corolla : materials.fascia} />
+    <TissueBatch instances={polyps} geometry={polyp} material={bloom ? materials.root : materials.bone} />
+  </>;
+}
+
+const starFlowers = colonies.flatMap(({ tip, flower }) => flower ? [{ ...flower, tip }] : []);
+const starPetalCount = 6;
+const bloomPerches = [...mothPerches, ...[0, 2, 3].map(i => {
+  const { tip, size, rotation } = starFlowers[i];
+  const offset = new THREE.Vector3(0, size * .57, size * .34);
+  offset.applyEuler(new THREE.Euler(...rotation));
+  return offset.add(new THREE.Vector3(...tip)).toArray();
+})];
+
+function StarFlowers({ materials }: { materials: TissueMaterials }) {
+  const outer = useRef<THREE.InstancedMesh>(null);
+  const membranes = useRef<THREE.InstancedMesh>(null);
+  const { petal, center, pose, matrix, mounts, hearts } = useMemo(() => {
+    const petal = new THREE.PlaneGeometry(1, 1, 6, 10);
+    const vertices = petal.attributes.position;
+    const uv = petal.attributes.uv;
+    for (let i = 0; i < vertices.count; i++) {
+      const u = uv.getX(i) * 2 - 1, v = uv.getY(i);
+      const width = Math.sin(Math.PI * v ** .72) * (.34 + .06 * Math.sin(v * 18));
+      vertices.setXYZ(i, u * width + .16 * v ** 2,
+        Math.sin(Math.PI * v * 1.4) * .29 - u * u * width * .52 + .075 * Math.cos(u * 12) * v,
+        .09 + v * .98 - u * u * width * .32);
+    }
+    petal.computeVertexNormals();
+    const mounts = starFlowers.map(({ tip, size, rotation }) => {
+      const mount = new THREE.Object3D();
+      mount.position.set(...tip);
+      mount.rotation.set(...rotation);
+      mount.scale.setScalar(size);
+      mount.updateMatrix();
+      return mount;
+    });
+    const hearts: TissueInstance[] = starFlowers.map(({ tip, size, rotation }, i) => {
+      const position = new THREE.Vector3(0, .39, 0).applyMatrix4(mounts[i].matrix);
+      return { position: position.toArray(), rotation, scale: [size * .25, size * .36, size * .24] };
+    });
+    return { petal, center: new THREE.SphereGeometry(1, 10, 7),
+      pose: new THREE.Object3D(), matrix: new THREE.Matrix4(), mounts, hearts };
+  }, []);
+  useEffect(() => () => { petal.dispose(); center.dispose(); }, [petal, center]);
+  useFrame(({ clock }) => {
+    for (const [layer, mesh] of [outer.current, membranes.current].entries()) {
+      if (!mesh) continue;
+      mounts.forEach((mount, i) => {
+        for (let p = 0; p < starPetalCount; p++) {
+          const beat = clock.elapsedTime * 1.85 - p * .94 + i * 1.67;
+          pose.position.set(0, layer * .14, 0);
+          pose.rotation.set(-layer * .32 + .11 * Math.sin(beat), p * TAU / starPetalCount + layer * .49, .10 * Math.cos(beat), 'YXZ');
+          const taper = 1 - layer * .34;
+          pose.scale.set(taper, taper, taper * (.85 + .21 * Math.sin(p * 2.6 + i)));
+          pose.updateMatrix();
+          mesh.setMatrixAt(i * starPetalCount + p, matrix.multiplyMatrices(mount.matrix, pose.matrix));
+        }
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  });
+  const count = starFlowers.length * starPetalCount;
+  return <>
+    <TissueBatch instances={hearts} geometry={center} material={materials.velvet} />
+    <instancedMesh ref={outer} args={[petal, materials.corolla, count]} frustumCulled={false}
+      instanceMatrix-usage={THREE.DynamicDrawUsage} raycast={noRaycast} />
+    <instancedMesh ref={membranes} args={[petal, materials.petal, count]} frustumCulled={false}
+      instanceMatrix-usage={THREE.DynamicDrawUsage} raycast={noRaycast} />
+  </>;
+}
+
+const rotColonyStrands = colonyStrands(false);
+const bloomColonyStrands = colonyStrands(true);
+
 function EnvironmentalGrowth({ bloom, deskLampOn }: { bloom: boolean; deskLampOn: boolean }) {
   const materials = useTissueMaterials();
   if (bloom) return <>
+    <Tendons strands={bloomColonyStrands} materials={materials} phase={4.1} />
+    <ColonyTissue bloom materials={materials} />
+    <StarFlowers materials={materials} />
     <Tendons strands={crtRoots} materials={materials} />
     <Tendons strands={deskRoots} materials={materials} phase={1.7} />
     <FloraOrgan position={[-0.747, 0.839, 0.447]} rotation={[0.41, -0.31, 0.50]} scale={0.128}
       species="calyx" materials={materials} />
+    <FloraOrgan position={[.59, 1.614, -.133]} rotation={[.80, .20, -.65]} scale={.141} species="orchid" materials={materials} />
+    <FloraOrgan position={[.612, 1.685, -.147]} rotation={[.28, -.45, -.57]} scale={.104} species="calyx" materials={materials} />
+    <FloraOrgan position={[.81, .783, .662]} rotation={[.42, .48, -.71]} scale={.142} species="orchid" materials={materials} />
     {deskLampOn && <LampSpores />}
-    <FlyingInsects butterflies />
+    <FlyingInsects butterflies includeFlight={deskLampOn} />
   </>;
   return <>
+    <Tendons strands={rotColonyStrands} materials={materials} phase={4.1} />
+    <ColonyTissue bloom={false} materials={materials} />
     <FasciaMembrane materials={materials} />
     <Tendons strands={rotCables} materials={materials} phase={2} />
     <Tendons strands={partitionGrowth} materials={materials} phase={3.2} />

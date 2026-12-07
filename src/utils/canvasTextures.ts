@@ -2366,7 +2366,7 @@ export function createVuMeterScaleTexture(): THREE.CanvasTexture {
 }
 
 export type OrganFinish = 'clean' | 'seep' | 'rot' | 'bloom';
-export type OrganSurface = 'walnut' | 'blotter' | 'steel' | 'crt' | 'ceramic';
+export type OrganSurface = 'walnut' | 'blotter' | 'steel' | 'crt' | 'ceramic' | 'desk-panel';
 type OrganMaps = { map: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture };
 
 export function organFinish(stage: ActStage, route?: 'neutral' | 'A' | 'B' | null): OrganFinish {
@@ -2388,6 +2388,85 @@ export function walnutFissureY(u: number, seam: (typeof walnutFissures)[number])
     + Math.sin(u * 51 + seam.phase * 3) * 0.012 + Math.cos(u * 119 + seam.phase) * 0.004;
 }
 
+const panelBayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
+function paintOrganPanel(
+  ctx: CanvasRenderingContext2D,
+  wet: CanvasRenderingContext2D,
+  relief: CanvasRenderingContext2D,
+  bloom: boolean,
+  steel: boolean,
+  variant: number,
+  random: () => number,
+  stroke: (target: CanvasRenderingContext2D, points: number[][], ink: string, width: number) => void,
+) {
+  const size = ctx.canvas.width;
+  const recess = steel
+    ? (variant === 1 ? { y: 117, half: 47 } : { y: 140, half: 20 })
+    : { y: 64, half: 40 };
+  const image = ctx.getImageData(0, 0, size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const edge = Math.min(x, y, size - 1 - x, size - 1 - y);
+      const edgeShadow = 0.43 * Math.exp(-edge / 11) + 0.13 * Math.exp(-edge / 29);
+      const insetShadow = variant ? 0.36 * Math.exp(
+        -Math.max(0, Math.abs(x - 128) - recess.half) / 8 - Math.abs(y - recess.y) / 5,
+      ) : 0;
+      const light = 1.04 + (x / size - y / size) * 0.12 - edgeShadow - insetShadow;
+      const brush = steel ? Math.sin(x / 32 + y / 43) * 2 : Math.sin(y * 0.21 + Math.sin(x / 39) * 2) * 4;
+      const index = (y * size + x) * 4;
+      const threshold = panelBayer[(y % 4) * 4 + x % 4] / 16;
+      for (let channel = 0; channel < 3; channel++) {
+        image.data[index + channel] = 6 * Math.floor((image.data[index + channel] * light + brush) / 6 + threshold);
+      }
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+
+  // Tissue follows the rail before sending smaller veins into the face.
+  for (let side = 0; side < 4; side++) {
+    const project = (along: number, inset: number) => [
+      [along, inset], [size - inset, along], [size - along, size - inset], [inset, size - along],
+    ][side];
+    for (let run = 0; run < 2; run++) {
+      const start = run * 151 - 5 + random() * 19;
+      const length = 55 + random() * 63;
+      const phase = random() * 6;
+      const points = Array.from({ length: 15 }, (_, i) =>
+        project(start + i * length / 14, 7 + Math.sin(i * 0.42 + phase) * 5 + Math.sin(i * 1.3) * 2));
+      const [sx, sy] = points[7];
+      const radius = 21 + random() * 17;
+      const bleed = ctx.createRadialGradient(sx, sy, 2, sx, sy, radius);
+      bleed.addColorStop(0, bloom ? '#9b40597d' : '#a3603870');
+      bleed.addColorStop(1, '#63261900');
+      ctx.fillStyle = bleed;
+      ctx.fillRect(sx - radius, sy - radius, radius * 2, radius * 2);
+      const width = 1.9 + random() * 2;
+      stroke(ctx, points, bloom ? '#713541c0' : '#31201ae0', width * 2.1);
+      stroke(ctx, points, bloom ? '#dc9a8e' : '#93573b', width);
+      stroke(wet, points, bloom ? '#606060' : '#444444', width * 2);
+      stroke(relief, points, bloom ? '#b9b9b9' : '#5d5d5d', width * 1.4);
+      for (let i = 3; i < 14; i += 4) {
+        const along = start + i * length / 14;
+        const reach = 15 + random() * 20;
+        const fork = project(along + 9, reach * 0.67);
+        const ink = bloom ? '#8d435baf' : '#50241eba';
+        stroke(ctx, [points[i], project(along + 2, 13), fork, project(along + 17, reach)], ink, 1.3);
+        stroke(ctx, [fork, project(along + 20, reach * 0.72)], ink, 0.8);
+      }
+    }
+  }
+  if (variant) {
+    for (const side of [-1, 1]) {
+      const x = 128 + side * recess.half;
+      const y = recess.y + 4;
+      const stain = [[x, y], [x + side * 3, y + 5], [x + side * 2, y + 13], [x + side * 8, y + 23]];
+      stroke(ctx, stain, bloom ? '#92515f82' : '#8c4d3598', 2.4);
+      stroke(wet, stain, '#656565', 1.5);
+    }
+  }
+}
+
 export function createOrganSurfaceMaps(surface: OrganSurface, finish: Exclude<OrganFinish, 'clean'>, variant = 0): OrganMaps {
   const size = 256;
   const color = document.createElement('canvas');
@@ -2399,16 +2478,18 @@ export function createOrganSurfaceMaps(surface: OrganSurface, finish: Exclude<Or
   const height = relief.getContext('2d')!;
   const bloom = finish === 'bloom';
   const seep = finish === 'seep';
-  const base = surface === 'walnut' ? createWalnutDeskTexture()
+  const base = surface === 'walnut' || surface === 'desk-panel' ? createWalnutDeskTexture()
     : surface === 'blotter' ? createDeskMatTexture() : createMoldedFinishTexture();
   const tones = {
     walnut: ['#624134', '#d2aa9e'], blotter: ['#302b26', '#635054'],
-    steel: ['#657051', '#d6b9b2'], crt: ['#aa9471', '#e6c8be'], ceramic: ['#827066', '#e6bcb1'],
+    steel: ['#697151', '#c7ad91'], crt: ['#aa9471', '#e6c8be'], ceramic: ['#827066', '#e6bcb1'],
+    'desk-panel': ['#6d4c3c', '#bd9380'],
   };
   ctx.fillStyle = seep ? '#ffffff' : tones[surface][Number(bloom)];
   ctx.fillRect(0, 0, size, size);
   ctx.globalCompositeOperation = 'multiply';
-  ctx.globalAlpha = seep ? 1 : surface === 'walnut' || surface === 'blotter' ? (bloom ? 0.25 : 0.7) : 0.24;
+  ctx.globalAlpha = seep ? 1 : surface === 'walnut' || surface === 'blotter' ? (bloom ? 0.25 : 0.7)
+    : surface === 'desk-panel' ? 0.36 : 0.24;
   ctx.drawImage(base.image, 0, 0, size, size);
   base.dispose();
   ctx.globalAlpha = 1;
@@ -2433,7 +2514,10 @@ export function createOrganSurfaceMaps(surface: OrganSurface, finish: Exclude<Or
     target.stroke();
   };
 
-  if (seep) {
+  const panel = !seep && (surface === 'steel' || surface === 'desk-panel');
+  if (panel) {
+    paintOrganPanel(ctx, wet, height, bloom, surface === 'steel', variant, random, stroke);
+  } else if (seep) {
     // Keep the original finish and add dampness only at existing joints.
     for (let i = 0; i < 5; i++) {
       const x = 24 + random() * 208;
@@ -2456,25 +2540,24 @@ export function createOrganSurfaceMaps(surface: OrganSurface, finish: Exclude<Or
       stroke(ctx, [[x, y], [x + (wide ? length : 3), y + (wide ? 2 : length)]],
         i % 3 === 0 ? '#fff0c53b' : '#35192344', 0.5 + random() * 1.6);
     }
-    if (surface === 'steel' || surface === 'crt') {
+    if (surface === 'crt') {
       for (let i = 0; i < 47; i++) {
         const x = random() * size;
         const y = random() * size;
-        const rx = (3 + random() * 16) * (surface === 'crt' ? 0.64 : 1);
-        const ry = surface === 'crt' ? 8 + random() * 20 : 3 + random() * 11;
+        const rx = (3 + random() * 16) * 0.64;
+        const ry = 8 + random() * 20;
         const rotation = random() * 0.85 - 0.43;
         for (const [layer, ink, expansion] of [
-          [ctx, bloom ? '#f9d7bc' : surface === 'crt' ? '#d5af7c' : '#b77d51', 1.3],
-          [ctx, bloom ? '#a75a6e' : surface === 'crt' ? '#35201a' : '#583023', 0.91],
+          [ctx, bloom ? '#f9d7bc' : '#d5af7c', 1.3],
+          [ctx, bloom ? '#a75a6e' : '#35201a', 0.91],
           [height, '#444444', 1], [wet, '#535353', 0.85],
         ] as const) {
           layer.fillStyle = ink;
           layer.beginPath();
           for (let k = 0; k < 10; k++) {
             const angle = k * Math.PI / 5;
-            const jagged = surface === 'steel' ? 0.77 + 0.25 * Math.sin(k * 23 + i) : 1;
-            const dx = Math.cos(angle) * rx * expansion * jagged;
-            const dy = Math.sin(angle) * ry * expansion * jagged;
+            const dx = Math.cos(angle) * rx * expansion;
+            const dy = Math.sin(angle) * ry * expansion;
             layer.lineTo(x + dx * Math.cos(rotation) - dy * Math.sin(rotation),
               y + dx * Math.sin(rotation) + dy * Math.cos(rotation));
           }
@@ -2523,7 +2606,7 @@ export function createOrganSurfaceMaps(surface: OrganSurface, finish: Exclude<Or
       }
     }
   }
-  addLowResGrain(ctx, size, size, 0.12);
+  if (!panel) addLowResGrain(ctx, size, size, 0.12);
   const dataMap = (canvas: HTMLCanvasElement) => {
     const map = finalizeTexture(canvas);
     map.colorSpace = THREE.NoColorSpace;

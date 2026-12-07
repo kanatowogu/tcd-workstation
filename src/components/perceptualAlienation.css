@@ -1,0 +1,11 @@
+﻿.perceptual-layer { position: fixed; inset: 0; z-index: 34; pointer-events: none; overflow: hidden; }
+.perceptual-veins { position: absolute; inset: 0 auto auto 0; color: #a3373c; opacity: 0; transition: opacity 1.4s; }
+.perceptual-veins.opposite { inset: auto 0 0 auto; transform: rotate(180deg); }
+.perceptual-layer[data-tone="A"] .perceptual-veins { opacity: .55; }
+.perceptual-layer[data-tone="A"][data-eased] .perceptual-veins { opacity: .07; }
+.perceptual-layer[data-tone="B"] { background: radial-gradient(ellipse at top left, #e5af6340, transparent 21%), radial-gradient(ellipse at bottom right, #ffd98d38, transparent 25%); }
+.perceptual-apparition { position: absolute; transform: translate(-50%, -50%); display: flex; gap: 10px; opacity: 0; transition: opacity 75ms; }
+.perceptual-apparition[data-visible] { opacity: .85; transition-duration: 780ms; }
+.perceptual-apparition i { width: 8px; height: 4px; background: radial-gradient(ellipse, #171612 19%, #c5c4a2 40%, #777a62 65%, transparent 76%); box-shadow: 0 0 13px #92907644; }
+.perceptual-apparition[data-visible="shadow"] { width: 44px; height: 132px; border-radius: 50% 50% 24% 24%; background: radial-gradient(ellipse at 50% 27%, #070909 23%, #131714aa 56%, transparent 74%); }
+.perceptual-apparition[data-visible="shadow"] i { visibility: hidden; }

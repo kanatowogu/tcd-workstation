@@ -1,5 +1,6 @@
+import type { HorrorEvent } from '../utils/horrorEventEngine';
 import { useEffect, useRef } from 'react';
-import type { ActStage, FocusTarget } from '../types';
+import type { ActStage, FocusTarget, OsAppId } from '../types';
 import type { EndingBJumpTarget } from './CampaignEnding';
 import './devMenu.css';
 
@@ -43,6 +44,8 @@ interface DevMenuProps {
   onClose: () => void;
   onJumpPreset: (preset: DevPresetId) => void;
   onLaunchStg: () => void;
+  onHorrorEvent: (event: HorrorEvent) => void;
+  onOpenHorrorApp: (app: OsAppId) => void;
   onEnding: (target: Omit<EndingBJumpTarget, 'nonce'> | null) => void;
   onUnlock: (drawer: 1 | 2) => void;
   onGrantMagnifier: () => void;
@@ -62,6 +65,8 @@ export function DevMenu({
   onClose,
   onJumpPreset,
   onLaunchStg,
+  onHorrorEvent,
+  onOpenHorrorApp,
   onEnding,
   onUnlock,
   onGrantMagnifier,
@@ -138,6 +143,17 @@ export function DevMenu({
                   {label}
                 </button>
               ))}
+            </div>
+          </section>
+          <section>
+            <h3>Horror QA</h3>
+            <div className="dev-menu-grid">
+              <button type="button" onClick={() => onHorrorEvent('eye')}>Trigger Eye</button>
+              <button type="button" onClick={() => onHorrorEvent('knock')}>Trigger Knock</button>
+              <button type="button" onClick={() => onHorrorEvent('hijack')}>Trigger OS Hijack</button>
+              <button type="button" onClick={() => onOpenHorrorApp('recycle')}>Open Recycle</button>
+              <button type="button" onClick={() => onOpenHorrorApp('calc')}>Open Calc</button>
+              <button type="button" onClick={() => onOpenHorrorApp('paint')}>Open Paint</button>
             </div>
           </section>
           <section>

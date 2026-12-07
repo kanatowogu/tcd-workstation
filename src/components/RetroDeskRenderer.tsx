@@ -1,5 +1,5 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 
 const fragmentShader = /* glsl */ `
@@ -42,11 +42,15 @@ const fragmentShader = /* glsl */ `
   }
 `;
 
-export function RetroDeskRenderer({ mode }: { mode: 'rest' | 'detail' | 'reading' }) {
+export function RetroDeskRenderer({ mode, cacheIdleShadows }: {
+  mode: 'rest' | 'detail' | 'reading';
+  cacheIdleShadows?: boolean;
+}) {
   const gl = useThree((state) => state.gl);
   const width = useThree((state) => state.size.width);
   const height = useThree((state) => state.size.height);
   const dpr = useThree((state) => state.viewport.dpr);
+  const nextShadowRefresh = useRef(0);
   const supported = gl.extensions.has('EXT_color_buffer_float');
 
   const pass = useMemo(() => {
@@ -86,13 +90,13 @@ export function RetroDeskRenderer({ mode }: { mode: 'rest' | 'detail' | 'reading
 
   useLayoutEffect(() => {
     if (!supported || mode === 'reading' || width < 1 || height < 1) return;
-    const maxHeight = mode === 'rest' ? 450 : 600;
+    const maxHeight = mode === 'rest' ? (cacheIdleShadows ? 360 : 450) : 600;
     const scale = Math.min(dpr, maxHeight / height, 1440 / width);
     const targetWidth = Math.max(1, Math.round(width * scale));
     const targetHeight = Math.max(1, Math.round(height * scale));
     pass.target.setSize(targetWidth, targetHeight);
     pass.material.uniforms.texel.value.set(1 / targetWidth, 1 / targetHeight);
-  }, [dpr, height, mode, pass, supported, width]);
+  }, [cacheIdleShadows, dpr, height, mode, pass, supported, width]);
 
   useEffect(() => () => {
     pass.target.dispose();
@@ -100,7 +104,19 @@ export function RetroDeskRenderer({ mode }: { mode: 'rest' | 'detail' | 'reading
     pass.geometry.dispose();
   }, [pass]);
 
-  useFrame(({ camera, scene }) => {
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = !cacheIdleShadows;
+    gl.shadowMap.needsUpdate = true;
+    nextShadowRefresh.current = 0;
+    return () => { gl.shadowMap.autoUpdate = true; };
+  }, [gl, cacheIdleShadows]);
+
+  useFrame(({ camera, scene, clock }) => {
+    // The overhead shadow light is fixed. Refresh idle shadows less often while the scene animates every frame.
+    if (cacheIdleShadows && clock.elapsedTime >= nextShadowRefresh.current) {
+      gl.shadowMap.needsUpdate = true;
+      nextShadowRefresh.current = clock.elapsedTime + .20;
+    }
     if (mode === 'reading' || !supported || !(camera instanceof THREE.PerspectiveCamera)) {
       gl.render(scene, camera);
       return;

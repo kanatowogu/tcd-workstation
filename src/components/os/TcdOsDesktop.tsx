@@ -1,3 +1,4 @@
+import { horrorEventEngine } from '../../utils/horrorEventEngine';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getCampaignScript } from '../../data/campaignScript';
 import {
@@ -48,6 +49,7 @@ interface TcdOsDesktopProps {
   endingBSelection: 'E' | 'F' | null;
   peelStage: 0 | 1 | 2 | 3;
   isMonitorFocused: boolean;
+  isScreenVisible: boolean;
   workCredits: number;
   activeChuteOp: ActiveChuteOp;
   stgCrashedAndRemoved: boolean;
@@ -284,6 +286,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   endingBSelection,
   peelStage,
   isMonitorFocused,
+  isScreenVisible,
   workCredits,
   activeChuteOp,
   stgCrashedAndRemoved,
@@ -505,7 +508,59 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
     (w) => w.isOpen
   );
   const isBranchB = endingChoice === 'B';
-  const isCheerfulAct3 = false;
+  const route = lockedRoute ?? endingChoice;
+  const isCheerfulAct3 = actStage === 3 && route === 'B';
+  const isClinical = actStage === 3 && route === 'A';
+  const [helper, setHelper] = useState(false);
+  const [noDodged, setNoDodged] = useState(false);
+  const [toast, setToast] = useState(false);
+  const [pendingDiscrepancy, setPendingDiscrepancy] = useState(false);
+  const [sync, setSync] = useState<{ text: string; id: number } | null>(null);
+  const [hauntedIcon, setHauntedIcon] = useState<{ id: OsAppId; label?: string } | null>(null);
+  const iconTimer = useRef(0);
+  const iconCooldown = useRef(0);
+
+  useEffect(() => {
+    let timer = 0;
+    const unsubscribe = horrorEventEngine.subscribe(event => {
+      if (event === 'discrepancy') setPendingDiscrepancy(true);
+      if (event !== 'hijack') return;
+      setHelper(true);
+      setNoDodged(false);
+      setSync({ id: performance.now(), text: '' });
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setSync(current => current?.text ? current : null), 220);
+    });
+    return () => { unsubscribe(); window.clearTimeout(timer); };
+  }, []);
+
+  useEffect(() => {
+    if (!pendingDiscrepancy || !isScreenVisible || actStage !== 2) return;
+    setSync({ id: performance.now(), text: lang === 'zh' ? '记录不一致' : 'RECORD DISCREPANCY' });
+    const timer = window.setTimeout(() => { setSync(null); setPendingDiscrepancy(false); }, 1050);
+    return () => { window.clearTimeout(timer); setSync(null); };
+  }, [pendingDiscrepancy, isScreenVisible, actStage, lang]);
+
+  useEffect(() => {
+    if (!isCheerfulAct3) return;
+    setToast(true);
+    const timer = window.setTimeout(() => setToast(false), 9000);
+    return () => window.clearTimeout(timer);
+  }, [isCheerfulAct3]);
+
+  useEffect(() => () => window.clearTimeout(iconTimer.current), []);
+  const disturbIcon = (id: OsAppId) => {
+    const now = performance.now();
+    if (actStage < 2 || !isMonitorFocused || (id !== 'recycle' && id !== 'archivedb') ||
+        now < iconCooldown.current || Math.random() >= .43) return;
+    iconCooldown.current = now + 10500;
+    const labels = lang === 'zh' ? ['别看', '留下', '304'] : ["DON'T LOOK", 'STAY', '304'];
+    setHauntedIcon({ id, label: Math.random() < .5 ? labels[Math.floor(Math.random() * labels.length)] : undefined });
+    iconTimer.current = window.setTimeout(() => setHauntedIcon(null), 650);
+  };
+  const windowAnomaly = () => {
+    if (isMonitorFocused && actStage <= 3 && !helper) horrorEventEngine.trigger('hijack', actStage, { chance: .24 });
+  };
   const isAct4DarkMode = isEffectiveLensBroken && actStage >= 4;
   const showCorruptedBadge =
     isAct4DarkMode && !(endingChoice === 'A' && endingARedacted.length >= 2);
@@ -515,11 +570,13 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   // Act 2 -> Pony Island Subversive Bleed (#133336 + scratched tally marks + RGB icon shift)
   // Act 3 -> Clean, Sunny, Wholesome Model-Office Desktop
   // Act 4 -> Dark Crimson Interrogation Desktop (AUDIT_302.EXE)
-  const isAct2BleedMode = !isEffectiveLensBroken && actStage === 2;
+  const isAct2BleedMode = actStage === 2;
   const paletteClass = isCheerfulAct3
     ? 'theme-act3-fairytale'
     : isAct4DarkMode
     ? 'theme-act4-audit'
+    : isClinical
+    ? 'theme-clinical'
     : isAct2BleedMode
     ? 'theme-act2-bleed'
     : 'theme-act1-win90s';
@@ -539,6 +596,16 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
       <div className="crt-scanline-layer" aria-hidden="true" />
       <div className="crt-aperture-grille" aria-hidden="true" />
       <div className="crt-glass-curvature" aria-hidden="true" />
+      {(isClinical || isCheerfulAct3) && <div className="crt-phosphor-ghost" aria-hidden="true">
+        {isClinical ? '302-47 // DO NOT VERIFY' : 'WELCOME HOME · 302'}
+      </div>}
+      {sync && <div key={sync.id} className="crt-sync-twitch" aria-hidden="true">{sync.text}</div>}
+      {actStage >= 2 && actStage <= 3 && <div className={`crt-surface ${isCheerfulAct3 ? 'dew' : 'etched'}`} aria-hidden="true">
+        {!isCheerfulAct3 && <svg viewBox="0 0 1024 604" preserveAspectRatio="none">
+          {[0, 1, 2, 3, 4].map(i => <path key={i} transform={`translate(${943 + (i % 2) * 5} ${66 + i * 38}) rotate(${i % 3 - 2})`}
+            d="M0 0l1 24 M8 -1l1 26 M16 0v24 M24 1l1 24 M-4 23L29 2" />)}
+        </svg>}
+      </div>}
       <div
         className={`crt-disco-reflection ${
           isAct4DarkMode && !isBranchB ? 'disco-active' : ''
@@ -556,58 +623,6 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
           isBranchB && peelStage >= 3 ? 'shell-unmounted' : ''
         }`}
       >
-        {/* ACT 2: Faint Scratched Tally Marks (|||| / 正字) Bleed Under Wallpaper */}
-        {isAct2BleedMode && (
-          <svg
-            className="os-wallpaper-svg os-act2-scratches"
-            viewBox="0 0 1024 570"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            {/* Scratched tally clusters (|||| / crossed 5s) */}
-            {[
-              [220, 88],
-              [290, 96],
-              [790, 120],
-              [855, 134],
-              [770, 410],
-              [155, 445],
-              [520, 490],
-            ].map(([tx, ty], i) => (
-              <g
-                key={i}
-                transform={`translate(${tx}, ${ty}) rotate(${(i % 3) * 4 - 4})`}
-                stroke="rgba(220, 240, 236, 0.14)"
-                strokeWidth="2"
-                strokeLinecap="round"
-              >
-                <line x1="0" y1="0" x2="2" y2="26" />
-                <line x1="9" y1="-1" x2="10" y2="27" />
-                <line x1="18" y1="1" x2="17" y2="25" />
-                <line x1="27" y1="0" x2="28" y2="26" />
-                <line x1="-4" y1="22" x2="34" y2="4" />
-              </g>
-            ))}
-            {/* Faint etched "正" tally marks & 302 scratches */}
-            {[
-              [890, 250],
-              [935, 255],
-              [885, 315],
-            ].map(([zx, zy], idx) => (
-              <g
-                key={`z-${idx}`}
-                transform={`translate(${zx}, ${zy})`}
-                stroke="rgba(215, 232, 228, 0.13)"
-                strokeWidth="1.8"
-                fill="none"
-              >
-                <path d="M 0 0 H 26 M 13 0 V 26 M 13 13 H 24 M 4 11 V 26 M -2 26 H 28" />
-              </g>
-            ))}
-
-          </svg>
-        )}
-
         {/* ACT 3: Clean, Sunny, Wholesome Model-Office Clouds, Rainbow & Cheerful Sun */}
         {isCheerfulAct3 && (
           <svg
@@ -616,6 +631,14 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             preserveAspectRatio="none"
             aria-hidden="true"
           >
+            <defs>
+              <g id="wallpaper-daisy">
+                {[0, 60, 120, 180, 240, 300].map(angle => <ellipse key={angle} cy="-9" rx="4.5" ry="6" fill="#fffcdf" transform={`rotate(${angle})`} />)}
+                <circle r="5" fill="#e0a649" />
+              </g>
+            </defs>
+            {[[203, 255], [350, 117], [655, 208], [868, 358], [527, 415], [964, 248]].map(([x, y], i) =>
+              <use key={i} href="#wallpaper-daisy" x={x} y={y} opacity=".75" />)}
             {/* Sunny Pastel Rainbow Arch */}
             <path
               d="M 140 570 A 420 390 0 0 1 980 570"
@@ -743,9 +766,10 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               key={icon.id}
               type="button"
               data-testid={`desktop-icon-${icon.id}`}
+              onPointerEnter={() => disturbIcon(icon.id)}
               className={`tcd-desktop-icon ${
                 selectedIcon === icon.id ? 'icon-selected' : ''
-              } ${icon.id === 'audit' ? 'icon-alert' : ''}`}
+              } ${icon.id === 'audit' ? 'icon-alert' : ''} ${hauntedIcon?.id === icon.id && !hauntedIcon.label ? 'icon-reluctant' : ''}`}
               onClick={(e) => {
                 e.stopPropagation();
                 if (e.detail === 0) {
@@ -769,7 +793,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 <PixelAppIcon id={icon.id} size={32} />
               </span>
               <span className="tcd-icon-label">
-                {lang === 'zh' ? icon.labelZh : icon.labelEn}
+                {(hauntedIcon?.id === icon.id && hauntedIcon.label) || (lang === 'zh' ? icon.labelZh : icon.labelEn)}
               </span>
             </button>
           ))}
@@ -802,7 +826,8 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             }
             containerRef={desktopRef}
             onFocus={() => openOrFocusApp(win.id)}
-            onClose={() => closeApp(win.id)}
+            onClose={() => { closeApp(win.id); windowAnomaly(); }}
+            onDragEnd={windowAnomaly}
             onToggleMaximize={() => toggleMaximizeApp(win.id)}
             onMove={(nx, ny) => moveApp(win.id, nx, ny)}
             onResize={(nw, nh) => resizeApp(win.id, nw, nh)}
@@ -833,7 +858,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 onTriggerBossCrash={handleTriggerStgCrash}
               />
             )}
-            {win.id === 'paint' && <PaintApp lang={lang} />}
+            {win.id === 'paint' && <PaintApp lang={lang} actStage={actStage} />}
             {win.id === 'intranet' && (
               <IntranetApp
                 lang={lang}
@@ -930,6 +955,27 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
           </div>
         )}
 
+        {isCheerfulAct3 && toast && <aside className="os-friendly-toast">
+          <strong>{lang === 'zh' ? '☺ 友善部门 · Poly' : '☺ Friendly Department · Poly'}</strong>
+          <div>{lang === 'zh' ? '一切都整整齐齐！留下来陪我们吧，302-47！' : 'Everything is tidy! Stay with us, 302-47!'}</div>
+        </aside>}
+        {helper && peelStage === 0 && <section className="os-horror-helper" role="dialog" aria-labelledby="horror-helper-title"
+          onClick={event => event.stopPropagation()}>
+          <header>
+            <strong id="horror-helper-title">{isCheerfulAct3
+              ? lang === 'zh' ? '☺ Poly 的友善助手' : "☺ Poly's Friendly Helper"
+              : lang === 'zh' ? '一致性已恢复' : 'Consistency Restored'}</strong>
+            <button type="button" aria-label={lang === 'zh' ? '关闭' : 'Close'} onClick={() => setHelper(false)}>×</button>
+          </header>
+          <p>{isCheerfulAct3
+            ? lang === 'zh' ? '你确定不再帮忙了吗？' : 'Are you sure you want to stop helping?'
+            : lang === 'zh' ? '请勿离开 302 号座椅。' : 'Please do not leave Chair #302.'}</p>
+          <footer>
+            <button type="button" className="os-retro-btn" onClick={() => setHelper(false)}>{lang === 'zh' ? '确定' : 'OK'}</button>
+            <button type="button" className={`os-retro-btn ${noDodged ? 'helper-dodged' : ''}`}
+              onPointerEnter={() => setNoDodged(true)} onClick={() => setHelper(false)}>{lang === 'zh' ? '否' : 'No'}</button>
+          </footer>
+        </section>}
         {/* Bottom Retro Taskbar / Status Bar */}
         <footer
           className={`tcd-taskbar ${
@@ -974,7 +1020,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               className="os-corrupted-id"
               title={lang === 'zh' ? '当前操作员' : 'Active Operator'}
             >
-              ████
+              {isClinical ? (lang === 'zh' ? '核验暂停' : 'VERIFY SUSPENDED') : isCheerfulAct3 ? 'POLY ☀' : '████'}
             </span>
             <button
               type="button"

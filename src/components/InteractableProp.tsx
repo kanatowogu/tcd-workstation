@@ -1,3 +1,5 @@
+import { horrorEventEngine } from '../utils/horrorEventEngine';
+import type { ActStage } from '../types';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -31,6 +33,7 @@ interface InteractablePropProps {
   restPosition: [number, number, number];
   restRotation: [number, number, number];
   inspectPosition?: [number, number, number];
+  horrorInspectStage?: ActStage;
   inspectRotation?: [number, number, number];
   inspectScale?: number;
   minDistance?: number;
@@ -54,6 +57,7 @@ const WORLD_RIGHT_AXIS = new THREE.Vector3(1, 0, 0);
 export const InteractableProp: React.FC<InteractablePropProps> = ({
   restPosition,
   restRotation,
+  horrorInspectStage,
   inspectRotation = [0.25, 0, 0],
   inspectScale = 1.35,
   minDistance = 0.46,
@@ -79,6 +83,7 @@ export const InteractableProp: React.FC<InteractablePropProps> = ({
   );
 
   const targetQuatRef = useRef<THREE.Quaternion>(new THREE.Quaternion());
+  const underside = useRef<THREE.Group>(null);
   const targetDistRef = useRef<number>(defaultDistance);
   const dragStateRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
     active: false,
@@ -93,6 +98,8 @@ export const InteractableProp: React.FC<InteractablePropProps> = ({
     }
 
     targetQuatRef.current.setFromEuler(new THREE.Euler(...inspectRotation));
+    const initialQuat = targetQuatRef.current.clone();
+    let seenUnderside = false;
     targetDistRef.current = defaultDistance;
     document.body.style.cursor = 'grab';
 
@@ -123,6 +130,12 @@ export const InteractableProp: React.FC<InteractablePropProps> = ({
       qYaw.setFromAxisAngle(WORLD_UP_AXIS, dx * 0.0085);
       qPitch.setFromAxisAngle(WORLD_RIGHT_AXIS, dy * 0.0085);
       targetQuatRef.current.premultiply(qYaw).premultiply(qPitch).normalize();
+      if (!seenUnderside && horrorInspectStage && horrorInspectStage >= 2 &&
+          initialQuat.angleTo(targetQuatRef.current) > THREE.MathUtils.degToRad(160)) {
+        seenUnderside = true;
+        if (underside.current) underside.current.visible = true;
+        horrorEventEngine.trigger('inspect', horrorInspectStage);
+      }
     };
 
     const onPointerUp = () => {
@@ -148,6 +161,7 @@ export const InteractableProp: React.FC<InteractablePropProps> = ({
     return () => {
       dragStateRef.current.active = false;
       document.body.style.cursor = 'default';
+      if (underside.current) underside.current.visible = false;
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
@@ -155,6 +169,7 @@ export const InteractableProp: React.FC<InteractablePropProps> = ({
     };
   }, [
     isFocused,
+    horrorInspectStage,
     defaultDistance,
     minDistance,
     maxDistance,
@@ -226,6 +241,11 @@ export const InteractableProp: React.FC<InteractablePropProps> = ({
       onClick={handleClick}
     >
       {children}
+      {horrorInspectStage !== undefined && <group ref={underside} visible={false} position={[.008, -.009, -.003]}>
+        <mesh scale={[.019, .0035, .009]}><sphereGeometry args={[1, 9, 5]} /><meshStandardMaterial color="#7e4742" roughness={.22} /></mesh>
+        <mesh position={[0, -.003, 0]} scale={[.007, .002, .006]}><sphereGeometry args={[1, 9, 5]} /><meshStandardMaterial color="#bbac92" roughness={.27} /></mesh>
+        <mesh position={[0, -.005, 0]} scale={[.003, .001, .002]}><sphereGeometry args={[1, 7, 4]} /><meshStandardMaterial color="#2c1619" /></mesh>
+      </group>}
       {/* Subtle rim highlight when hovered on desk */}
       {hovered && !isFocused && (
         <pointLight
@@ -1254,6 +1274,7 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                   onCommitDigit={(wheelIdx, digit) =>
                     onCommitDialDigit(idx as 1 | 2, wheelIdx, digit)
                   }
+                  horrorStage={actStage}
                   onUnlockComplete={() => onUnlockComplete(idx as 1 | 2)}
                   onFocusLock={() => onFocusLock(idx as 1 | 2)}
                   onHoverLabel={onHoverLabel}
@@ -1632,6 +1653,8 @@ export const VintageDeskLampMesh: React.FC<VintageDeskLampMeshProps> = ({
   const enamel = useMemo(() => createMoldedFinishTexture(), []);
   const lampTarget = useMemo(() => new THREE.Object3D(), []);
   const headGroupRef = useRef<THREE.Group>(null);
+  const lampDip = useRef(-Infinity);
+  useEffect(() => horrorEventEngine.subscribe(event => { if (event === 'tape') lampDip.current = performance.now(); }), []);
   const spotRef = useRef<THREE.SpotLight>(null);
   useEffect(() => () => enamel.dispose(), [enamel]);
   const isS3A = actStage >= 3 && route === 'A';
@@ -1661,7 +1684,8 @@ export const VintageDeskLampMesh: React.FC<VintageDeskLampMeshProps> = ({
       }
     }
     if (spotRef.current && isOn) {
-      const baseInt = isOverheadDocs ? 0.85 : 1.15;
+      const dip = (performance.now() - lampDip.current) / 440;
+      const baseInt = (isOverheadDocs ? 0.85 : 1.15) * (dip < 1 ? 1 - .37 * Math.sin(dip * Math.PI) : 1);
       if (isS3B) {
         spotRef.current.intensity = baseInt * (1.05 + Math.sin(t * 2.1) * 0.12);
       } else if (isS3A) {
@@ -2223,6 +2247,7 @@ const PadlockDialWheel: React.FC<PadlockDialWheelProps> = ({
             setHovered(false);
             if (!dragCleanupRef.current) document.body.style.cursor = 'default';
           }}
+          onClick={(e) => { if (isFocused) e.stopPropagation(); }}
           onPointerDown={handlePointerDown}
           onWheel={handleWheel}
         >
@@ -2250,6 +2275,7 @@ const PadlockDialWheel: React.FC<PadlockDialWheelProps> = ({
             document.body.style.cursor = 'default';
           }
         }}
+        onClick={(e) => { if (isFocused) e.stopPropagation(); }}
         onPointerDown={handlePointerDown}
         onWheel={handleWheel}
       >
@@ -2296,6 +2322,7 @@ interface HangingPadlockLockMeshProps {
   isDeskIdle: boolean;
   lang: Language;
   onCommitDigit: (wheelIndex: number, digit: number) => void;
+  horrorStage: ActStage;
   onUnlockComplete: () => void;
   onFocusLock: () => void;
   onHoverLabel?: (label: string | null) => void;
@@ -2310,6 +2337,7 @@ export const HangingPadlockLockMesh: React.FC<HangingPadlockLockMeshProps> = ({
   isDeskIdle,
   lang,
   onCommitDigit,
+  horrorStage,
   onUnlockComplete,
   onFocusLock,
   onHoverLabel,
@@ -2349,6 +2377,15 @@ export const HangingPadlockLockMesh: React.FC<HangingPadlockLockMeshProps> = ({
     }
   });
 
+  const failedAttempts = useRef(0);
+  const touchedWheels = useRef(new Set<number>());
+  const wrongCombination = () => {
+    touchedWheels.current.clear();
+    if (++failedAttempts.current < 2) return;
+    failedAttempts.current = 0;
+    horrorEventEngine.trigger('knock', horrorStage);
+  };
+
   // Detect instant combination match when a wheel snaps to its detent
   const handleWheelCommit = (wheelIdx: number, finalDigit: number) => {
     const nextDigits = [...digits];
@@ -2364,6 +2401,10 @@ export const HangingPadlockLockMesh: React.FC<HangingPadlockLockMeshProps> = ({
       soundEngine.playLockUnlock();
       unlockProgressRef.current = 0;
       setIsUnlocking(true);
+      failedAttempts.current = 0;
+    } else if (isFocused && isLocked && !isUnlocking) {
+      touchedWheels.current.add(wheelIdx);
+      if (touchedWheels.current.size === passcode.length) wrongCombination();
     }
   };
 
@@ -2430,6 +2471,11 @@ export const HangingPadlockLockMesh: React.FC<HangingPadlockLockMeshProps> = ({
         document.body.style.cursor = 'default';
       }}
       onClick={(e: ThreeEvent<MouseEvent>) => {
+        if (isFocused && isLocked && !isUnlocking) {
+          e.stopPropagation();
+          wrongCombination();
+          return;
+        }
         if (isFocused || !isLocked || !isDeskIdle) return;
         e.stopPropagation();
         onFocusLock();

@@ -23,6 +23,8 @@ export const CalcApp: React.FC<CalcAppProps> = ({
   const [waitingNext, setWaitingNext] = useState<boolean>(false);
   const [anomalyBanner, setAnomalyBanner] = useState<string | null>(null);
   const calcCountRef = useRef<number>(0);
+  const anomalyTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(anomalyTimer.current), []);
 
   const inputDigit = (digit: string) => {
     soundEngine.playKeyClick();
@@ -73,6 +75,7 @@ export const CalcApp: React.FC<CalcAppProps> = ({
   };
 
   const handleOperator = (nextOp: string) => {
+    setAnomalyBanner(null);
     soundEngine.playKeyClick();
     const currentVal = Number.parseFloat(display) || 0;
     if (storedVal === null) {
@@ -87,54 +90,22 @@ export const CalcApp: React.FC<CalcAppProps> = ({
   };
 
   const handleEquals = () => {
-    calcCountRef.current += 1;
+    if (pendingOp) calcCountRef.current += 1;
     const currentVal = Number.parseFloat(display) || 0;
     const rawResult =
       storedVal !== null && pendingOp
         ? compute(storedVal, currentVal, pendingOp)
         : currentVal;
 
-    // Subversive Anomalies strictly in Act 2 (Act 3 stays 100% clean & normal)
-    const shouldOverride =
-      actStage === 2 && (calcCountRef.current === 1 || Math.random() < 0.45);
-
-    if (shouldOverride) {
-      soundEngine.playGlitch();
-      const useRealClock = Math.random() < 0.5;
-      if (useRealClock) {
-        const now = new Date();
-        const pad = (n: number) => String(n).padStart(2, '0');
-        const realTime = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(
-          now.getSeconds()
-        )}`;
-        setDisplay(realTime);
-        setAnomalyBanner(
-          lang === 'zh'
-            ? '[同步到外部现实钟表]'
-            : '[SYNCED TO EXTERNAL CLOCK]'
-        );
-        onDiscoverAnomaly(
-          'calc_clock_anomaly',
-          lang === 'zh'
-            ? `计算器怎么跳出了现在的准确时间（${realTime}）……`
-            : `Why did CALC.EXE just print the exact real-world time (${realTime})?`
-        );
-      } else {
-        setDisplay('302');
-        setAnomalyBanner(
-          lang === 'zh' ? '[索引强制锁定：302]' : '[INDEX OVERRIDE: 302]'
-        );
-        onDiscoverAnomaly(
-          'calc_302_anomaly',
-          lang === 'zh'
-            ? '不管怎么算，结果都只剩下 302。'
-            : 'No matter what I enter, the answer snaps back to 302.'
-        );
-      }
-      setStoredVal(null);
-      setPendingOp(null);
-      setWaitingNext(true);
-      return;
+    window.clearTimeout(anomalyTimer.current);
+    if (actStage >= 2 && pendingOp && (calcCountRef.current === 1 || Math.random() < .33)) {
+      const messages = ['2847', '8014', '30247', lang === 'zh' ? '你还在这里' : 'YOU ARE STILL HERE', lang === 'zh' ? '留下' : 'STAY'];
+      setAnomalyBanner(messages[Math.floor(Math.random() * messages.length)]);
+      anomalyTimer.current = window.setTimeout(() => setAnomalyBanner(null), 900);
+      soundEngine.playKeyClick();
+      onDiscoverAnomaly('calc_302_anomaly');
+    } else {
+      setAnomalyBanner(null);
     }
 
     soundEngine.playKeyClick();
@@ -148,9 +119,9 @@ export const CalcApp: React.FC<CalcAppProps> = ({
     <div className="os-calc">
       <div className={`os-calc-screen ${anomalyBanner ? 'calc-glitched' : ''}`}>
         <div className="os-calc-status">
-          {anomalyBanner ?? (pendingOp ? `OP: ${pendingOp}` : 'TCD-CALC v1.8')}
+          {anomalyBanner ? 'TCD-CALC // 302' : pendingOp ? `OP: ${pendingOp}` : 'TCD-CALC v1.8'}
         </div>
-        <div className="os-calc-digits">{display}</div>
+        <div className="os-calc-digits">{anomalyBanner ?? display}</div>
       </div>
 
       <div className="os-calc-grid">

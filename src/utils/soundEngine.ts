@@ -798,6 +798,53 @@ class SoundEngine {
     this.cassetteNodes = null;
   }
 
+  public playCassetteWow() {
+    const ctx = this.ctx;
+    const { hum, noise, master } = this.cassetteNodes ?? {};
+    if (!ctx || !hum || !noise || !master) return;
+    const t = ctx.currentTime;
+    hum.frequency.linearRampToValueAtTime(50, t + .14);
+    hum.frequency.linearRampToValueAtTime(60, t + .46);
+    noise.playbackRate.setValueAtTime(1, t);
+    noise.playbackRate.linearRampToValueAtTime(.77, t + .14);
+    noise.playbackRate.linearRampToValueAtTime(1, t + .46);
+    master.gain.linearRampToValueAtTime(.031, t + .14);
+    master.gain.linearRampToValueAtTime(.055, t + .46);
+  }
+
+  public playHorrorAccent(kind: 'knock' | 'scatter' | 'inspect' | 'discrepancy') {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const t = ctx.currentTime;
+      const gain = ctx.createGain();
+      gain.connect(ctx.destination);
+      const duration = kind === 'knock' ? .19 : .26;
+      const source = ctx.createBufferSource();
+      const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * duration), ctx.sampleRate);
+      const samples = buffer.getChannelData(0);
+      let grain = 0;
+      for (let i = 0; i < samples.length; i++) {
+        const age = i / ctx.sampleRate;
+        grain = .72 * grain + .28 * (Math.random() * 2 - 1);
+        samples[i] = kind === 'knock' ? .65 * Math.sin(age * 439) * Math.exp(-age * 48)
+          : grain * (kind === 'scatter' ? Math.pow(Math.sin(age * 90), 2) : 1);
+      }
+      source.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = kind === 'discrepancy' ? 'highpass' : 'lowpass';
+      filter.frequency.setValueAtTime(kind === 'knock' ? 155 : kind === 'discrepancy' ? 1500 : 790, t);
+      filter.frequency.exponentialRampToValueAtTime(kind === 'knock' ? 76 : 380, t + duration);
+      gain.gain.setValueAtTime(kind === 'knock' ? .24 : .14, t);
+      gain.gain.exponentialRampToValueAtTime(.001, t + duration);
+      source.connect(filter).connect(gain);
+      source.start(t);
+      source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); };
+    } catch {
+      // Audio is optional during visual events.
+    }
+  }
+
   public playTapeEject(opening: boolean) {
     const ctx = this.getContext();
     if (!ctx) return;
