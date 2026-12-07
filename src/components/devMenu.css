@@ -1,0 +1,121 @@
+.dev-menu-root {
+  font: 12px/1.35 var(--font-mono, monospace);
+  color: #e5dcc7;
+}
+
+.dev-menu-root button {
+  font: inherit;
+  color: inherit;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.dev-menu-root .dev-menu-toggle {
+  position: fixed;
+  top: 14px;
+  right: 56px;
+  z-index: 75;
+  height: 32px;
+  padding: 0 8px;
+  border: 2px solid #6b6352;
+  background: #292e26;
+  box-shadow: 2px 2px 0 #000;
+  letter-spacing: 0.08em;
+}
+
+.dev-menu-panel {
+  position: fixed;
+  top: 54px;
+  right: 16px;
+  z-index: 120;
+  box-sizing: border-box;
+  width: 276px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 64px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+  border: 2px solid #6b6352;
+  background: #21251f;
+  box-shadow: 4px 4px 0 #000;
+  scrollbar-color: #817358 #292e26;
+}
+
+.dev-menu-panel header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.dev-menu-panel h2,
+.dev-menu-panel h3 {
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+}
+
+.dev-menu-panel h2 { letter-spacing: 0.08em; }
+.dev-menu-panel kbd { color: #baad8c; }
+
+.dev-menu-status {
+  margin: 8px 0 0;
+  padding: 5px 6px;
+  background: #151813;
+  color: #c9ba97;
+  overflow-wrap: anywhere;
+}
+
+.dev-menu-panel section {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #514c3d;
+}
+
+.dev-menu-panel h3 {
+  margin-bottom: 5px;
+  color: #cbb98c;
+}
+
+.dev-menu-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.dev-menu-stages { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.dev-menu-panel button {
+  min-height: 28px;
+  padding: 3px 4px;
+  border: 1px solid #696452;
+  background: #30352b;
+}
+
+.dev-menu-panel .dev-menu-close {
+  min-height: 23px;
+  width: 24px;
+  font-size: 17px;
+  line-height: 1;
+}
+
+.dev-menu-root button:hover,
+.dev-menu-root button[aria-pressed="true"],
+.dev-menu-toggle[aria-expanded="true"] {
+  background: #424c38;
+  border-color: #aa976a;
+}
+
+.dev-menu-root button:focus-visible {
+  outline: 2px solid #e1bf76;
+  outline-offset: -2px;
+}
+
+.dev-menu-panel .dev-menu-reset {
+  width: 100%;
+  background: #432d2b;
+}
+
+.dev-menu-panel .dev-menu-reset:hover { background: #633a35; }
+.game-3d-root > .seating-blackout,
+.game-3d-root > .blink-cut-veil { z-index: 74; }

@@ -1,29 +1,29 @@
 import React, { useMemo, useState } from 'react';
-import { ARCHIVE_DB_RECORDS } from '../../../data/archiveDbData';
-import { Language } from '../../../types';
+import { getArchiveRecords } from '../../../data/archiveDbData';
+import { ActStage, Language } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
 
 interface ArchiveDbAppProps {
   lang: Language;
+  actStage: ActStage;
 }
 
-export const ArchiveDbApp: React.FC<ArchiveDbAppProps> = ({ lang }) => {
+export const ArchiveDbApp: React.FC<ArchiveDbAppProps> = ({ lang, actStage }) => {
   const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState(ARCHIVE_DB_RECORDS[0].id);
+  const [selectedId, setSelectedId] = useState(() => getArchiveRecords(actStage)[0]?.id);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return ARCHIVE_DB_RECORDS;
-    return ARCHIVE_DB_RECORDS.filter((r) => {
+    const records = getArchiveRecords(actStage);
+    if (!q) return records;
+    return records.filter((r) => {
       const hay = `${r.id} ${r.codeZh} ${r.codeEn} ${r.titleZh} ${r.titleEn} ${r.categoryZh} ${r.categoryEn} ${r.bodyZh.join(' ')} ${r.bodyEn.join(' ')}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [query]);
+  }, [actStage, query]);
 
   const selected =
-    filtered.find((r) => r.id === selectedId) ??
-    filtered[0] ??
-    ARCHIVE_DB_RECORDS[0];
+    filtered.find((r) => r.id === selectedId) ?? filtered[0];
 
   return (
     <div className="os-archive-db" data-testid="archive-db-app">
@@ -34,6 +34,7 @@ export const ArchiveDbApp: React.FC<ArchiveDbAppProps> = ({ lang }) => {
         <input
           type="text"
           className="os-archive-input"
+          aria-label={lang === 'zh' ? '检索' : 'Query'}
           value={query}
           placeholder={
             lang === 'zh'
@@ -70,8 +71,9 @@ export const ArchiveDbApp: React.FC<ArchiveDbAppProps> = ({ lang }) => {
                 type="button"
                 data-testid={`archive-rec-${rec.id}`}
                 className={`os-file-item ${
-                  rec.id === selected.id ? 'selected' : ''
+                  rec.id === selected?.id ? 'selected' : ''
                 }`}
+                aria-pressed={rec.id === selected?.id}
                 onClick={() => {
                   soundEngine.playKeyClick();
                   setSelectedId(rec.id);
@@ -90,15 +92,15 @@ export const ArchiveDbApp: React.FC<ArchiveDbAppProps> = ({ lang }) => {
           </div>
         </aside>
 
-        <div className="os-doc-viewer">
+        {selected && <div className="os-doc-viewer">
           <div className="os-viewer-toolbar">
             <span>{lang === 'zh' ? selected.codeZh : selected.codeEn}</span>
             <span>{selected.date}</span>
           </div>
-          <pre className="os-doc-pre" data-testid="archive-doc-body">
+          <pre key={selected.id} className="os-doc-pre" data-testid="archive-doc-body" tabIndex={0}>
             {(lang === 'zh' ? selected.bodyZh : selected.bodyEn).join('\n')}
           </pre>
-        </div>
+        </div>}
       </div>
     </div>
   );

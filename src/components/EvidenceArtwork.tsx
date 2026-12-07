@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
 import { Language } from '../types';
 
+const legacyImages = import.meta.glob<string>('/public/assets/{Photo_Initial,CCTV_SectorB,Photo_Truth}.png', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+});
+
 export type EvidenceType = 'Photo_Initial' | 'CCTV_SectorB' | 'Photo_Truth';
 
 interface EvidenceArtworkProps {
@@ -17,18 +23,13 @@ export const EvidenceArtwork: React.FC<EvidenceArtworkProps> = ({
   caption,
 }) => {
   const [imgError, setImgError] = useState(false);
-  const baseUrl = import.meta.env.BASE_URL;
-  const srcMap: Record<EvidenceType, string> = {
-    Photo_Initial: `${baseUrl}assets/Photo_Initial.png`,
-    CCTV_SectorB: `${baseUrl}assets/CCTV_SectorB.png`,
-    Photo_Truth: `${baseUrl}assets/Photo_Truth.png`,
-  };
+  const src = legacyImages['/public/assets/' + type + '.png'];
 
   return (
     <div className={`evidence-frame ${className}`}>
-      {!imgError ? (
+      {src && !imgError ? (
         <img
-          src={srcMap[type]}
+          src={src}
           alt={type}
           className="evidence-img"
           onError={() => setImgError(true)}
@@ -167,7 +168,7 @@ const SvgPhotoInitial: React.FC<{ lang: Language }> = ({ lang }) => (
     {/* Top Archival Label inside Photo */}
     <text x="60" y="38" fill="#cfc6b6" fontSize="7.5" fontFamily="monospace" opacity="0.85">
       {lang === 'zh'
-        ? '档案相片：Family_Photo.jpg [仅3人入镜 // #209·C-14·M-04]'
+        ? '档案相片：家庭合影（仅 3 人入镜 · #209·C-14·M-04）'
         : 'FILE: Family_Photo.jpg [3 SUBJECTS: #209 · C-14 · M-04]'}
     </text>
 
@@ -265,14 +266,14 @@ const SvgCCTVSectorB: React.FC<{ lang: Language }> = ({ lang }) => (
     <rect x="10" y="10" width="340" height="230" fill="none" stroke="#786e65" strokeWidth="1" strokeDasharray="6,3" />
     <circle cx="26" cy="26" r="4.5" fill="#c93030" />
     <text x="36" y="30" fill="#dfd7c8" fontSize="9.5" fontFamily="monospace" fontWeight="bold">
-      {lang === 'zh' ? 'REC ● 监控-B03 [地下B区档案走廊]' : 'REC ● CAM-B03 [SECTOR B CORRIDOR]'}
+      {lang === 'zh' ? '录制 ● 监控-B03 [地下B区档案走廊]' : 'REC ● CAM-B03 [SECTOR B CORRIDOR]'}
     </text>
     <text x="235" y="30" fill="#cfc6b6" fontSize="9.5" fontFamily="monospace">
-      NOV 13 23:42:19
+      {lang === 'zh' ? '2583-11-13 23:42' : 'NOV 13 2583 23:42'}
     </text>
     <text x="18" y="228" fill="#d96b6b" fontSize="8.5" fontFamily="monospace">
       {lang === 'zh'
-        ? '证物 #2：CCTV_SectorB.png —— 3号档案柜检测到多关节生物质异常'
+        ? '证物 #2：B 区监控截帧 —— 3号档案柜检测到多关节生物质异常'
         : 'EVIDENCE #2: CCTV_SectorB.png — ANOMALOUS BIOMASS AT CABINET #3'}
     </text>
   </svg>
@@ -308,7 +309,7 @@ const SvgPhotoTruth: React.FC<{ lang: Language }> = ({ lang }) => (
     {/* Dried Bloodstains & Ink Blots */}
     <circle cx="135" cy="112" r="34" fill="#3d0b10" opacity="0.75" />
     <circle cx="218" cy="138" r="40" fill="#33080c" opacity="0.8" />
-    <circle cx="165" cy="82" r="24" fill="#4a0d13" opacity="0.65" />
+    <circle cx="166" cy="82" r="24" fill="#4a0d13" opacity="0.65" />
 
     {/* Fragment 1 (Left): #209 Arthur's Bloodied ID Badge */}
     <g transform="rotate(-4 88 118)">
@@ -324,13 +325,13 @@ const SvgPhotoTruth: React.FC<{ lang: Language }> = ({ lang }) => (
       />
       <rect x="40" y="54" width="92" height="18" fill="#591218" />
       <text x="44" y="66" fill="#ede7da" fontSize="7.5" fontFamily="monospace" fontWeight="bold">
-        {lang === 'zh' ? 'TCD 员工证 #209' : 'TCD STAFF ID #209'}
+        {lang === 'zh' ? '更正署员工证 #209' : 'BUREAU STAFF ID #209'}
       </text>
       <rect x="54" y="80" width="64" height="54" fill="#261f1d" stroke="#591218" strokeWidth="1" />
       <line x1="54" y1="80" x2="118" y2="134" stroke="#b82534" strokeWidth="1.5" />
       <circle cx="96" cy="118" r="14" fill="#5e0d15" opacity="0.75" />
       <text x="64" y="110" fill="#dfd7c8" fontSize="8" fontFamily="monospace">
-        [ARTHUR]
+        {lang === 'zh' ? '[亚瑟]' : '[ARTHUR]'}
       </text>
       <text x="42" y="150" fill="#261f1d" fontSize="7.5" fontFamily="monospace" fontWeight="bold">
         {lang === 'zh' ? '职务：高级档案员' : 'ROLE: ARCHIVIST'}
@@ -426,12 +427,12 @@ const SvgPhotoTruth: React.FC<{ lang: Language }> = ({ lang }) => (
     {/* Bottom Caption */}
     <text x="28" y="206" fill="#e06670" fontSize="9" fontFamily="monospace" fontWeight="bold">
       {lang === 'zh'
-        ? '证物 #3：Photo_Truth.png —— 仅含 3 人：#209 + C-14 + M-04'
+        ? '证物 #3：装订合页 —— 仅含 3 人：#209 + C-14 + M-04'
         : 'EVIDENCE #3: Photo_Truth.png — 3 SUBJECTS BOUND (#302 NOT IN FRAME)'}
     </text>
     <text x="28" y="222" fill="#b87a7e" fontSize="7.5" fontFamily="monospace">
       {lang === 'zh'
-        ? '#209 Arthur 工牌 + C-14 林氏围裙名牌 + M-04 寻人传单（订书钉与胶带封存）'
+        ? '#209 亚瑟工牌 + C-14 林氏围裙名牌 + M-04 寻人传单（订书钉与胶带封存）'
         : '#209 ARTHUR ID + C-14 LIN APRON TAG + M-04 MISSING GIRL (STAPLED & TAPED)'}
     </text>
   </svg>

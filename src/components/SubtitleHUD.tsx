@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
-import { getNarrativeBundle } from '../data/narrativeAssets';
+import React, { useEffect, useRef } from 'react';
 import { ActStage, FocusTarget, Language } from '../types';
-import { soundEngine } from '../utils/soundEngine';
+import './avgHud.css';
 
 interface SubtitleHUDProps {
   lang: Language;
@@ -16,117 +15,112 @@ interface SubtitleHUDProps {
   brightness: number;
   onChangeBrightness: (value: number) => void;
   onToggleLang: () => void;
-  onJumpActStage: (stage: ActStage) => void;
+}
+
+/**
+ * Only show an understated brass nameplate when an external human or cassette
+ * voice is speaking — never render bracketed system/workstation tags.
+ */
+function resolveSpeakerNameplate(source: string, lang: Language): string | null {
+  const s = source.trim();
+  if (!s) return null;
+  const lower = s.toLowerCase();
+
+  if (
+    lower.includes('cassette') ||
+    lower.includes('tape') ||
+    s.includes('磁带') ||
+    s.includes('录音')
+  ) {
+    return lang === 'zh' ? '磁带录音' : 'CASSETTE';
+  }
+
+  if (lower.includes('arthur') || s.includes('亚瑟')) {
+    return lang === 'zh' ? '亚瑟' : 'Arthur';
+  }
+
+  return null;
 }
 
 export const SubtitleHUD: React.FC<SubtitleHUDProps> = ({
   lang,
   focusTarget,
   lensBroken,
-  endingARedactedCount,
   hoveredPropLabel,
   innerVoice,
   innerVoiceSource,
-  subtitleLagging,
   brightness,
   onChangeBrightness,
   onToggleLang,
 }) => {
-  const [gearOpen, setGearOpen] = useState<boolean>(false);
-  const { ui } = getNarrativeBundle(lang);
+  const settingsRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      const settings = settingsRef.current;
+      if (settings?.open && event.target instanceof Node && !settings.contains(event.target)) {
+        settings.open = false;
+      }
+    };
+    window.addEventListener('pointerdown', closeOutside);
+    return () => window.removeEventListener('pointerdown', closeOutside);
+  }, []);
   const isMonitorFocused = focusTarget === 'monitor';
-  const showCorruptedOperator = lensBroken && endingARedactedCount < 2;
+  const nameplate = resolveSpeakerNameplate(innerVoiceSource, lang);
+  const isTapeVoice = nameplate === '磁带录音' || nameplate === 'CASSETTE';
+  const showDialogueFrame =
+    Boolean(innerVoice && innerVoice.trim().length > 0) &&
+    (focusTarget !== 'desk_docs' || isTapeVoice || innerVoiceSource === 'desk-campaign');
 
   return (
     <>
-      {/* Collapsed Corner Settings Gear (⚙) — HIDDEN while zoomed into CRT monitor */}
-      {!isMonitorFocused && (
-        <div className="hud-corner-gear-wrap">
-          <button
-            type="button"
-            className={`hud-gear-btn ${gearOpen ? 'open' : ''}`}
-            aria-label={lang === 'zh' ? '系统设置' : 'Settings'}
-            onClick={() => {
-              soundEngine.playKeyClick();
-              setGearOpen((v) => !v);
-            }}
-          >
-            ⚙
-          </button>
-
-          {gearOpen && (
-            <div className="hud-gear-popover">
-              <div
-                className={`hud-operator-badge ${
-                  showCorruptedOperator ? 'operator-corrupted' : ''
-                }`}
-              >
-                {showCorruptedOperator ? ui.operatorCorrupted : ui.operatorActive}
-              </div>
-
-              <div className="hud-brightness-control">
-                <span className="hud-brightness-label" aria-hidden="true">
-                  {lang === 'zh' ? '亮度' : 'LUX'}
-                </span>
-                <input
-                  type="range"
-                  className="hud-brightness-slider"
-                  min={0.5}
-                  max={2.0}
-                  step={0.05}
-                  value={brightness}
-                  aria-label={lang === 'zh' ? '画面亮度' : 'Scene brightness'}
-                  onChange={(e) => onChangeBrightness(parseFloat(e.target.value))}
-                />
-                <button
-                  type="button"
-                  className="hud-brightness-value"
-                  onDoubleClick={() => onChangeBrightness(1.2)}
-                >
-                  {(Number.isInteger(Math.round(brightness * 100) / 10)
-                    ? brightness.toFixed(1)
-                    : brightness.toFixed(2)) + 'x'}
-                </button>
-              </div>
-
-              <button
-                type="button"
-                className="hud-lang-btn"
-                onClick={() => {
-                  soundEngine.playKeyClick();
-                  onToggleLang();
-                }}
-              >
-                {lang === 'zh' ? '[中文 / EN]' : '[EN / 中文]'}
-              </button>
-            </div>
-          )}
+      <details
+        ref={settingsRef}
+        className="hud-corner-gear-wrap"
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !event.currentTarget.open) return;
+          event.stopPropagation();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector('summary')?.focus();
+        }}
+        onContextMenu={(event) => {
+          if (!event.currentTarget.open) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.open = false;
+        }}
+      >
+        <summary className="hud-gear-btn" aria-label={lang === 'zh' ? '设置' : 'Settings'}>⚙</summary>
+        <div className="hud-gear-popover desk-utility-popover">
+          <label>{lang === 'zh' ? '亮度' : 'Brightness'} <input type="range" min={0.6} max={1.6} step={0.05} value={brightness} onChange={(event) => onChangeBrightness(Number(event.target.value))} /></label>
+          <button type="button" onClick={onToggleLang}>{lang === 'zh' ? '切换语言' : 'Change language'}</button>
         </div>
-      )}
-
-      {/* Bottom Hover Preview Label (Concise Prop / Tool Name on Hover) */}
+      </details>
+      {/* Concise Tactile Hover Preview Pill */}
       {!isMonitorFocused && hoveredPropLabel && (
-        <div className="bottom-hover-preview-tag" aria-live="polite">
+        <div className="avg-hover-pill" aria-live="polite">
           {hoveredPropLabel}
         </div>
       )}
 
-      {/* Single, Unobtrusive Bottom-Edge Subtitle Line (Hidden in Overhead Desk View) */}
-      {focusTarget !== 'desk_docs' && (
+      {/* Retro AVG / SLG Bottom Dialogue Frame (Instant Text, Zero System Prefixes) */}
+      {showDialogueFrame && (
         <div
-          className={`single-line-subtitle-hud ${
-            isMonitorFocused ? 'subtitle-monitor-mode' : ''
-          } ${subtitleLagging ? 'subtitle-lag-pulse' : ''}`}
+          className={`avg-dialogue-wrap${isMonitorFocused ? ' avg-monitor-mode' : ''}${focusTarget === 'desk_docs' ? ' avg-workbench-mode' : ''}`}
           aria-live="polite"
         >
-          <span
-            className={`subtitle-speaker-tag ${
-              lensBroken ? 'speaker-corrupted' : ''
+          {nameplate && (
+            <div className="avg-nameplate">
+              <span>{nameplate}</span>
+            </div>
+          )}
+
+          <div
+            className={`avg-dialogue-frame ${
+              lensBroken ? 'avg-corrupted-frame' : ''
             }`}
           >
-            [{innerVoiceSource}]
-          </span>
-          <span className="single-line-subtitle-text">{innerVoice}</span>
+            <p className="avg-dialogue-text">{innerVoice}</p>
+          </div>
         </div>
       )}
     </>

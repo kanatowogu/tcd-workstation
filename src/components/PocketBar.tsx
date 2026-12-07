@@ -163,9 +163,11 @@ export const PocketBar: React.FC<PocketBarProps> = ({
     isDraggingRef.current = true;
     const startX = e.clientX;
     const startY = e.clientY;
+    const pointerId = e.pointerId;
     let moved = false;
 
     const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) {
         return;
       }
@@ -174,22 +176,35 @@ export const PocketBar: React.FC<PocketBarProps> = ({
       setDraggingItem({ id: itemId, x: ev.clientX, y: ev.clientY });
     };
 
-    const onUp = (ev: PointerEvent) => {
+    const endDrag = () => {
       isDraggingRef.current = false;
       setDraggingItem(null);
       document.body.style.cursor = 'default';
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', endDrag);
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      endDrag();
       if (ev.clientY > 110) {
         setIsOpen(false);
       }
       if (moved) {
         onDropItemToWorld(itemId, ev.clientX, ev.clientY);
       }
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+    };
+
+    const onCancel = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) endDrag();
     };
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', endDrag);
   };
 
   const getContextAction = (itemId: PocketItemId): { action: PocketContextAction; label: string } | null => {
@@ -208,19 +223,19 @@ export const PocketBar: React.FC<PocketBarProps> = ({
     if (itemId === 'item_biscuits') {
       return {
         action: 'consume',
-        label: lang === 'zh' ? '吃一块饼干' : 'Eat 1 Biscuit',
+        label: lang === 'zh' ? '吃一块「小芦苇」饼干' : 'Eat 1 "Little Reed" Biscuit',
       };
     }
     if (itemId === 'item_mints') {
       return {
         action: 'consume',
-        label: lang === 'zh' ? '含一颗薄荷糖' : 'Take 1 Mint',
+        label: lang === 'zh' ? '含一颗「海风」薄荷糖' : 'Take 1 "Sea Breeze" Mint',
       };
     }
     if (itemId === 'item_coffee') {
       return {
         action: 'consume',
-        label: lang === 'zh' ? '喝一口罐装咖啡' : 'Drink Canned Coffee',
+        label: lang === 'zh' ? '喝一口「猫猫牌」罐装咖啡' : 'Drink "Cat Brand" Coffee',
       };
     }
     return null;
@@ -256,6 +271,8 @@ export const PocketBar: React.FC<PocketBarProps> = ({
                   type="button"
                   className="pocket-slot-btn"
                   data-pocket-item={entry.id}
+                  aria-label={title}
+                  tabIndex={isOpen ? 0 : -1}
                   onMouseEnter={() => {
                     onHoverLabel?.(title);
                     setHoveredMeta({ title, desc });
@@ -265,6 +282,11 @@ export const PocketBar: React.FC<PocketBarProps> = ({
                     setHoveredMeta(null);
                   }}
                   onPointerDown={(e) => startDragItem(entry.id, e)}
+                  onClick={(event) => {
+                    if (event.detail !== 0 || !getContextAction(entry.id)) return;
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    setContextMenu({ itemId: entry.id, x: rect.left, y: rect.bottom + 5 });
+                  }}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     e.stopPropagation();

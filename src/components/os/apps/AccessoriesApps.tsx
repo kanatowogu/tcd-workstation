@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActStage, Language } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
-import { NOTEPAD_GHOST_LINES } from '../osData';
+import { getCampaignScript } from '../../../data/campaignScript';
 
 /* ============================================================================
    1. CALC.EXE — RETRO CALCULATOR WITH ACT 2–3 SUBVERSIVE ANOMALIES
@@ -272,24 +272,11 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
   actStage,
   onDiscoverAnomaly,
 }) => {
-  const defaultNoteZh =
-    '夜班备忘：\n- 核对 Arthur (#209) 未交班记录\n- 问一下茶水间咖啡机什么时候修好\n';
-  const defaultNoteEn =
-    'Night Shift Notes:\n- Check Arthur (#209) handover log\n- Ask when pantry coffee brewer is fixed\n';
-  const [userText, setUserText] = useState<string>(
-    lang === 'zh' ? defaultNoteZh : defaultNoteEn
-  );
-  const hasUserEditedRef = useRef<boolean>(false);
-
-  useEffect(() => {
-    if (!hasUserEditedRef.current) {
-      setUserText(lang === 'zh' ? defaultNoteZh : defaultNoteEn);
-    }
-  }, [lang]);
+  const [userText, setUserText] = useState('');
   const [ghostSuffix, setGhostSuffix] = useState<string>('');
   const [isGhostTyping, setIsGhostTyping] = useState<boolean>(false);
   const [lastTypedAt, setLastTypedAt] = useState<number>(() => Date.now());
-  const ghostCountRef = useRef<number>(0);
+
 
   // Trigger ghostly self-typing strictly when left idle in Act 2 (Act 3 stays normal)
   useEffect(() => {
@@ -304,58 +291,15 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
 
     const idleTimer = window.setTimeout(() => {
       if (cancelled) return;
-      const lines = NOTEPAD_GHOST_LINES[lang];
-      const chosen = lines[ghostCountRef.current % lines.length];
-      ghostCountRef.current += 1;
-
-      const prefix = '\n\n> ';
-      const fullGhost = prefix + chosen;
+      const chosen = getCampaignScript(lang).stage2SyncAnomalies.inkSpreadSubtitle;
       setIsGhostTyping(true);
-
-      // Type character by character
-      let delay = 0;
-      for (let i = 1; i <= fullGhost.length; i++) {
-        delay += 68;
-        const slice = fullGhost.slice(0, i);
-        timeouts.push(
-          window.setTimeout(() => {
-            if (cancelled) return;
-            setGhostSuffix(slice);
-            if (i % 2 === 0) soundEngine.playKeyClick();
-          }, delay)
-        );
-      }
-
-      // Notify awareness once fully visible
-      timeouts.push(
-        window.setTimeout(() => {
-          if (cancelled) return;
-          soundEngine.playGlitch();
-          onDiscoverAnomaly(
-            'notepad_ghost_typing',
-            lang === 'zh'
-              ? '我的手没碰键盘……记事本刚才自己打字又删掉了。'
-              : 'My hands were off the keyboard... Notepad just typed and erased itself.'
-          );
-        }, delay + 180)
-      );
-
-      // Pause 1.5s then rapidly backspace everything
-      let backDelay = delay + 1550;
-      for (let i = fullGhost.length - 1; i >= 0; i--) {
-        backDelay += 24;
-        const slice = fullGhost.slice(0, i);
-        timeouts.push(
-          window.setTimeout(() => {
-            if (cancelled) return;
-            setGhostSuffix(slice);
-            if (i === 0) {
-              setIsGhostTyping(false);
-              setLastTypedAt(Date.now() + 9000); // cool down before next haunt
-            }
-          }, backDelay)
-        );
-      }
+      setGhostSuffix('\n\n' + chosen);
+      soundEngine.playGlitch();
+      onDiscoverAnomaly('notepad_ink_spread', chosen);
+      timeouts.push(window.setTimeout(() => {
+        setGhostSuffix('');
+        setIsGhostTyping(false);
+      }, 3600));
     }, 4500);
 
     return () => {
@@ -388,7 +332,7 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
         spellCheck={false}
         onChange={(e) => {
           if (isGhostTyping) return;
-          hasUserEditedRef.current = true;
+
           setUserText(e.target.value);
           setLastTypedAt(Date.now());
         }}

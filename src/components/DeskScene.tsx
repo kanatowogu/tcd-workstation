@@ -2,36 +2,48 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
+  ActiveChuteOp,
   ActStage,
+  CassetteId,
+  Ch01DocId,
+  CorrectionTagCard,
+  CorrectionTagCategory,
   DeskFileId,
   DeskPropItemId,
+  DossierRuntimeState,
   FocusTarget,
   Language,
   PocketItemId,
-  TransferableItemId,
+  RedactionStroke,
+  TapeDeckTransportState,
+  DrawerItemId,
 } from '../types';
 import {
   createBasementTileTexture,
   createConcreteWallTexture,
+  createDeskMatTexture,
+  createMoldedFinishTexture,
   createMonitorScreenCanvasTexture,
   createNameplateTexture,
   createPartitionGlassTexture,
   createWalnutDeskTexture,
 } from '../utils/canvasTextures';
-import { DeskWorkbench3D, PenBadgeScreenState } from './DeskWorkbench3D';
+import { createCrtHousingGeometry } from '../utils/deskGeometry';
+import { DeskWorkbench3D } from './DeskWorkbench3D';
+import { EmployeeManualDrawer } from './EmployeeManualDrawer';
+import { RetroDeskRenderer } from './RetroDeskRenderer';
 import {
   CoffeeMugMesh,
   DeskCalendarMesh,
   FilingCabinetMesh,
   InteractableProp,
   LunchboxMesh,
-  MagnifyingGlassMesh,
   OfficialStampMesh,
-  TapeRecorderMesh,
   VintageDeskLampMesh,
 } from './InteractableProp';
+import { TapeDeckCloseup3D } from './TapeDeckCloseup3D';
 
-interface DeskSceneProps {
+export interface DeskSceneProps {
   lang: Language;
   actStage: ActStage;
   focusTarget: FocusTarget;
@@ -42,12 +54,14 @@ interface DeskSceneProps {
   brightness: number;
   drawerLocks: [boolean, boolean, boolean];
   openDrawers: [boolean, boolean, boolean];
-  drawerContents: [TransferableItemId[], TransferableItemId[], TransferableItemId[]];
+  drawerContents: [DrawerItemId[], DrawerItemId[], DrawerItemId[]];
   dialDigits: Record<1 | 2, number[]>;
   passcodes: Record<1 | 2, number[]>;
   isTapePlaying: boolean;
   tapeInsertTrigger: number;
   isDeskLampOn: boolean;
+  seating?: boolean;
+  photoPeelAt?: number | null;
   activeDeskFiles: DeskFileId[];
   deskPropItems: DeskPropItemId[];
   magnifierOnDesk: boolean;
@@ -64,7 +78,7 @@ interface DeskSceneProps {
   onFocusLock: (index: 1 | 2) => void;
   onCommitDialDigit: (drawerIdx: 1 | 2, wheelIdx: number, digit: number) => void;
   onUnlockComplete: (drawerIdx: 1 | 2) => void;
-  onPickDrawerItem: (drawerIdx: 0 | 1 | 2, itemId: TransferableItemId) => void;
+  onPickDrawerItem: (drawerIdx: 0 | 1 | 2, itemId: DrawerItemId) => void;
   onToggleTape: () => void;
   onCassetteInsertComplete: () => void;
   onDropCassetteOnDeck: () => void;
@@ -75,8 +89,38 @@ interface DeskSceneProps {
   onInspectCalendar: () => void;
   onToggleMarkerMode: () => void;
   onMarkTargetRedacted: (targetId: string) => void;
-  onPenBadgeChange: (state: PenBadgeScreenState) => void;
   onHoverPropChange: (label: string | null) => void;
+  // Track B Chapter 01 True 3D Overhead Desk & Interactive Tape Deck Props
+  redactionHistory?: Record<Ch01DocId, RedactionStroke[]>;
+  tagCards?: CorrectionTagCard[];
+  dossiers?: Record<Ch01DocId, DossierRuntimeState>;
+  activeChuteOp?: ActiveChuteOp;
+  discoveredCassettes?: CassetteId[];
+  loadedCassetteId?: CassetteId | null;
+  tapeDeckLidOpen?: boolean;
+  tapeTransport?: TapeDeckTransportState;
+  onAddRedactionStroke?: (docId: Ch01DocId, stroke: RedactionStroke) => void;
+  onUndoRedaction?: () => void;
+  onDispenseTagCard?: () => void;
+  onToggleTagCategory?: (cardId: string, cat: CorrectionTagCategory) => void;
+  onMoveTagCard?: (
+    cardId: string,
+    x: number,
+    y: number,
+    attachedDocId: Ch01DocId | null
+  ) => void;
+  onDetachTagCard?: (cardId: string) => void;
+  onSubmitDossier?: (docId: Ch01DocId) => void;
+  onInspectDossier?: (docId: Ch01DocId) => void;
+  sealedDossierHeld?: boolean;
+  onMagnifierEvade?: () => void;
+  onInspectStickyNote?: () => void;
+  onEatDeskBiscuit?: () => void;
+  onPocketDeskBiscuits?: () => void;
+  onOpenManual?: () => void;
+  onToggleTapeLid?: () => void;
+  onSelectCassette?: (id: CassetteId) => void;
+  onSetTapeTransport?: (state: TapeDeckTransportState) => void;
 }
 
 // World-space constants for the CRT screen plane (centered on monitor front face)
@@ -90,14 +134,16 @@ const SCREEN_H = 0.46;
 
 const CRT_VIRTUAL_W = 1024;
 const CRT_VIRTUAL_H = 604;
+const DESK_TOP_Y = 0.768;
 
 /* ============================================================================
-   CAMERA CONTROLLER: 80–85% CRT VIEWPORT TAKEOVER + EXACT 3D HOMOGRAPHY
+   CAMERA CONTROLLER: CRT HOMOGRAPHY + SNAP OVERHEAD DESK + TAPE DECK CLOSE-UP
    ============================================================================ */
 const CameraController: React.FC<{
   focusTarget: FocusTarget;
+  seating: boolean;
   screenOverlayRef: React.RefObject<HTMLDivElement>;
-}> = ({ focusTarget, screenOverlayRef }) => {
+}> = ({ focusTarget, seating, screenOverlayRef }) => {
   const targetPos = useMemo(() => new THREE.Vector3(0, 1.48, 2.12), []);
   const currentLookAt = useMemo(() => new THREE.Vector3(0, 1.06, -0.15), []);
   const desiredLookAt = useMemo(() => new THREE.Vector3(0, 1.06, -0.15), []);
@@ -116,6 +162,8 @@ const CameraController: React.FC<{
   const lastCornersRef = useRef<number[]>([0, 0, 0, 0, 0, 0, 0, 0]);
   const lastInteractiveRef = useRef<boolean | null>(null);
   const lastVisibleRef = useRef<boolean | null>(null);
+  const prevFocusRef = useRef<FocusTarget>(focusTarget);
+  const settleRef = useRef(seating ? 1 : 0);
 
   useEffect(() => {
     const updateRect = () => {
@@ -129,7 +177,7 @@ const CameraController: React.FC<{
   }, [gl]);
 
   useFrame((state, delta) => {
-    const speed = Math.min(1, delta * 5.8);
+    const speed = Math.min(1, delta * 6.2);
     const isPropInspecting =
       focusTarget === 'prop_lunchbox' ||
       focusTarget === 'prop_mug' ||
@@ -144,24 +192,31 @@ const CameraController: React.FC<{
       focusTarget === 'drawer_1' ||
       focusTarget === 'drawer_2';
     const isOverheadDocs = focusTarget === 'desk_docs';
+    const isTapeDeck = focusTarget === 'tape_deck';
 
     const swayX =
-      isPropInspecting || isLockFocused || isDrawerInspecting || isOverheadDocs
+      isPropInspecting ||
+      isLockFocused ||
+      isDrawerInspecting ||
+      isOverheadDocs ||
+      isTapeDeck
         ? 0
         : state.pointer.x * 0.075;
     const swayY =
-      isPropInspecting || isLockFocused || isDrawerInspecting || isOverheadDocs
+      isPropInspecting ||
+      isLockFocused ||
+      isDrawerInspecting ||
+      isOverheadDocs ||
+      isTapeDeck
         ? 0
         : state.pointer.y * 0.048;
 
-    if (focusTarget === 'monitor') {
-      const fovRad =
-        ((state.camera as THREE.PerspectiveCamera).fov * Math.PI) / 180;
-      const halfTan = Math.tan(fovRad / 2);
-      const aspect = state.size.width / Math.max(1, state.size.height);
+    const fovRad =
+      ((state.camera as THREE.PerspectiveCamera).fov * Math.PI) / 180;
+    const halfTan = Math.tan(fovRad / 2);
+    const aspect = state.size.width / Math.max(1, state.size.height);
 
-      // Compute distance so CRT screen fills ~80–84% of viewport while keeping
-      // slim plastic bezel, power LED, nameplate, and desk edge visible
+    if (focusTarget === 'monitor') {
       const distV = SCREEN_H / 0.805 / (2 * halfTan);
       const distH = SCREEN_W / 0.84 / (2 * halfTan * aspect);
       const dist = Math.max(distV, distH);
@@ -177,40 +232,70 @@ const CameraController: React.FC<{
         SCREEN_WORLD_Z
       );
     } else if (focusTarget === 'lock_drawer_1') {
-      targetPos.set(-1.110, 0.602, 0.44);
-      desiredLookAt.set(-1.124, 0.594, 0.265);
+      targetPos.set(-1.112, 0.594, 0.395);
+      desiredLookAt.set(-1.124, 0.590, 0.258);
     } else if (focusTarget === 'lock_drawer_2') {
-      targetPos.set(-1.110, 0.202, 0.44);
-      desiredLookAt.set(-1.124, 0.194, 0.265);
+      targetPos.set(-1.112, 0.194, 0.395);
+      desiredLookAt.set(-1.124, 0.190, 0.258);
     } else if (focusTarget === 'drawer_0') {
-      targetPos.set(-1.103, 1.42, 0.518);
-      desiredLookAt.set(-1.108, 0.94, 0.458);
+      targetPos.set(-1.01, 1.41, 0.70);
+      desiredLookAt.set(-1.11, 0.95, 0.42);
     } else if (focusTarget === 'drawer_1') {
-      targetPos.set(-1.103, 1.02, 0.518);
-      desiredLookAt.set(-1.108, 0.54, 0.458);
+      targetPos.set(-1.01, 1.01, 0.70);
+      desiredLookAt.set(-1.11, 0.55, 0.42);
     } else if (focusTarget === 'drawer_2') {
-      targetPos.set(-1.103, 0.62, 0.518);
-      desiredLookAt.set(-1.108, 0.14, 0.458);
+      targetPos.set(-1.01, 0.61, 0.70);
+      desiredLookAt.set(-1.11, 0.15, 0.42);
     } else if (focusTarget === 'desk_docs') {
-      targetPos.set(0.04, 1.46, 0.24);
-      desiredLookAt.set(0.04, 0.766, 0.16);
+      // Exact overhead framing guaranteeing full desk mat + walnut edges + right stations with ZERO clipping
+      const desiredSpanZ = 0.82;
+      const desiredSpanX = 1.72;
+      const distZ = desiredSpanZ / (2 * halfTan);
+      const distX = desiredSpanX / (2 * halfTan * aspect);
+      const dist = Math.max(distZ, distX);
+      targetPos.set(0.08, DESK_TOP_Y + dist, 0.29 + 0.002);
+      desiredLookAt.set(0.08, DESK_TOP_Y, 0.29);
+    } else if (focusTarget === 'tape_deck') {
+      // Tactile angled close-up framing BOTH the multi-cassette tape deck AND the side cassette rack
+      targetPos.set(0.62, 1.18, 0.14);
+      desiredLookAt.set(0.73, 0.80, -0.30);
     } else if (focusTarget === 'partition') {
       targetPos.set(swayX * 0.25, 1.66 + swayY * 0.2, 0.55);
       desiredLookAt.set(swayX * 0.2, 1.64 + swayY * 0.15, -0.82);
     } else {
-      targetPos.set(swayX, 1.48 + swayY, 2.12);
-      desiredLookAt.set(swayX * 1.15, 1.05 + swayY * 0.9, -0.15);
+      targetPos.set(swayX, 1.48 + swayY, 2.28);
+      desiredLookAt.set(-0.12 + swayX * 1.15, 0.93 + swayY * 0.9, -0.15);
     }
 
-    state.camera.position.lerp(targetPos, speed);
-    currentLookAt.lerp(desiredLookAt, speed);
+    // Snap immediately when entering/leaving overhead desk_docs behind App's 0.15s blink-cut
+    const snapNow =
+      prevFocusRef.current !== focusTarget &&
+      (focusTarget === 'desk_docs' || prevFocusRef.current === 'desk_docs');
+    prevFocusRef.current = focusTarget;
+
+    if (focusTarget === 'none' && (seating || settleRef.current > 0)) {
+      settleRef.current = seating ? 1 : Math.max(0, settleRef.current - delta / 0.2);
+      state.camera.position.copy(targetPos);
+      state.camera.position.y += 0.026 * settleRef.current ** 2;
+      currentLookAt.copy(desiredLookAt);
+    } else if (snapNow || isOverheadDocs) {
+      state.camera.position.copy(targetPos);
+      currentLookAt.copy(desiredLookAt);
+    } else {
+      state.camera.position.lerp(targetPos, speed);
+      currentLookAt.lerp(desiredLookAt, speed);
+    }
     state.camera.lookAt(currentLookAt);
 
     // Project all 4 world corners of the 3D CRT plane -> exact CSS matrix3d homography
     const overlayEl = screenOverlayRef.current;
     if (overlayEl) {
       const hideOverlay =
-        isPropInspecting || isLockFocused || isDrawerInspecting || isOverheadDocs;
+        isPropInspecting ||
+        isLockFocused ||
+        isDrawerInspecting ||
+        isOverheadDocs ||
+        isTapeDeck;
 
       if (hideOverlay) {
         if (lastVisibleRef.current !== false) {
@@ -327,23 +412,28 @@ const ExposureController: React.FC<{ brightness: number }> = ({ brightness }) =>
   const gl = useThree((state) => state.gl);
 
   useEffect(() => {
-    gl.toneMappingExposure = 1.05 * brightness;
+    gl.toneMappingExposure = 1.0 * brightness;
   }, [gl, brightness]);
 
   return null;
 };
 
 /* ============================================================================
-   LIGHTING RIG:
-   - ACT 1–2: Grounded 1980s–90s Municipal Basement Fluorescent Realism (Exit 8)
-   - ACT 3: Unnaturally Warm "Cozy Home / Birthday Party" Pastel Inversion
+   LIGHTING RIG
    ============================================================================ */
 const OfficeAndDiscoLighting: React.FC<{
   lensBroken: boolean;
   endingChoice: 'A' | 'B' | null;
   endingARedactedCount: number;
-  brightness: number;
-}> = ({ lensBroken, endingChoice, endingARedactedCount, brightness }) => {
+  actStage: ActStage;
+  isOverheadDocs: boolean;
+}> = ({
+  lensBroken,
+  endingChoice,
+  endingARedactedCount,
+  actStage,
+  isOverheadDocs,
+}) => {
   const partyGroupRef = useRef<THREE.Group>(null);
   const overheadSpotRef = useRef<THREE.SpotLight>(null);
   const brokenTimestampRef = useRef<number | null>(null);
@@ -356,8 +446,6 @@ const OfficeAndDiscoLighting: React.FC<{
     }
   }, [lensBroken]);
 
-  // Branch A redactions progressively extinguish Party Beams (Rose -> Cyan -> Gold)
-  // Branch B freezes beams across the office
   const roseOn =
     lensBroken && (endingChoice !== 'A' || endingARedactedCount < 1);
   const cyanOn =
@@ -370,10 +458,8 @@ const OfficeAndDiscoLighting: React.FC<{
   const activeBeams =
     (roseOn ? 1 : 0) + (cyanOn ? 1 : 0) + (peachGoldOn ? 1 : 0);
   const cozyFactor = lensBroken ? activeBeams / 3 : 0;
-  const restoredFluorescent =
-    endingChoice === 'A' && endingARedactedCount === 3
-      ? 1
-      : 1 - cozyFactor * 0.25;
+  const overheadIntensity = isOverheadDocs ? 1.8 : 2.2;
+  const warmFluorescent = actStage >= 3 && endingChoice !== 'A';
 
   useFrame((_, delta) => {
     if (partyGroupRef.current && cozyFactor > 0 && endingChoice !== 'B') {
@@ -388,17 +474,14 @@ const OfficeAndDiscoLighting: React.FC<{
           const glitch =
             (elapsedMs > 80 && elapsedMs < 180) ||
             (elapsedMs > 320 && elapsedMs < 440);
-          overheadSpotRef.current.intensity = (glitch ? 0.35 : 4.2) * brightness;
+          overheadSpotRef.current.intensity = glitch ? 0.35 : overheadIntensity;
           return;
         }
       }
-      const targetIntensity = lensBroken
-        ? 4.1 * brightness
-        : 3.2 * restoredFluorescent * brightness;
       overheadSpotRef.current.intensity = THREE.MathUtils.lerp(
         overheadSpotRef.current.intensity,
-        targetIntensity,
-        delta * 4
+        overheadIntensity,
+        1 - Math.exp(-delta * 4)
       );
     }
   });
@@ -406,66 +489,71 @@ const OfficeAndDiscoLighting: React.FC<{
   return (
     <>
       <ambientLight
-        intensity={(cozyFactor > 0 ? 0.82 : 0.48) * brightness}
-        color={cozyFactor > 0 ? '#ffd699' : '#d8dfd5'}
+        intensity={isOverheadDocs ? 0.50 : 0.36}
+        color={warmFluorescent ? '#ffd9a8' : '#cfd8cc'}
+      />
+      <hemisphereLight color="#c6d2c4" groundColor="#2a221b" intensity={isOverheadDocs ? 0.22 : 0.26} />
+      <pointLight
+        position={[0.21, 1.77, 1.18]}
+        color="#d4e0d0"
+        intensity={isOverheadDocs ? 0.35 : 0.55}
+        distance={4.0}
+        decay={1.5}
       />
 
-      {/* Overhead Office Fluorescent (Act 1–2) vs Warm Golden-Amber Cozy Glow (Act 3) */}
+      {/* Overhead Office Fluorescent (Act 1-2) vs Warm Cozy Glow (Act 3) */}
       <spotLight
         ref={overheadSpotRef}
-        position={[0.05, 2.68, 0.32]}
-        angle={0.88}
+        position={[0.1, 2.68, 0.32]}
+        angle={0.98}
         penumbra={0.55}
-        intensity={3.2 * brightness}
+        intensity={overheadIntensity}
+        decay={1.4}
         distance={7.5}
-        color={cozyFactor > 0 ? '#ffc266' : '#eef2e6'}
+        color={warmFluorescent ? '#ffc673' : '#d8e4d4'}
         castShadow
+        shadow-bias={-0.00015}
+        shadow-normalBias={0.004}
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
       />
 
       {/* Warm Desk Lamp Glow from Adjacent Desk #209 Behind Frosted Partition */}
-      {!lensBroken && (
-        <pointLight
-          position={[-0.25, 1.65, -1.15]}
-          intensity={1.35 * brightness}
-          distance={3.0}
-          color="#f5d18c"
-        />
-      )}
+      <pointLight
+        position={[-0.25, 1.65, -1.15]}
+        intensity={isOverheadDocs ? 0.65 : 0.95}
+        distance={3.2}
+        decay={1.6}
+        color="#f0c982"
+      />
 
-      {/* Act 3 "Cozy Home / Birthday Party" Pastel Rotating Beams */}
+      {/* Act 3 Pastel Rotating Beams */}
       {activeBeams > 0 && (
         <group ref={partyGroupRef} position={[0, 2.15, 0.25]}>
-          {/* Beam 1: Warm Rose-Pink (#ff7eb6) */}
           {roseOn && (
             <pointLight
               position={[1.15, -0.4, 0.65]}
               color="#ff7eb6"
-              intensity={3.4 * brightness}
+              intensity={isOverheadDocs ? 0.45 : 1.35}
               distance={5.6}
             />
           )}
-          {/* Beam 2: Soft Baby-Cyan (#72e8ff) */}
           {cyanOn && (
             <pointLight
               position={[-1.1, -0.35, 0.62]}
               color="#72e8ff"
-              intensity={3.1 * brightness}
+              intensity={isOverheadDocs ? 0.45 : 1.25}
               distance={5.6}
             />
           )}
-          {/* Beam 3: Sunny Peach-Gold (#ffbe55) */}
           {peachGoldOn && (
             <pointLight
               position={[0.1, -0.4, -0.75]}
               color="#ffbe55"
-              intensity={3.5 * brightness}
+              intensity={isOverheadDocs ? 0.45 : 1.45}
               distance={5.6}
             />
           )}
-
-          {/* Overhead Rotating Party Bulb */}
           <mesh position={[0, 0.36, -0.15]}>
             <octahedronGeometry args={[0.1, 1]} />
             <meshStandardMaterial
@@ -484,7 +572,7 @@ const OfficeAndDiscoLighting: React.FC<{
 };
 
 /* ============================================================================
-   VINTAGE CRT MONITOR (#302) — SLIM SCULPTED BEZEL, LED & SINGLE-CLICK ZOOM
+   VINTAGE CRT MONITOR (#302)
    ============================================================================ */
 const VintageCRTMonitorMesh: React.FC<{
   actStage: ActStage;
@@ -493,6 +581,7 @@ const VintageCRTMonitorMesh: React.FC<{
   endingARedactedCount: number;
   lang: Language;
   isFocused: boolean;
+  isOverheadDocs: boolean;
   interactionEnabled: boolean;
   onFocusMonitor: () => void;
   onExitFocus: () => void;
@@ -504,6 +593,7 @@ const VintageCRTMonitorMesh: React.FC<{
   endingARedactedCount,
   lang,
   isFocused,
+  isOverheadDocs,
   interactionEnabled,
   onFocusMonitor,
   onExitFocus,
@@ -524,6 +614,17 @@ const VintageCRTMonitorMesh: React.FC<{
   );
 
   const nameplateTex = useMemo(() => createNameplateTexture(), []);
+  const housingTex = useMemo(() => createMoldedFinishTexture(), []);
+  const housingGeometry = useMemo(
+    () => createCrtHousingGeometry(SCREEN_W, SCREEN_H, SCREEN_LOCAL_Y),
+    []
+  );
+  useEffect(() => () => screenTex.dispose(), [screenTex]);
+  useEffect(() => () => {
+    nameplateTex.dispose();
+    housingTex.dispose();
+    housingGeometry.dispose();
+  }, [housingGeometry, housingTex, nameplateTex]);
 
   return (
     <group
@@ -553,91 +654,57 @@ const VintageCRTMonitorMesh: React.FC<{
         }
       }}
     >
-      {/* Monitor Pedestal Base & Neck */}
-      <mesh position={[0, 0.03, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.48, 0.06, 0.36]} />
-        <meshStandardMaterial color="#2b2723" roughness={0.62} flatShading />
+      <mesh position={[0, 0.019, -0.045]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.218, 0.238, 0.038, 8]} />
+        <meshStandardMaterial color="#45463e" map={housingTex} roughness={0.64} flatShading />
       </mesh>
-      <mesh position={[0, 0.09, -0.02]} castShadow>
-        <cylinderGeometry args={[0.11, 0.14, 0.09, 12]} />
-        <meshStandardMaterial color="#24201c" roughness={0.68} flatShading />
+      <mesh position={[0, 0.086, -0.05]} castShadow>
+        <cylinderGeometry args={[0.112, 0.151, 0.106, 10]} />
+        <meshStandardMaterial color="#383a33" map={housingTex} roughness={0.66} flatShading />
       </mesh>
-
-      {/* Rear CRT Cathode Tube Housing */}
-      <mesh position={[0, 0.42, -0.17]} castShadow receiveShadow>
-        <boxGeometry args={[0.68, 0.48, 0.28]} />
-        <meshStandardMaterial color="#292521" roughness={0.66} flatShading />
-      </mesh>
-
-      {/* Main Sculpted Plastic Bezel Casing */}
-      <mesh position={[0, 0.415, 0.02]} castShadow receiveShadow>
-        <boxGeometry args={[0.88, 0.59, 0.26]} />
+      <mesh geometry={housingGeometry} castShadow receiveShadow>
         <meshStandardMaterial
-          color={hovered && !isFocused ? '#4a433c' : '#36312b'}
-          roughness={0.36}
-          metalness={0.18}
+          color={hovered && !isFocused ? '#969181' : '#817e71'}
+          map={housingTex}
+          vertexColors
+          roughness={0.66}
           flatShading
         />
       </mesh>
-
-      {/* Slim Raised Bezel Lip Framing the CRT Glass */}
-      <mesh position={[0, 0.435, 0.146]}>
-        <boxGeometry args={[0.825, 0.5, 0.018]} />
-        <meshStandardMaterial
-          color="#181512"
-          roughness={0.3}
-          metalness={0.22}
-          flatShading
-        />
-      </mesh>
-
-      {/* Glowing Live Monitor Screen Plane */}
       <mesh position={[0, SCREEN_LOCAL_Y, SCREEN_LOCAL_Z]}>
         <planeGeometry args={[SCREEN_W, SCREEN_H]} />
-        <meshBasicMaterial map={screenTex} />
+        {isOverheadDocs ? (
+          <meshStandardMaterial color="#161e1a" roughness={0.52} metalness={0.12} />
+        ) : (
+          <meshBasicMaterial map={screenTex} />
+        )}
       </mesh>
-
-      {/* Physical Metallic Nameplate: TCD-302 */}
-      <mesh position={[-0.31, 0.155, 0.152]}>
+      <mesh position={[-0.31, 0.157, 0.164]}>
         <planeGeometry args={[0.14, 0.032]} />
         <meshStandardMaterial
           map={nameplateTex}
-          metalness={0.65}
-          roughness={0.28}
+          metalness={0.25}
+          roughness={0.5}
         />
       </mesh>
-
-      {/* Power Indicator LED */}
-      <mesh position={[0.35, 0.155, 0.154]}>
-        <boxGeometry args={[0.024, 0.014, 0.008]} />
-        <meshBasicMaterial color={lensBroken ? '#ff66a8' : '#8fd68a'} />
+      <mesh position={[0.297, 0.158, 0.164]}>
+        <boxGeometry args={[0.191, 0.033, 0.005]} />
+        <meshStandardMaterial color="#53564a" roughness={0.78} flatShading />
       </mesh>
-      <pointLight
-        position={[0.35, 0.155, 0.18]}
-        intensity={lensBroken ? 0.32 : 0.16}
-        distance={0.28}
-        color={lensBroken ? '#ff66a8' : '#8fd68a'}
-      />
-
-      {/* Contrast / Brightness Knobs beside LED */}
-      <mesh position={[0.27, 0.155, 0.153]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.011, 0.011, 0.012, 8]} />
-        <meshStandardMaterial
-          color="#1f1c19"
-          roughness={0.4}
-          metalness={0.3}
-          flatShading
-        />
+      <mesh position={[0.346, 0.158, 0.168]}>
+        <boxGeometry args={[0.013, 0.008, 0.004]} />
+        <meshBasicMaterial color={lensBroken ? '#f797be' : '#89ad6e'} />
       </mesh>
-      <mesh position={[0.23, 0.155, 0.153]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.011, 0.011, 0.012, 8]} />
-        <meshStandardMaterial
-          color="#1f1c19"
-          roughness={0.4}
-          metalness={0.3}
-          flatShading
-        />
+      <mesh position={[0.373, 0.158, 0.17]}>
+        <boxGeometry args={[0.022, 0.016, 0.01]} />
+        <meshStandardMaterial color="#33352e" roughness={0.6} flatShading />
       </mesh>
+      {[0.227, 0.26, 0.293].map((x) => (
+        <mesh key={x} position={[x, 0.158, 0.17]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.008, 0.01, 0.01, 8]} />
+          <meshStandardMaterial color="#33352e" roughness={0.6} flatShading />
+        </mesh>
+      ))}
     </group>
   );
 };
@@ -792,88 +859,6 @@ const WorldDropBridge: React.FC<{
 };
 
 /* ============================================================================
-   3D PNEUMATIC CHUTE RECEIVER TUBE (Right Edge of Desk)
-   ============================================================================ */
-const PneumaticChute3D: React.FC<{
-  processing: boolean;
-  lang: Language;
-  interactionEnabled: boolean;
-  onSelect: () => void;
-  onHoverLabel?: (label: string | null) => void;
-}> = ({ processing, lang, interactionEnabled, onSelect, onHoverLabel }) => {
-  const [hovered, setHovered] = useState(false);
-  const bodyRef = useRef<THREE.Group>(null);
-
-  useFrame((state) => {
-    if (!bodyRef.current) return;
-    if (processing) {
-      const t = state.clock.elapsedTime;
-      bodyRef.current.position.x = 0.92 + Math.sin(t * 58) * 0.0025;
-      bodyRef.current.position.z = 0.14 + Math.cos(t * 48) * 0.0025;
-    } else {
-      bodyRef.current.position.x = 0.92;
-      bodyRef.current.position.z = 0.14;
-    }
-  });
-
-  return (
-    <group
-      ref={bodyRef}
-      position={[0.92, 0.76, 0.14]}
-      onPointerOver={(e: ThreeEvent<PointerEvent>) => {
-        e.stopPropagation();
-        if (!interactionEnabled) return;
-        setHovered(true);
-        onHoverLabel?.(lang === 'zh' ? '气动投递管' : 'Pneumatic Chute');
-        document.body.style.cursor = 'pointer';
-      }}
-      onPointerOut={(e: ThreeEvent<PointerEvent>) => {
-        e.stopPropagation();
-        setHovered(false);
-        if (interactionEnabled) onHoverLabel?.(null);
-        document.body.style.cursor = 'default';
-      }}
-      onClick={(e: ThreeEvent<MouseEvent>) => {
-        e.stopPropagation();
-        if (!interactionEnabled) return;
-        onSelect();
-      }}
-    >
-      {/* Heavy Steel Receiver Base */}
-      <mesh position={[0, 0.06, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.18, 0.12, 0.22]} />
-        <meshStandardMaterial
-          color={hovered ? '#4d534f' : '#353a37'}
-          roughness={0.55}
-          metalness={0.45}
-          flatShading
-        />
-      </mesh>
-      {/* Angled Intake Lip */}
-      <mesh position={[-0.07, 0.11, 0]} rotation={[0, 0, 0.35]} castShadow>
-        <boxGeometry args={[0.08, 0.04, 0.16]} />
-        <meshStandardMaterial color="#1d201e" roughness={0.7} metalness={0.4} flatShading />
-      </mesh>
-      {/* Brass Collar Ring */}
-      <mesh position={[0.01, 0.135, -0.02]}>
-        <cylinderGeometry args={[0.056, 0.056, 0.024, 10]} />
-        <meshStandardMaterial color="#9c8248" metalness={0.75} roughness={0.35} flatShading />
-      </mesh>
-      {/* Vertical Pneumatic Tube Extending Upward */}
-      <mesh position={[0.01, 0.56, -0.02]} castShadow>
-        <cylinderGeometry args={[0.046, 0.046, 0.84, 10]} />
-        <meshStandardMaterial color="#595e5b" metalness={0.62} roughness={0.42} flatShading />
-      </mesh>
-      {/* Status LED */}
-      <mesh position={[-0.091, 0.075, 0.06]}>
-        <boxGeometry args={[0.008, 0.014, 0.014]} />
-        <meshBasicMaterial color={processing ? '#f0b840' : '#6ee07c'} />
-      </mesh>
-    </group>
-  );
-};
-
-/* ============================================================================
    MAIN 3D DESK SCENE COMPONENT
    ============================================================================ */
 export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
@@ -893,6 +878,8 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   isTapePlaying,
   tapeInsertTrigger,
   isDeskLampOn,
+  seating = false,
+  photoPeelAt,
   activeDeskFiles,
   deskPropItems,
   magnifierOnDesk,
@@ -918,12 +905,41 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   onInspectCalendar,
   onToggleMarkerMode,
   onMarkTargetRedacted,
-  onPenBadgeChange,
   onHoverPropChange,
+  // New Track B Props
+  redactionHistory,
+  tagCards,
+  dossiers,
+  activeChuteOp,
+  discoveredCassettes,
+  loadedCassetteId,
+  tapeDeckLidOpen,
+  tapeTransport,
+  onAddRedactionStroke,
+  onUndoRedaction,
+  onDispenseTagCard,
+  onToggleTagCategory,
+  onMoveTagCard,
+  onDetachTagCard,
+  onSubmitDossier,
+  onInspectDossier,
+  sealedDossierHeld,
+  onMagnifierEvade,
+  onInspectStickyNote,
+  onEatDeskBiscuit,
+  onPocketDeskBiscuits,
+  onOpenManual,
+  onToggleTapeLid,
+  onSelectCassette,
+  onSetTapeTransport,
 }) => {
   const walnutTex = useMemo(() => createWalnutDeskTexture(), []);
+  const deskMatTex = useMemo(() => createDeskMatTexture(), []);
   const concreteTex = useMemo(() => createConcreteWallTexture(), []);
   const tileTex = useMemo(() => createBasementTileTexture(), []);
+
+  // Fallback internal hardcover manual state if parent doesn't supply onOpenManual
+  const [internalManualOpen, setInternalManualOpen] = useState(false);
 
   const showWorldPrompts = focusTarget === 'none';
   const isPropInspecting =
@@ -939,23 +955,56 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
     focusTarget === 'drawer_0' ||
     focusTarget === 'drawer_1' ||
     focusTarget === 'drawer_2';
+  const isOverheadDocs = focusTarget === 'desk_docs';
+  const isTapeDeckFocused = focusTarget === 'tape_deck';
 
+  // Only pause 3D loop when zoomed into 2D CRT monitor (NEVER pause during 3D desk_docs or tape_deck!)
   const [pause3DLoop, setPause3DLoop] = useState(false);
 
   useEffect(() => {
-    if (focusTarget === 'monitor' || focusTarget === 'desk_docs') {
+    if (focusTarget === 'monitor') {
       const timer = window.setTimeout(() => setPause3DLoop(true), 950);
       return () => window.clearTimeout(timer);
     }
     setPause3DLoop(false);
   }, [focusTarget]);
 
+  const effectiveChuteOp: ActiveChuteOp =
+    activeChuteOp !== undefined
+      ? activeChuteOp
+      : chuteProcessing
+      ? { kind: 'submission', docId: 'd101' }
+      : null;
+
+  const effectiveCassettes: CassetteId[] =
+    discoveredCassettes && discoveredCassettes.length > 0
+      ? discoveredCassettes
+      : ['tape_handover', 'tape_ambient'];
+
+  const effectiveLoadedCassette: CassetteId | null =
+    loadedCassetteId !== undefined ? loadedCassetteId : 'tape_handover';
+
+  const effectiveTapeTransport: TapeDeckTransportState =
+    tapeTransport ?? (isTapePlaying ? 'playing' : 'stopped');
+
+  const handleOpenManual = () => {
+    if (onOpenManual) {
+      onOpenManual();
+    } else {
+      setInternalManualOpen(true);
+    }
+  };
+
   return (
     <div
       className="three-canvas-container"
-      style={{ pointerEvents: focusTarget === 'desk_docs' ? 'none' : 'auto' }}
+      style={{ pointerEvents: 'auto' }}
       onContextMenu={(e) => {
         e.preventDefault();
+        if (internalManualOpen) {
+          setInternalManualOpen(false);
+          return;
+        }
         if (focusTarget === 'desk_docs' && markerMode) {
           onToggleMarkerMode();
           return;
@@ -966,12 +1015,15 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
       }}
     >
       <Canvas
-        frameloop={pause3DLoop ? 'demand' : 'always'}
-        shadows
+        frameloop={pause3DLoop && photoPeelAt == null ? 'demand' : 'always'}
+        shadows={{ type: THREE.PCFShadowMap }}
         dpr={[1, 1.5]}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
         camera={{ fov: 42, position: [0, 1.48, 2.12], near: 0.05, far: 20 }}
       >
+        <RetroDeskRenderer
+          mode={isOverheadDocs || focusTarget === 'monitor' ? 'reading' : isDeskIdle ? 'rest' : 'detail'}
+        />
         <color
           attach="background"
           args={[lensBroken ? '#241619' : '#151816']}
@@ -990,36 +1042,51 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         />
         <CameraController
           focusTarget={focusTarget}
+          seating={seating}
           screenOverlayRef={screenOverlayRef}
         />
         <OfficeAndDiscoLighting
           lensBroken={lensBroken}
           endingChoice={endingChoice}
           endingARedactedCount={endingARedactedCount}
-          brightness={brightness}
+          actStage={actStage}
+          isOverheadDocs={isOverheadDocs}
         />
 
         {/* Subtle Inspection Key Light when Holding 3D Prop */}
         {isPropInspecting && (
           <pointLight
             position={[0.15, 1.58, 1.98]}
-            intensity={1.15 * brightness}
+            intensity={0.75}
             distance={2.2}
-            color="#fff3dc"
+            decay={1.6}
+            color="#fff1d6"
           />
         )}
 
-        {/* Soft Raking Metallic Light when Dialing Padlock (zero blown-out glare) */}
+        {/* Warm Key Light Over Tape Deck & Cassette Rack Close-Up */}
+        {isTapeDeckFocused && (
+          <pointLight
+            position={[0.68, 1.32, 0.04]}
+            intensity={0.85}
+            distance={1.8}
+            decay={1.6}
+            color="#ffe8c6"
+          />
+        )}
+
+        {/* Soft Raking Metallic Light when Dialing Padlock */}
         {isLockFocused && (
           <pointLight
             position={[
-              -1.18,
-              focusTarget === 'lock_drawer_1' ? 0.74 : 0.34,
-              0.44,
+              -1.02,
+              focusTarget === 'lock_drawer_1' ? 0.73 : 0.33,
+              0.52,
             ]}
-            intensity={0.42 * brightness}
-            distance={0.9}
-            color="#ffe8c4"
+            intensity={0.55}
+            distance={1.1}
+            decay={1.6}
+            color="#ffebc8"
           />
         )}
 
@@ -1027,23 +1094,19 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         {isDrawerInspecting && (
           <pointLight
             position={[
-              -1.08,
-              focusTarget === 'drawer_0'
-                ? 1.32
-                : focusTarget === 'drawer_1'
-                ? 0.92
-                : 0.52,
-              0.46,
+              -1.02,
+              (focusTarget === 'drawer_0' ? 0.94 : focusTarget === 'drawer_1' ? 0.54 : 0.14) + 0.52,
+              0.62,
             ]}
-            intensity={1.25 * brightness}
-            distance={1.4}
-            color="#fff4de"
+            intensity={0.42}
+            distance={1.5}
+            decay={1.6}
+            color="#f5ead4"
           />
         )}
 
-        {/* GROUNDED BASEMENT ROOM ENCLOSURE (Exit 8 Institutional Realism) */}
+        {/* GROUNDED BASEMENT ROOM ENCLOSURE */}
         <group>
-          {/* Tiled Concrete Basement Floor */}
           <mesh
             position={[0, 0, 0]}
             rotation={[-Math.PI / 2, 0, 0]}
@@ -1056,8 +1119,6 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
               roughness={0.88}
             />
           </mesh>
-
-          {/* Back Institutional Plaster/Cinderblock Wall */}
           <mesh position={[0, 1.65, -1.78]} receiveShadow>
             <planeGeometry args={[8, 3.6]} />
             <meshStandardMaterial
@@ -1066,8 +1127,6 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
               roughness={0.92}
             />
           </mesh>
-
-          {/* Left Basement Side Wall */}
           <mesh
             position={[-2.25, 1.65, 0.2]}
             rotation={[0, Math.PI / 2, 0]}
@@ -1080,8 +1139,6 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
               roughness={0.92}
             />
           </mesh>
-
-          {/* Overhead Fluorescent Fixture Housing */}
           <group position={[0.05, 2.75, 0.2]}>
             <mesh>
               <boxGeometry args={[1.15, 0.05, 0.22]} />
@@ -1096,9 +1153,9 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           </group>
         </group>
 
-        {/* STATIC 3D WALNUT DESK (Shifted slightly right to give Cabinet clear space) */}
+        {/* STATIC 3D WALNUT DESK & TEXTURED ARCHIVAL LEATHER DESK MAT */}
         <group>
-          {/* Main Walnut Desk Tabletop: x in [-0.84, +1.12] */}
+          {/* Main Walnut Desk Tabletop: x in [-0.84, +1.12], z in [-0.55, +0.65] */}
           <mesh position={[0.14, 0.725, 0.05]} receiveShadow castShadow>
             <boxGeometry args={[1.96, 0.07, 1.2]} />
             <meshStandardMaterial
@@ -1108,10 +1165,18 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
               flatShading
             />
           </mesh>
+          <mesh position={[0.14, 0.733, 0.65]} receiveShadow>
+            <boxGeometry args={[1.96, 0.034, 0.008]} />
+            <meshStandardMaterial map={walnutTex} color="#bfa388" roughness={0.67} />
+          </mesh>
 
-          {/* Dark Matte Desk Pad (clickable to enter Overhead Desk view) */}
+          {/* Textured Dark-Green Archival Leather Desk Mat */}
+          <mesh position={[0.08, 0.7615, 0.29]} receiveShadow>
+            <boxGeometry args={[1.213, 0.003, 0.633]} />
+            <meshStandardMaterial color="#161d17" roughness={0.91} />
+          </mesh>
           <mesh
-            position={[0.06, 0.763, 0.14]}
+            position={[0.08, 0.763, 0.29]}
             receiveShadow
             onPointerOver={(e: ThreeEvent<PointerEvent>) => {
               if (!isDeskIdle) return;
@@ -1130,34 +1195,8 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
               onSelectFocus('desk_docs');
             }}
           >
-            <boxGeometry args={[1.42, 0.006, 0.82]} />
-            <meshStandardMaterial color="#161412" roughness={0.85} flatShading />
-          </mesh>
-
-          {/* Stable 3D Arthur Yellow Sticky Note on Left Side of Desk Mat */}
-          <mesh
-            position={[-0.44, 0.769, 0.18]}
-            rotation={[-Math.PI / 2, 0, -0.08]}
-            receiveShadow
-            onPointerOver={(e: ThreeEvent<PointerEvent>) => {
-              if (!isDeskIdle) return;
-              e.stopPropagation();
-              onHoverPropChange(lang === 'zh' ? 'Arthur 的便签' : "Arthur's Sticky Note");
-              document.body.style.cursor = 'pointer';
-            }}
-            onPointerOut={(e: ThreeEvent<PointerEvent>) => {
-              e.stopPropagation();
-              if (isDeskIdle) onHoverPropChange(null);
-              document.body.style.cursor = 'default';
-            }}
-            onClick={(e: ThreeEvent<MouseEvent>) => {
-              if (!isDeskIdle) return;
-              e.stopPropagation();
-              onSelectFocus('desk_docs');
-            }}
-          >
-            <planeGeometry args={[0.085, 0.085]} />
-            <meshStandardMaterial color="#eadb89" roughness={0.88} />
+            <boxGeometry args={[1.2, 0.006, 0.62]} />
+            <meshStandardMaterial map={deskMatTex} roughness={0.82} />
           </mesh>
 
           {/* Left & Right Desk Drawer Pedestals */}
@@ -1169,9 +1208,25 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             <boxGeometry args={[0.46, 0.69, 1.08]} />
             <meshStandardMaterial map={walnutTex} roughness={0.82} flatShading />
           </mesh>
+          {[-0.64, 0.86].map((x) => (
+            <group key={x} position={[x, 0, 0.597]}>
+              {[0.20, 0.48].map((y) => (
+                <group key={y} position={[0, y, 0]}>
+                  <mesh receiveShadow>
+                    <boxGeometry args={[0.38, 0.255, 0.023]} />
+                    <meshStandardMaterial map={walnutTex} color="#bda688" roughness={0.74} />
+                  </mesh>
+                  <mesh position={[0, 0.064, 0.028]}>
+                    <boxGeometry args={[0.114, 0.017, 0.036]} />
+                    <meshStandardMaterial color="#414039" metalness={0.45} roughness={0.53} />
+                  </mesh>
+                </group>
+              ))}
+            </group>
+          ))}
         </group>
 
-        {/* INSTITUTIONAL GREEN 3-TIER METAL FILING CABINET + CABINET-TOP CLUTTER & PLANT */}
+        {/* INSTITUTIONAL GREEN 3-TIER METAL FILING CABINET (POPULATED DRAWER #1) */}
         <FilingCabinetMesh
           position={[-1.15, 0, -0.06]}
           rotation={[0, 0.08, 0]}
@@ -1217,19 +1272,19 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           endingARedactedCount={endingARedactedCount}
           lang={lang}
           isFocused={focusTarget === 'monitor'}
+          isOverheadDocs={isOverheadDocs}
           interactionEnabled={isDeskIdle}
           onFocusMonitor={() => onSelectFocus('monitor')}
           onExitFocus={() => onSelectFocus('none')}
           onHoverLabel={onHoverPropChange}
         />
 
-        {/* FOCUSED VINTAGE DESK LAMP (Back-Left Desk Corner) */}
+        {/* FOCUSED VINTAGE DESK LAMP (Back-Left Desk Corner, Illuminates Overhead Mat) */}
         <VintageDeskLampMesh
           position={[-0.73, 0.76, -0.35]}
           rotation={[0, 0.08, 0]}
           isOn={isDeskLampOn}
-          lensBroken={lensBroken}
-          brightness={brightness}
+          isOverheadDocs={isOverheadDocs}
           lang={lang}
           showWorldPrompt={showWorldPrompts}
           interactionEnabled={isDeskIdle}
@@ -1237,9 +1292,9 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           onHoverLabel={onHoverPropChange}
         />
 
-        {/* LOOPING-TIME DESK CALENDAR (11/13) */}
+        {/* 2583 DESK CALENDAR (NOV 2583 · DAY 13 CIRCLED IN RED INK — CLEAR OF CRT BEZEL) */}
         <DeskCalendarMesh
-          position={[0.56, 0.76, -0.26]}
+          position={[0.57, 0.76, -0.12]}
           rotation={[0, -0.24, 0]}
           lang={lang}
           showWorldPrompt={showWorldPrompts}
@@ -1248,128 +1303,36 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           onHoverLabel={onHoverPropChange}
         />
 
-        {/* 3D PNEUMATIC CHUTE RECEIVER ON RIGHT EDGE OF DESK */}
-        <PneumaticChute3D
-          processing={chuteProcessing}
-          lang={lang}
-          interactionEnabled={isDeskIdle}
-          onSelect={() => onSelectFocus('desk_docs')}
-          onHoverLabel={onHoverPropChange}
-        />
-
-        {/* LITTLE REED BISCUITS PACK (6/10) ON FRONT-LEFT DESK MAT */}
-        {deskBiscuitsCount > 0 && (
-          <group
-            position={[-0.44, 0.774, 0.36]}
-            rotation={[0, 0.18, 0]}
-            onPointerOver={(e: ThreeEvent<PointerEvent>) => {
-              if (!isDeskIdle) return;
-              e.stopPropagation();
-              onHoverPropChange(lang === 'zh' ? '小芦苇饼干' : 'Little Reed Biscuits');
-              document.body.style.cursor = 'pointer';
-            }}
-            onPointerOut={(e: ThreeEvent<PointerEvent>) => {
-              e.stopPropagation();
-              if (isDeskIdle) onHoverPropChange(null);
-              document.body.style.cursor = 'default';
-            }}
-            onClick={(e: ThreeEvent<MouseEvent>) => {
-              if (!isDeskIdle) return;
-              e.stopPropagation();
-              onSelectFocus('desk_docs');
-            }}
-          >
-            <mesh castShadow receiveShadow>
-              <boxGeometry args={[0.11, 0.022, 0.076]} />
-              <meshStandardMaterial color="#d8c398" roughness={0.78} flatShading />
-            </mesh>
-            <mesh position={[0, 0.012, -0.02]}>
-              <boxGeometry args={[0.106, 0.002, 0.026]} />
-              <meshStandardMaterial color="#2b425c" roughness={0.65} flatShading />
-            </mesh>
-          </group>
-        )}
-
-        {/* PHYSICAL FAMILY PHOTOGRAPH ON DESK MAT */}
-        <group
-          position={[-0.14, 0.771, 0.33]}
-          rotation={[0, -0.14, 0]}
-          onPointerOver={(e: ThreeEvent<PointerEvent>) => {
-            if (!isDeskIdle) return;
-            e.stopPropagation();
-            onHoverPropChange(lang === 'zh' ? '家庭合影' : 'Family Photograph');
-            document.body.style.cursor = 'pointer';
-          }}
-          onPointerOut={(e: ThreeEvent<PointerEvent>) => {
-            e.stopPropagation();
-            if (isDeskIdle) onHoverPropChange(null);
-            document.body.style.cursor = 'default';
-          }}
-          onClick={(e: ThreeEvent<MouseEvent>) => {
-            if (!isDeskIdle) return;
-            e.stopPropagation();
-            onSelectFocus('desk_docs');
-          }}
-        >
-          <mesh castShadow receiveShadow>
-            <boxGeometry args={[0.115, 0.004, 0.135]} />
-            <meshStandardMaterial color="#dfd6c3" roughness={0.75} flatShading />
-          </mesh>
-          <mesh position={[0, 0.003, -0.01]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[0.095, 0.092]} />
-            <meshStandardMaterial color="#3b332b" roughness={0.6} />
-          </mesh>
-          {/* Glossy black physical paint over left face */}
-          <mesh position={[-0.024, 0.0038, -0.024]}>
-            <cylinderGeometry args={[0.014, 0.016, 0.001, 8]} />
-            <meshStandardMaterial color="#090808" roughness={0.18} metalness={0.15} />
-          </mesh>
-        </group>
-
-        {/* PLACED 3D MAGNIFYING GLASS ON DESK MAT */}
-        {magnifierOnDesk && (
-          <group
-            position={[-0.26, 0.768, 0.24]}
-            rotation={[0, 0.55, 0]}
-            onPointerOver={(e: ThreeEvent<PointerEvent>) => {
-              if (!isDeskIdle) return;
-              e.stopPropagation();
-              onHoverPropChange(lang === 'zh' ? '放大镜' : 'Magnifying Glass');
-              document.body.style.cursor = 'pointer';
-            }}
-            onPointerOut={(e: ThreeEvent<PointerEvent>) => {
-              e.stopPropagation();
-              if (isDeskIdle) onHoverPropChange(null);
-              document.body.style.cursor = 'default';
-            }}
-            onClick={(e: ThreeEvent<MouseEvent>) => {
-              if (!isDeskIdle) return;
-              e.stopPropagation();
-              onSelectFocus('desk_docs');
-            }}
-          >
-            <MagnifyingGlassMesh />
-          </group>
-        )}
-
-        {/* DESKTOP LOW-POLY CASSETTE TAPE RECORDER (Back-Right Desk Corner) */}
-        <TapeRecorderMesh
+        {/* INTERACTIVE MULTI-CASSETTE TAPE DECK + SIDE RACK (Back-Right Desk Corner) */}
+        <TapeDeckCloseup3D
           position={[0.82, 0.76, -0.32]}
           rotation={[0, -0.28, 0]}
-          isTapePlaying={isTapePlaying}
-          lensBroken={lensBroken}
           lang={lang}
-          showWorldPrompt={showWorldPrompts}
-          interactionEnabled={isDeskIdle}
+          lensBroken={lensBroken}
+          isDeskIdle={isDeskIdle}
+          isFocused={isTapeDeckFocused}
+          discoveredCassettes={effectiveCassettes}
+          loadedCassetteId={effectiveLoadedCassette}
+          tapeDeckLidOpen={Boolean(tapeDeckLidOpen)}
+          tapeTransport={effectiveTapeTransport}
           insertAnimTrigger={tapeInsertTrigger}
+          onFocusTapeDeck={() => onSelectFocus('tape_deck')}
+          onToggleTapeLid={() => onToggleTapeLid?.()}
+          onSelectCassette={(id) => onSelectCassette?.(id)}
+          onSetTapeTransport={(st) => {
+            if (onSetTapeTransport) {
+              onSetTapeTransport(st);
+            } else {
+              onToggleTape();
+            }
+          }}
           onCassetteInsertComplete={onCassetteInsertComplete}
-          onToggleTape={onToggleTape}
           onHoverLabel={onHoverPropChange}
         />
 
-        {/* DESK PROPS (360° ORBIT + BOUNDED SCROLL ZOOM) */}
+        {/* DESK PROPS (360° ORBIT + BOUNDED SCROLL ZOOM — PERIMETER FRAMING) */}
         <InteractableProp
-          restPosition={[-0.64, 0.766, 0.1]}
+          restPosition={[-0.73, 0.766, -0.02]}
           restRotation={[0, 0.28, 0]}
           showWorldPrompt={showWorldPrompts}
           inspectPosition={[0, 1.31, 1.42]}
@@ -1392,7 +1355,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         </InteractableProp>
 
         <InteractableProp
-          restPosition={[0.46, 0.766, 0.43]}
+          restPosition={[0.96, 0.766, 0.48]}
           restRotation={[0, -0.45, 0]}
           showWorldPrompt={showWorldPrompts}
           inspectPosition={[0, 1.31, 1.46]}
@@ -1414,7 +1377,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
 
         {deskPropItems.includes('prop_stamp') && (
           <InteractableProp
-            restPosition={[-0.02, 0.766, 0.44]}
+            restPosition={[-0.02, 0.766, 0.56]}
             restRotation={[0, 0.25, 0]}
             showWorldPrompt={showWorldPrompts}
             inspectRotation={[0.35, -0.2, 0]}
@@ -1436,24 +1399,55 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           </InteractableProp>
         )}
 
-        {/* TRUE 3D DESK WORKBENCH: 3D PAPERS, PEN & STICKY NOTES */}
+        {/* AUTHORITATIVE TRUE 3D CHAPTER 01 ARCHIVAL DESK WORKBENCH */}
         <DeskWorkbench3D
+          key={actStage}
           lang={lang}
+          actStage={actStage}
+          photoPeelAt={photoPeelAt}
           activeDeskFiles={activeDeskFiles}
-          hasMagnifierOnDesk={false}
+          hasMagnifierOnDesk={magnifierOnDesk}
+          deskBiscuitsCount={deskBiscuitsCount}
           isDeskIdle={isDeskIdle}
-          isOverheadDocs={false}
-          isMagnifierFocused={false}
+          isOverheadDocs={isOverheadDocs}
+          isMagnifierFocused={focusTarget === 'prop_magnifier'}
           markerMode={markerMode}
           redactedTargets={redactedTargets}
+          redactionHistory={redactionHistory}
+          tagCards={tagCards}
+          dossiers={dossiers}
+          activeChuteOp={effectiveChuteOp}
           onEnterDocsFocus={() => onSelectFocus('desk_docs')}
           onFocusMagnifier={() => onSelectFocus('desk_docs')}
           onToggleMarkerMode={onToggleMarkerMode}
           onMarkTargetRedacted={onMarkTargetRedacted}
-          onPenBadgeChange={onPenBadgeChange}
           onHoverLabel={onHoverPropChange}
+          onAddRedactionStroke={onAddRedactionStroke}
+          onUndoRedaction={onUndoRedaction}
+          onDispenseTagCard={onDispenseTagCard}
+          onToggleTagCategory={onToggleTagCategory}
+          onMoveTagCard={onMoveTagCard}
+          onDetachTagCard={onDetachTagCard}
+          onSubmitDossier={onSubmitDossier}
+          onInspectDossier={onInspectDossier}
+          sealedDossierHeld={sealedDossierHeld}
+          onMagnifierEvade={onMagnifierEvade}
+          onInspectStickyNote={onInspectStickyNote}
+          onEatDeskBiscuit={onEatDeskBiscuit}
+          onPocketDeskBiscuits={onPocketDeskBiscuits}
+          onOpenManual={handleOpenManual}
         />
       </Canvas>
+
+      {/* Fallback Slide-Out Hardcover Employee Manual (when parent doesn't supply onOpenManual) */}
+      {!onOpenManual && (
+        <EmployeeManualDrawer
+          lang={lang}
+          isOpen={internalManualOpen}
+          onSetOpen={setInternalManualOpen}
+          hideSpineTab
+        />
+      )}
     </div>
   );
 });

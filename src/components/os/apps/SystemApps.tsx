@@ -1,198 +1,21 @@
 import React, { useEffect, useState } from 'react';
+import { getCampaignScript } from '../../../data/campaignScript';
 import { ActStage, Language } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
-import { RECYCLE_FRAGMENTS } from '../osData';
 
-/* ============================================================================
-   1. RECYCLE.BIN — #209 ARTHUR CORRUPTED FRAGMENTS + BREATHING ERROR DIALOG
-   ============================================================================ */
-interface RecycleBinAppProps {
-  lang: Language;
-  actStage: ActStage;
-  onDiscoverAnomaly: (key: string, subtitle?: string) => void;
-}
-
-const ACT3_MUNDANE_TEMP_FILES = [
-  {
-    id: 'temp_notes',
-    filename: 'MEETING_NOTES_OLD.TMP',
-    origin: 'C:\\302\\TEMP\\',
-    size: '0.8 KB',
-    deletedAt: 'FRI 14:20',
-    bodyZh: '周会纪要草稿：\n- 本周五茶水间补充燕麦曲奇\n- #302 获评年度微笑模范工位，请按时领奖。',
-    bodyEn: 'Staff Meeting Notes:\n- Restock oat cookies in Sector B pantry Friday\n- Desk #302 awarded Annual Smile Award.',
-  },
-  {
-    id: 'temp_poster',
-    filename: 'POSTER_DRAFT_BAK.TXT',
-    origin: 'C:\\302\\TEMP\\',
-    size: '1.2 KB',
-    deletedAt: 'FRI 16:05',
-    bodyZh: '模范科室宣传栏草稿：\n“每一天都是全新的一天，保持微笑，用心服务！”',
-    bodyEn: 'Bulletin Board Poster Draft:\n"Every day is a brand-new day — keep smiling and serve with care!"',
-  },
-];
-
-export const RecycleBinApp: React.FC<RecycleBinAppProps> = ({
-  lang,
-  actStage,
-  onDiscoverAnomaly,
-}) => {
-  const isSunnyAct3 = actStage === 3;
-  const items = isSunnyAct3 ? ACT3_MUNDANE_TEMP_FILES : RECYCLE_FRAGMENTS;
-  const [selectedId, setSelectedId] = useState<string>(items[0].id);
-  const [showDialog, setShowDialog] = useState<boolean>(false);
-
-  useEffect(() => {
-    setSelectedId(items[0].id);
-    setShowDialog(false);
-  }, [isSunnyAct3]);
-
-  const selected = items.find((f) => f.id === selectedId) ?? items[0];
-
-  const handleEmptyBin = () => {
-    if (isSunnyAct3) {
-      soundEngine.playKeyClick();
-      setShowDialog(true);
-      return;
-    }
-    soundEngine.playGlitch();
-    setShowDialog(true);
-    onDiscoverAnomaly(
-      'recycle_empty_denied',
-      lang === 'zh'
-        ? '“目标仍在呼吸”……系统说 #209 还在里面呼吸？'
-        : '"TARGET IS STILL BREATHING"... the system says #209 is still alive inside.'
-    );
-  };
-
-  return (
-    <div className="os-recycle">
-      <div className="os-recycle-toolbar">
-        <span>
-          {isSunnyAct3
-            ? lang === 'zh'
-              ? `临时草稿：${items.length} 项（可随时整理）`
-              : `TEMP DRAFTS: ${items.length} ITEM(S)`
-            : lang === 'zh'
-            ? `已拦截碎片：${items.length} 项（来源：#209 Arthur）`
-            : `CONTAINED FRAGMENTS: ${items.length} (OWNER: #209 ARTHUR)`}
-        </span>
-        <button
-          type="button"
-          className={`os-retro-btn ${
-            isSunnyAct3 ? 'os-btn-primary' : 'os-btn-danger-sm'
-          }`}
-          onClick={handleEmptyBin}
-        >
-          {lang === 'zh' ? '[ 清空回收站 ]' : '[ Empty Recycle Bin ]'}
-        </button>
-      </div>
-
-      <div className="os-split-explorer">
-        <aside className="os-file-sidebar">
-          <div className="os-file-list">
-            {items.map((frag) => (
-              <button
-                key={frag.id}
-                type="button"
-                className={`os-file-item ${
-                  frag.id === selectedId ? 'selected' : ''
-                }`}
-                onClick={() => {
-                  soundEngine.playKeyClick();
-                  setSelectedId(frag.id);
-                  if (!isSunnyAct3) {
-                    onDiscoverAnomaly(`recycle_read_${frag.id}`);
-                  }
-                }}
-              >
-                <span className="os-file-name">{frag.filename}</span>
-                <span className="os-file-meta">
-                  {frag.size} · {frag.deletedAt}
-                </span>
-              </button>
-            ))}
-          </div>
-        </aside>
-
-        <div className="os-doc-viewer">
-          <div className="os-viewer-toolbar">
-            <span>{selected.origin + selected.filename}</span>
-            <span>{isSunnyAct3 ? '[TEMP_DRAFT]' : '[CORRUPTED]'}</span>
-          </div>
-          <pre className="os-doc-pre">
-            {lang === 'zh' ? selected.bodyZh : selected.bodyEn}
-          </pre>
-        </div>
-      </div>
-
-      {showDialog && (
-        <div className="os-modal-scrim" role="alertdialog" aria-modal="true">
-          <div className={`os-error-dialog ${isSunnyAct3 ? 'os-info-dialog' : ''}`}>
-            <div className="os-error-titlebar">
-              <span>
-                {isSunnyAct3
-                  ? 'TCD-OS // DISK CLEANUP'
-                  : 'TCD-OS KERNEL ERROR 0x209'}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playKeyClick();
-                  setShowDialog(false);
-                }}
-              >
-                ×
-              </button>
-            </div>
-            <div className="os-error-body">
-              {isSunnyAct3 ? (
-                <>
-                  <div className="os-info-code">
-                    {lang === 'zh'
-                      ? '★ 回收站已整理完毕！'
-                      : '★ RECYCLE BIN IS CLEAN & UP TO DATE!'}
-                  </div>
-                  <p>
-                    {lang === 'zh'
-                      ? '所有过期草稿已安全归档，系统磁盘空间充足。祝您今天工作愉快！'
-                      : 'Temporary drafts have been neatly tidied away. Plenty of disk space remains!'}
-                  </p>
-                </>
-              ) : (
-                <>
-                  <div className="os-error-code">
-                    [ACCESS DENIED: TARGET IS STILL BREATHING]
-                  </div>
-                  <p>
-                    {lang === 'zh'
-                      ? '拒绝访问：目标仍在呼吸。无法清除 #209 (Arthur) 的关联残片——文件句柄正被【第 3 号档案柜】持续占用。'
-                      : 'Cannot purge #209 (Arthur) fragments — file handle is actively held by CABINET #3.'}
-                  </p>
-                </>
-              )}
-              <button
-                type="button"
-                className="os-retro-btn os-btn-primary"
-                onClick={() => {
-                  soundEngine.playKeyClick();
-                  setShowDialog(false);
-                }}
-              >
-                {lang === 'zh' ? '[ 确定 ]' : '[ OK ]'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+export function RecycleBinApp({ lang, actStage }: { lang: Language; actStage: ActStage }) {
+  const [emptied, setEmptied] = useState(false);
+  const slips = getCampaignScript(lang).pneumaticSlips;
+  return <div className="os-recycle">
+    <div className="os-recycle-toolbar">
+      <span>{lang === 'zh' ? '回收站' : 'Recycle Bin'}</span>
+      <button type="button" className="os-retro-btn" onClick={() => { soundEngine.playKeyClick(); setEmptied(true); }}>
+        {lang === 'zh' ? '清空' : 'Empty'}
+      </button>
     </div>
-  );
-};
-
-/* ============================================================================
-   2. C:\302 — LOW-LEVEL SYSTEM MONITOR WITH REAL VIEWPORT & SESSION TELEMETRY
-   ============================================================================ */
+    {!emptied && actStage >= 2 && <div className="os-doc-pre"><p>{actStage === 2 ? slips.excessive_redaction.stage2AbnormalText : slips.excessive_redaction.stage3ColdText}</p></div>}
+  </div>;
+}
 interface SysMonAppProps {
   lang: Language;
   actStage: ActStage;
@@ -243,8 +66,20 @@ export const SysMonApp: React.FC<SysMonAppProps> = ({
   return (
     <div className="os-sysmon">
       <div className="os-sysmon-head">
-        <span>C:\302\SYSMON.SYS // KERNEL v1.84</span>
-        <span>{isSunnyAct3 ? 'STATUS: OPTIMAL ★' : `ACT_STAGE: 0${actStage}`}</span>
+        <span>
+          {lang === 'zh'
+            ? '系统监视器 · TCD-OS 2.3 内核'
+            : 'SYSTEM MONITOR · TCD-OS 2.3 KERNEL'}
+        </span>
+        <span>
+          {isSunnyAct3
+            ? lang === 'zh'
+              ? '状态：运行极佳 ★'
+              : 'STATUS: OPTIMAL ★'
+            : lang === 'zh'
+            ? `班次阶段：0${actStage}`
+            : `SHIFT PHASE: 0${actStage}`}
+        </span>
       </div>
 
       {isSunnyAct3 && (
@@ -259,7 +94,11 @@ export const SysMonApp: React.FC<SysMonAppProps> = ({
 
       {actStage >= 4 && (
         <div className="os-observer-alert">
-          <strong>[EXTERNAL OBSERVER DETECTED]</strong>
+          <strong>
+            {lang === 'zh'
+              ? '[检测到外部观测者]'
+              : '[EXTERNAL OBSERVER DETECTED]'}
+          </strong>
           <span>
             {lang === 'zh'
               ? '检测到屏幕玻璃外侧存在实时观测会话'
@@ -275,7 +114,7 @@ export const SysMonApp: React.FC<SysMonAppProps> = ({
           </div>
           <div className="os-sysmon-line">C:\302 .......... 640K OK</div>
           <div className="os-sysmon-line">
-            CABINET_03 ......{' '}
+            {lang === 'zh' ? '档案柜' : 'FILING CABINET'} ......{' '}
             {isSunnyAct3 ? 'NEAT & TIDY' : actStage >= 4 ? 'TEMP: 36.8°C' : 'LOCKED'}
           </div>
           <div className="os-sysmon-line">

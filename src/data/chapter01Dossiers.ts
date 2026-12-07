@@ -61,15 +61,15 @@ export const DOSSIER_H = 372;
 export const CH01_DOSSIERS: Record<Ch01DocId, Ch01DossierSpec> = {
   d101: {
     id: 'd101',
-    code: '表 84-101',
+    code: '表 83-101',
     stampZh: '配给台账',
     stampEn: 'RATION FORM',
     titleZh: '地下 B 区月度配给核销表',
     titleEn: 'Sector B Monthly Ration Ledger',
-    departmentZh: '市政配给与仓储科',
-    departmentEn: 'Municipal Supply & Storage',
-    dateZh: '1984.11.11',
-    dateEn: '1984-11-11',
+    departmentZh: '西区配给科',
+    departmentEn: 'West Sector Supply Unit',
+    dateZh: '2583.11.11',
+    dateEn: '2583-11-11',
     lines: [
       {
         id: 'd101_l1',
@@ -80,7 +80,7 @@ export const CH01_DOSSIERS: Record<Ch01DocId, Ch01DossierSpec> = {
       },
       {
         id: 'd101_l2',
-        labelZh: '军用罐头',
+        labelZh: '配给罐头',
         labelEn: 'Canned Rations',
         valueZh: '240 听（第三批）',
         valueEn: '240 tins (Batch 3)',
@@ -97,31 +97,31 @@ export const CH01_DOSSIERS: Record<Ch01DocId, Ch01DossierSpec> = {
     footnoteEn: 'Filing Copy · Sub-Level 2 Archive',
     requiredCategory: 'figures',
     creditReward: 2,
-    requiredRegions: [{ x: 24, y: 136, w: 236, h: 38 }],
+    requiredRegions: [{ x: 18, y: 174, w: 244, h: 40 }],
     discretionaryRegions: [],
     safeRegions: [
-      { x: 24, y: 96, w: 236, h: 36 },
-      { x: 24, y: 176, w: 236, h: 36 },
+      { x: 18, y: 124, w: 244, h: 38 },
+      { x: 18, y: 224, w: 244, h: 38 },
     ],
   },
   d102: {
     id: 'd102',
-    code: '表 84-102',
+    code: '表 83-102',
     stampZh: '排班纪要',
     stampEn: 'SHIFT FORM',
     titleZh: '设备检修与夜班值守排表',
     titleEn: 'Maintenance & Night Shift Schedule',
-    departmentZh: '后勤工程与排班处',
-    departmentEn: 'Facilities & Scheduling',
-    dateZh: '1984.11.12',
-    dateEn: '1984-11-12',
+    departmentZh: 'B区设施科',
+    departmentEn: 'Sector B Facilities Unit',
+    dateZh: '2583.11.12',
+    dateEn: '2583-11-12',
     lines: [
       {
         id: 'd102_l1',
         labelZh: '锅炉排气检修',
         labelEn: 'Boiler Exhaust Check',
-        valueZh: '1984年11月12日 02:00',
-        valueEn: 'Nov 12, 1984 02:00',
+        valueZh: '2583年11月12日 02:00',
+        valueEn: 'Nov 12, 2583 02:00',
       },
       {
         id: 'd102_l2',
@@ -134,54 +134,54 @@ export const CH01_DOSSIERS: Record<Ch01DocId, Ch01DossierSpec> = {
         id: 'd102_l3',
         labelZh: '当值复核文员',
         labelEn: 'Duty Clerk',
-        valueZh: 'E. Kowalski',
+        valueZh: '科瓦尔斯基',
         valueEn: 'E. Kowalski',
       },
       {
         id: 'd102_arthur',
-        labelZh: '附注（Arthur）',
+        labelZh: '附注（亚瑟）',
         labelEn: 'Note (Arthur)',
-        valueZh: '暖气管昨晚又响了一夜，像楼上有人来回走，可上面早就空了。',
-        valueEn: 'Pipes knocked all night like pacing upstairs, though that floor is empty.',
+        valueZh: '凌晨两点暖气管连响了两下，总比上周二冻得敲牙强。顺便跟配给科说一声，新批次罐装咖啡喝着像泡软的硬纸板。',
+        valueEn: 'Radiator clanked twice at 2 a.m.—still beats freezing last Tuesday. Tell Supply the new coffee tastes like wet cardboard.',
         isDiscretionary: true,
       },
     ],
-    footnoteZh: '存档联 · 市政档案处签发',
-    footnoteEn: 'Filing Copy · Municipal Archives',
+    footnoteZh: '存档联 · 综合档案更正署签发',
+    footnoteEn: 'Filing Copy · General Archive & Correction Office',
     requiredCategory: 'dates',
     creditReward: 2,
-    requiredRegions: [{ x: 24, y: 96, w: 236, h: 38 }],
-    discretionaryRegions: [{ x: 24, y: 216, w: 236, h: 56 }],
+    requiredRegions: [{ x: 18, y: 124, w: 244, h: 40 }],
+    discretionaryRegions: [{ x: 18, y: 266, w: 244, h: 56 }],
     safeRegions: [
-      { x: 24, y: 136, w: 236, h: 36 },
-      { x: 24, y: 176, w: 236, h: 36 },
+      { x: 18, y: 172, w: 244, h: 36 },
+      { x: 18, y: 218, w: 244, h: 36 },
     ],
   },
   d103: {
     id: 'd103',
-    code: '表 84-103',
+    code: '表 83-103',
     stampZh: '人事名录',
     stampEn: 'ROSTER FORM',
     titleZh: '夜班人事名录与权限备案表',
     titleEn: 'Personnel Duty & Clearance Roll',
-    departmentZh: '市政人事与档案总署',
-    departmentEn: 'Personnel & Archive Directorate',
-    dateZh: '1984.11.13',
-    dateEn: '1984-11-13',
+    departmentZh: '综合档案更正署',
+    departmentEn: 'General Archive & Correction Office',
+    dateZh: '2583.11.13',
+    dateEn: '2583-11-13',
     lines: [
       {
         id: 'd103_l1',
-        labelZh: 'B 区值班主管',
+        labelZh: 'B区值班主管',
         labelEn: 'Night Supervisor',
-        valueZh: 'H. Lindqvist（在岗）',
+        valueZh: '林德奎斯特（在岗）',
         valueEn: 'H. Lindqvist (Active)',
       },
       {
         id: 'd103_l2',
         labelZh: '通行许可编号',
         labelEn: 'Clearance Permit',
-        valueZh: 'CL-1984-B2',
-        valueEn: 'CL-1984-B2',
+        valueZh: 'CL-2583-B2',
+        valueEn: 'CL-2583-B2',
       },
       {
         id: 'd103_l3',
@@ -191,15 +191,15 @@ export const CH01_DOSSIERS: Record<Ch01DocId, Ch01DossierSpec> = {
         valueEn: 'Logged on Duty',
       },
     ],
-    footnoteZh: '存档联 · 人事总署备案',
-    footnoteEn: 'Filing Copy · Personnel Registry',
+    footnoteZh: '存档联 · 综合档案更正署备案',
+    footnoteEn: 'Filing Copy · General Archive & Correction Office',
     requiredCategory: 'personnel',
     creditReward: 2,
-    requiredRegions: [{ x: 24, y: 96, w: 236, h: 38 }],
+    requiredRegions: [{ x: 18, y: 124, w: 244, h: 40 }],
     discretionaryRegions: [],
     safeRegions: [
-      { x: 24, y: 136, w: 236, h: 36 },
-      { x: 24, y: 176, w: 236, h: 36 },
+      { x: 18, y: 174, w: 244, h: 38 },
+      { x: 18, y: 224, w: 244, h: 38 },
     ],
   },
 };
@@ -207,16 +207,16 @@ export const CH01_DOSSIERS: Record<Ch01DocId, Ch01DossierSpec> = {
 export const CH01_REFS: Record<Ch01RefId, Ch01ReferenceSpec> = {
   ref101: {
     id: 'ref101',
-    mastheadZh: '市政后勤简报',
-    mastheadEn: 'MUNICIPAL SUPPLY GAZETTE',
-    issueZh: '第 418 期 · 1984年11月12日',
-    issueEn: 'NO. 418 · NOV 12, 1984',
+    mastheadZh: 'B区后勤简报',
+    mastheadEn: 'SECTOR B SUPPLY BULLETIN',
+    issueZh: '第 418 期 · 2583年11月12日',
+    issueEn: 'NO. 418 · NOV 12, 2583',
     headlineZh: '冷库检修完成，地下库房实盘核定',
     headlineEn: 'Cold Storage Audit Finalizes B2 Stock',
-    subheadZh: '本报讯（仓储组）十一月第三批物资已于昨日入库清点完毕。',
-    subheadEn: 'Warehouse Desk — Batch 3 subterranean inventory closed yesterday.',
+    subheadZh: '西区配给科通告：十一月第三批物资已于昨日入库清点完毕。',
+    subheadEn: 'West Sector Supply — Batch 3 subterranean inventory closed yesterday.',
     columnsZh: [
-      '因地面冷库压缩机例行检修，地下 B 区本月第三批军用罐头实调量由原计划核减六十听，实存一百八十听。',
+      '因地面冷库压缩机例行检修，地下 B 区本月第三批配给罐头实调量由原计划核减六十听，实存一百八十听。',
       '黑麦面粉与供暖燃煤均按季度定额足额入库，各班组照常签领。',
     ],
     columnsEn: [
@@ -227,23 +227,23 @@ export const CH01_REFS: Record<Ch01RefId, Ch01ReferenceSpec> = {
     boxTitleEn: 'VERIFIED STOCK',
     boxRows: [
       { labelZh: '黑麦面粉', labelEn: 'Rye Flour', valZh: '340 公斤', valEn: '340 kg' },
-      { labelZh: '军用罐头', labelEn: 'Canned Rations', valZh: '180 听', valEn: '180 tins' },
+      { labelZh: '配给罐头', labelEn: 'Canned Rations', valZh: '180 听', valEn: '180 tins' },
       { labelZh: '锅炉燃煤', labelEn: 'Coal Reserve', valZh: '12.5 吨', valEn: '12.5 t' },
     ],
   },
   ref102: {
     id: 'ref102',
-    mastheadZh: '地下设施公报',
-    mastheadEn: 'FACILITIES DISPATCH',
-    issueZh: '增刊第 19 号 · 1984年11月12日',
-    issueEn: 'BULLETIN 19 · NOV 12, 1984',
+    mastheadZh: 'B区设施简报',
+    mastheadEn: 'SECTOR B FACILITIES BULLETIN',
+    issueZh: '增刊第 19 号 · 2583年11月12日',
+    issueEn: 'BULLETIN 19 · NOV 12, 2583',
     headlineZh: '锅炉排气检修顺延至十八日凌晨',
     headlineEn: 'Boiler Exhaust Check Moved to Nov 18',
-    subheadZh: '工程科通告：原定周初管网排气作业延后六日执行。',
-    subheadEn: 'Engineering Desk — Steam bleeding postponed six days.',
+    subheadZh: '设施科通告：原定周初管网排气作业延后六日执行。',
+    subheadEn: 'Facilities Desk — Steam bleeding postponed six days.',
     columnsZh: [
       '受主蒸汽阀备件调拨影响，原定十一月十二日凌晨二时进行的 B 区锅炉排气检修顺延至十一月十八日零二时整。',
-      '夜间信使交接仍沿用北侧货梯通道，当值复核文员 E. Kowalski 排班不变。',
+      '夜间信使交接仍沿用北侧货梯通道，当值复核文员科瓦尔斯基排班不变。',
     ],
     columnsEn: [
       'Due to replacement valve transit, the Sector B boiler exhaust check originally set for Nov 12 is rescheduled to Nov 18 at 02:00.',
@@ -252,9 +252,9 @@ export const CH01_REFS: Record<Ch01RefId, Ch01ReferenceSpec> = {
     boxTitleZh: '现行日程',
     boxTitleEn: 'CURRENT SCHEDULE',
     boxRows: [
-      { labelZh: '锅炉排气', labelEn: 'Boiler Check', valZh: '1984.11.18 02:00', valEn: 'Nov 18, 1984 02:00' },
+      { labelZh: '锅炉排气', labelEn: 'Boiler Check', valZh: '2583.11.18 02:00', valEn: 'Nov 18, 2583 02:00' },
       { labelZh: '信使入口', labelEn: 'Courier Gate', valZh: '北侧货梯通道', valEn: 'North Freight Lift' },
-      { labelZh: '当值复核', labelEn: 'Duty Clerk', valZh: 'E. Kowalski', valEn: 'E. Kowalski' },
+      { labelZh: '当值复核', labelEn: 'Duty Clerk', valZh: '科瓦尔斯基', valEn: 'E. Kowalski' },
     ],
   },
 };
@@ -336,10 +336,10 @@ export function evaluateDossierSubmission(
   const requiredMet =
     spec.requiredRegions.length === 0 ||
     spec.requiredRegions.every(
-      (r) => measureRegionCoverage(ctx, r.x, r.y, r.w, r.h) >= 0.28
+      (r) => measureRegionCoverage(ctx, r.x, r.y, r.w, r.h) >= 0.36
     );
 
-  const totalAreaCoverage = measureRegionCoverage(ctx, 20, 92, 244, 190);
+  const totalAreaCoverage = measureRegionCoverage(ctx, 14, 100, 252, 240);
   const excessiveSafe = spec.safeRegions.some(
     (r) => measureRegionCoverage(ctx, r.x, r.y, r.w, r.h) >= 0.48
   );
@@ -357,69 +357,77 @@ export function evaluateDossierSubmission(
     discretionaryChoice = discCov >= 0.3 ? 'redacted' : 'kept';
   }
 
-  const surveillanceNote =
-    cumulativeErrorsAfterFail >= 3
-      ? {
-          surveillanceNoteZh: '附注：连续偏差已归入监督室记录。',
-          surveillanceNoteEn: 'Note: Repeated discrepancies logged with Oversight.',
-        }
-      : {};
+  const escalated = cumulativeErrorsAfterFail >= 3;
+  const surveillanceNote = escalated
+    ? {
+        surveillanceNoteZh: '附注：连续偏差已归入监督室记录。302-47号，请勿分心。',
+        surveillanceNoteEn: 'Note: Repeated discrepancies logged with Oversight. Stay attentive, 302-47.',
+      }
+    : {};
 
-  // Outcome A — Required Redaction Missing
+  // Tier 1 — Unredacted (Missing Required Redaction)
   if (!requiredMet && spec.requiredRegions.length > 0) {
     return {
       outcome: 'missing_redaction',
       feedbackSlip: {
         kind: 'missing_redaction',
         handwritten: true,
-        textZh: '干活，#302-47。',
-        textEn: 'Do your job, #302-47.',
+        textZh: '做好你的工作，302-47号',
+        textEn: 'Do your job, 302-47.',
         ...surveillanceNote,
       },
     };
   }
 
-  // Outcome C (Excessive Redaction) — replacement clean dossier
+  // Tier 3a — Wrong / Excessive Redaction (replacement clean form)
   if (isExcessive) {
     return {
       outcome: 'excessive_redaction',
       feedbackSlip: {
         kind: 'excessive_redaction',
-        textZh: '有效条目受损，已补发空白表。',
-        textEn: 'Valid records obscured. Clean replacement issued.',
+        textZh: escalated
+          ? '退回：有效条目再次遭到涂毁，已补发空白表。302-47号，请严格按核定范围作业。'
+          : '退回：有效条目受损，已补发空白表。请仅涂黑存在出入的行项。',
+        textEn: escalated
+          ? 'Returned: Valid entries obscured again. Clean form issued. Do not deviate from scope.'
+          : 'Returned: Valid records obscured. Clean replacement issued. Redact only the conflicting entry.',
         ...surveillanceNote,
       },
     };
   }
 
-  // Outcome B — Missing or Incomplete Tag
+  // Tier 2 — Missing or Unchecked Tag Card
   if (!attachedTag || attachedTag.categories.length === 0) {
     return {
       outcome: 'missing_tag',
       feedbackSlip: {
         kind: 'missing_tag',
-        textZh: '退回：请附已勾选分类的更正标签卡。',
-        textEn: 'Returned: Attach a completed Correction Tag card.',
+        textZh: '退回：送件前请勾选分类并夹附更正标签卡。',
+        textEn: 'Returned: Check a category and clip a Correction Tag card before sending.',
         ...surveillanceNote,
       },
     };
   }
 
-  // Outcome C (Wrong Classification) — preserve valid redactions
+  // Tier 3b — Wrong Tag Category (preserve valid redactions)
   const hasRequiredCat = attachedTag.categories.includes(spec.requiredCategory);
   if (!hasRequiredCat) {
     return {
       outcome: 'wrong_category',
       feedbackSlip: {
         kind: 'wrong_category',
-        textZh: '退回：更正标签卡分类与修订内容不符。',
-        textEn: 'Returned: Tag category does not match the correction.',
+        textZh: escalated
+          ? '退回：更正标签卡分类再次不符。工位 302-47 的退件记录已呈交上级复核。'
+          : '退回：更正标签卡分类与修订内容不符，请核对后重送。',
+        textEn: escalated
+          ? 'Returned: Tag category mismatch repeated. Desk 302-47 return log forwarded upstairs.'
+          : 'Returned: Tag category does not match the correction. Verify and resubmit.',
         ...surveillanceNote,
       },
     };
   }
 
-  // Outcome D — Approved
+  // Tier 4 — Approved (+2 Work Credits)
   return {
     outcome: 'approved',
     discretionaryChoice,

@@ -1,0 +1,50 @@
+/* Slide-out Hardcover Employee Manual (TCD-HB-2583) */
+.manual-book-panel.manual-hardcover {
+  width: min(590px, calc(100vw - 56px));
+  max-height: calc(100vh - 40px);
+  background: #e8dfc7;
+  border: 3px solid #222924;
+  box-shadow:
+    inset 14px 0 0 #1b221e,
+    inset 16px 0 0 #4a544c,
+    8px 8px 0 rgba(0, 0, 0, 0.72);
+  padding-left: 22px;
+}
+
+.manual-book-panel.manual-hardcover .manual-book-header {
+  background: #ded3b7;
+  color: #1c1a17;
+  border-bottom: 2px solid #2b2722;
+  padding-bottom: 10px;
+}
+
+.manual-hardcover .manual-book-title { font: bold 18px/1.25 var(--font-serif-doc); }
+.manual-hardcover .manual-page-body { min-height: 0; }
+.manual-hardcover .manual-page-heading { font-size: 20px; }
+.manual-hardcover .manual-paragraph { font-size: 16px; }
+
+.manual-book-panel.manual-hardcover .manual-book-code {
+  letter-spacing: 1.4px;
+  color: #5b5245;
+}
+
+.manual-rule-appendix-note {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-left: 3px solid #6f2226;
+  background: rgba(111, 34, 38, 0.06);
+  font-size: 12.5px;
+  color: #46322f;
+  line-height: 1.65;
+}
+
+.manual-page-stamp {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 7px;
+  border: 1.5px solid #6b6152;
+  color: #5a5042;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.8px;
+}

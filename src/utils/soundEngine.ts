@@ -2,6 +2,27 @@
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
+  private roomTone: { voice: OscillatorNode; gain: GainNode } | null = null;
+
+  public setRoomTone(level: number) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    try {
+      if (!this.roomTone && level > 0) {
+        const voice = ctx.createOscillator();
+        voice.type = 'triangle';
+        voice.frequency.value = 52;
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        voice.connect(gain).connect(ctx.destination);
+        voice.start();
+        this.roomTone = { voice, gain };
+      }
+      if (this.roomTone) this.roomTone.gain.gain.setTargetAtTime(level, ctx.currentTime, 0.3);
+    } catch {
+      // An unavailable audio device does not interrupt the shift.
+    }
+  }
 
   private getContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -42,6 +63,82 @@ class SoundEngine {
       osc.stop(now + 0.045);
     } catch {
       // ignore audio errors
+    }
+  }
+
+  public playSeatingSequence(elapsedMs: number) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const cues = [
+        [100, 0.19, 180, 0.28],
+        [400, 0.10, 290, 0.12], [645, 0.12, 240, 0.13],
+        [925, 0.30, 750, 0.09], [1400, 0.06, 2400, 0.13],
+      ];
+      for (const [at, duration, frequency, volume] of cues) {
+        if (at < elapsedMs) continue;
+        const start = ctx.currentTime + (at - elapsedMs) / 1000;
+        const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * duration), ctx.sampleRate);
+        const samples = buffer.getChannelData(0);
+        for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(frequency, start);
+        filter.frequency.exponentialRampToValueAtTime(frequency * 0.35, start + duration);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(volume, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+        source.connect(filter).connect(gain).connect(ctx.destination);
+        source.start(start);
+      }
+    } catch {
+      // The visual opening runs independently of audio availability.
+    }
+  }
+
+  public playEndingMemory() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      [565, 710, 645, 780, 690].forEach((pitch, index) => {
+        const time = ctx.currentTime + 0.1 + index * 0.14;
+        const voice = ctx.createOscillator();
+        const gain = ctx.createGain();
+        voice.type = 'triangle';
+        voice.frequency.setValueAtTime(pitch, time);
+        voice.frequency.exponentialRampToValueAtTime(pitch * 0.69, time + 0.14);
+        gain.gain.setValueAtTime(0.001, time);
+        gain.gain.exponentialRampToValueAtTime(0.052, time + 0.026);
+        gain.gain.exponentialRampToValueAtTime(0.001, time + 0.18);
+        voice.connect(gain).connect(ctx.destination);
+        voice.start(time);
+        voice.stop(time + 0.19);
+      });
+    } catch {
+      // The ending continues if audio is unavailable.
+    }
+  }
+
+  public playRetentionPhrase() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    try {
+      [523, 659, 784, 880, 784, 659, 587, 698, 880, 988, 880, 698].forEach((frequency, index) => {
+        const time = ctx.currentTime + index * 0.19;
+        const note = ctx.createOscillator();
+        const level = ctx.createGain();
+        note.type = 'square';
+        note.frequency.value = frequency;
+        level.gain.setValueAtTime(0.018, time);
+        level.gain.exponentialRampToValueAtTime(0.001, time + 0.14);
+        note.connect(level).connect(ctx.destination);
+        note.start(time);
+        note.stop(time + 0.15);
+      });
+    } catch {
+      // The play sequence is timed independently of the Web Audio clock.
     }
   }
 
@@ -699,6 +796,90 @@ class SoundEngine {
       // ignore
     }
     this.cassetteNodes = null;
+  }
+
+  public playTapeEject(opening: boolean) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(opening ? 240 : 190, now);
+      osc.frequency.exponentialRampToValueAtTime(opening ? 480 : 92, now + 0.09);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.12);
+
+      // Spring latch click
+      const latch = ctx.createOscillator();
+      const lGain = ctx.createGain();
+      latch.type = 'square';
+      latch.frequency.setValueAtTime(opening ? 620 : 340, now + 0.05);
+      latch.frequency.exponentialRampToValueAtTime(160, now + 0.085);
+      lGain.gain.setValueAtTime(0.045, now + 0.05);
+      lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      latch.connect(lGain);
+      lGain.connect(ctx.destination);
+      latch.start(now + 0.05);
+      latch.stop(now + 0.095);
+    } catch {
+      // ignore
+    }
+  }
+
+  public playTapeWhir(direction: 'rewinding' | 'fast_forwarding') {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      const baseFreq = direction === 'fast_forwarding' ? 320 : 250;
+      const endFreq = direction === 'fast_forwarding' ? 680 : 490;
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.28);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.9, now + 0.42);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(900, now);
+      filter.Q.setValueAtTime(2.0, now);
+      gain.gain.setValueAtTime(0.04, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.46);
+    } catch {
+      // ignore
+    }
+  }
+
+  public playPaperclipSnap() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1180, now);
+      osc.frequency.exponentialRampToValueAtTime(420, now + 0.032);
+      gain.gain.setValueAtTime(0.065, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.036);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.04);
+    } catch {
+      // ignore
+    }
   }
 }
 

@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { TRANSFERABLE_ITEMS_CATALOG } from '../data/bureaucraticDocs';
-import { DeskFileId, Language, TransferableItemId } from '../types';
+import { getCampaignScript } from '../data/campaignScript';
+import { DeskFileId, DrawerItemId, Language, isDrawerEvidence } from '../types';
 import { soundEngine } from '../utils/soundEngine';
 import {
   createCabinetLabelTexture,
@@ -13,6 +15,7 @@ import {
   createLunchboxNoteTexture,
   createManualCoverTexture,
   createMemoSlipTexture,
+  createMoldedFinishTexture,
   createPadlockBodyTexture,
   createPolaroidCanvasTexture,
   createStampFaceTexture,
@@ -98,7 +101,7 @@ export const InteractableProp: React.FC<InteractablePropProps> = ({
       const targetEl = e.target as HTMLElement | null;
       if (
         targetEl?.closest(
-          '.hud-top-right, .dev-stage-bar, button, input, .prop-inspect-hint-bar'
+          '.hud-top-right, .hud-corner-gear-wrap, .dev-menu-root, button, input, .prop-inspect-hint-bar'
         )
       ) {
         return;
@@ -244,16 +247,22 @@ export const LunchboxMesh: React.FC<{ lensBroken: boolean; lang: Language }> = (
     () => createLunchboxNoteTexture(lensBroken, lang),
     [lensBroken, lang]
   );
+  const bodyGeometry = useMemo(() => new RoundedBoxGeometry(0.26, 0.075, 0.17, 1, 0.009), []);
+  const lidGeometry = useMemo(() => new RoundedBoxGeometry(0.268, 0.024, 0.176, 1, 0.008), []);
+  useEffect(() => () => noteTex.dispose(), [noteTex]);
+  useEffect(() => () => {
+    bodyGeometry.dispose();
+    lidGeometry.dispose();
+  }, [bodyGeometry, lidGeometry]);
 
   return (
     <group>
       {/* Lower Tin Box Body */}
-      <mesh position={[0, 0.04, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.26, 0.075, 0.17]} />
+      <mesh position={[0, 0.04, 0]} geometry={bodyGeometry} castShadow receiveShadow>
         <meshStandardMaterial
           color={lensBroken ? '#422620' : '#b5afa4'}
           roughness={lensBroken ? 0.85 : 0.42}
-          metalness={lensBroken ? 0.35 : 0.65}
+          metalness={lensBroken ? 0.35 : 0.49}
           flatShading
         />
       </mesh>
@@ -305,12 +314,11 @@ export const LunchboxMesh: React.FC<{ lensBroken: boolean; lang: Language }> = (
         position={[0, 0.078, -0.08]}
         rotation={[lensBroken ? -0.52 : -0.16, 0, 0]}
       >
-        <mesh position={[0, 0.012, 0.08]} castShadow receiveShadow>
-          <boxGeometry args={[0.268, 0.024, 0.176]} />
+        <mesh position={[0, 0.012, 0.08]} geometry={lidGeometry} castShadow receiveShadow>
           <meshStandardMaterial
             color={lensBroken ? '#4d2b24' : '#c4beb2'}
             roughness={lensBroken ? 0.8 : 0.38}
-            metalness={lensBroken ? 0.3 : 0.68}
+            metalness={lensBroken ? 0.3 : 0.54}
             flatShading
           />
         </mesh>
@@ -335,6 +343,10 @@ export const LunchboxMesh: React.FC<{ lensBroken: boolean; lang: Language }> = (
           flatShading
         />
       </mesh>
+      <mesh position={[0, 0.061, 0.096]}>
+        <boxGeometry args={[0.031, 0.019, 0.006]} />
+        <meshStandardMaterial color="#9e9786" roughness={0.45} metalness={0.45} flatShading />
+      </mesh>
     </group>
   );
 };
@@ -342,11 +354,16 @@ export const LunchboxMesh: React.FC<{ lensBroken: boolean; lang: Language }> = (
 /* ============================================================================
    2. STAINED CERAMIC COFFEE MUG 3D LOW-POLY MESH (prop_mug)
    ============================================================================ */
-export const CoffeeMugMesh: React.FC<{ lensBroken: boolean }> = ({
-  lensBroken,
-}) => {
+const MUG_PROFILE = [
+  [0, 0.01], [0.032, 0.01], [0.035, 0.015], [0.041, 0.018],
+  [0.045, 0.033], [0.047, 0.103], [0.046, 0.107], [0.042, 0.107],
+  [0.04, 0.102], [0.037, 0.031], [0.032, 0.024], [0, 0.024],
+].map(([radius, height]) => new THREE.Vector2(radius, height));
+
+export const CoffeeMugMesh: React.FC<{ lensBroken: boolean }> = ({ lensBroken }) => {
+  const glaze = lensBroken ? '#75645f' : '#d8d1bc';
   return (
-    <group scale={1.3}>
+    <group scale={1.15}>
       {/* Square Cork/Paper Coaster */}
       <mesh position={[0, 0.004, 0]} receiveShadow>
         <boxGeometry args={[0.13, 0.008, 0.13]} />
@@ -366,29 +383,26 @@ export const CoffeeMugMesh: React.FC<{ lensBroken: boolean }> = ({
         />
       </mesh>
 
-      {/* Ceramic Mug Chunky Low-Poly Cylinder Body */}
-      <mesh position={[0, 0.065, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.048, 0.044, 0.115, 10]} />
-        <meshStandardMaterial
-          color={lensBroken ? '#6e5e57' : '#dfd7c8'}
-          roughness={0.45}
-          flatShading
-        />
+      <mesh castShadow receiveShadow>
+        <latheGeometry args={[MUG_PROFILE, 12]} />
+        <meshStandardMaterial color={glaze} roughness={0.35} flatShading />
+      </mesh>
+      <mesh position={[0, 0.099, 0]}>
+        <cylinderGeometry args={[0.04715, 0.047, 0.004, 12, 1, true]} />
+        <meshStandardMaterial color={lensBroken ? '#554344' : '#66735d'} roughness={0.41} flatShading />
       </mesh>
 
-      {/* Coffee / Coagulated Fluid Surface Inside Mug */}
-      <mesh position={[0, 0.112, 0]}>
-        <cylinderGeometry args={[0.043, 0.043, 0.01, 10]} />
+      <mesh position={[0, 0.082, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.041, 12]} />
         <meshStandardMaterial
-          color={lensBroken ? '#38060b' : '#2b1b10'}
-          roughness={lensBroken ? 0.2 : 0.25}
-          flatShading
+          color={lensBroken ? '#38060b' : '#3a271b'}
+          roughness={0.27}
         />
       </mesh>
 
       {/* Arthur's Bloodied #209 Plastic ID Badge Protruding when Lens Broken */}
       {lensBroken && (
-        <group position={[0.005, 0.125, 0]} rotation={[0.25, 0.3, -0.22]}>
+        <group position={[0.005, 0.109, 0]} rotation={[0.25, 0.3, -0.22]}>
           <mesh>
             <boxGeometry args={[0.058, 0.042, 0.004]} />
             <meshStandardMaterial color="#d8cec0" roughness={0.4} flatShading />
@@ -400,33 +414,10 @@ export const CoffeeMugMesh: React.FC<{ lensBroken: boolean }> = ({
         </group>
       )}
 
-      {/* Low-Poly Mug Handle (3 Box Segments) */}
-      <group position={[0.054, 0.065, 0]}>
-        <mesh position={[0, 0.028, 0]}>
-          <boxGeometry args={[0.026, 0.012, 0.014]} />
-          <meshStandardMaterial
-            color={lensBroken ? '#6e5e57' : '#dfd7c8'}
-            roughness={0.45}
-            flatShading
-          />
-        </mesh>
-        <mesh position={[0.014, 0, 0]}>
-          <boxGeometry args={[0.012, 0.066, 0.014]} />
-          <meshStandardMaterial
-            color={lensBroken ? '#6e5e57' : '#dfd7c8'}
-            roughness={0.45}
-            flatShading
-          />
-        </mesh>
-        <mesh position={[0, -0.028, 0]}>
-          <boxGeometry args={[0.026, 0.012, 0.014]} />
-          <meshStandardMaterial
-            color={lensBroken ? '#6e5e57' : '#dfd7c8'}
-            roughness={0.45}
-            flatShading
-          />
-        </mesh>
-      </group>
+      <mesh position={[0.049, 0.059, 0]} rotation={[0, 0, -Math.PI * 0.61]}>
+        <torusGeometry args={[0.024, 0.0065, 6, 9, Math.PI * 1.22]} />
+        <meshStandardMaterial color={glaze} roughness={0.38} flatShading />
+      </mesh>
     </group>
   );
 };
@@ -709,7 +700,7 @@ interface FilingCabinetMeshProps {
   isDeskIdle: boolean;
   drawerLocks: [boolean, boolean, boolean];
   openDrawers: [boolean, boolean, boolean];
-  drawerContents: [TransferableItemId[], TransferableItemId[], TransferableItemId[]];
+  drawerContents: [DrawerItemId[], DrawerItemId[], DrawerItemId[]];
   dialDigits: Record<1 | 2, number[]>;
   passcodes: Record<1 | 2, number[]>;
   focusedLockDrawer: 1 | 2 | null;
@@ -717,13 +708,13 @@ interface FilingCabinetMeshProps {
   onFocusLock: (index: 1 | 2) => void;
   onCommitDialDigit: (drawerIdx: 1 | 2, wheelIdx: number, digit: number) => void;
   onUnlockComplete: (drawerIdx: 1 | 2) => void;
-  onPickDrawerItem: (drawerIdx: 0 | 1 | 2, itemId: TransferableItemId) => void;
+  onPickDrawerItem: (drawerIdx: 0 | 1 | 2, itemId: DrawerItemId) => void;
   onInspectPlant: () => void;
   onHoverLabel?: (label: string | null) => void;
 }
 
 const DrawerInteriorItem: React.FC<{
-  itemId: TransferableItemId;
+  itemId: DrawerItemId;
   position: [number, number, number];
   rotation?: [number, number, number];
   lang: Language;
@@ -740,8 +731,11 @@ const DrawerInteriorItem: React.FC<{
   onHoverLabel,
 }) => {
   const [hovered, setHovered] = useState(false);
-  const meta = TRANSFERABLE_ITEMS_CATALOG[itemId];
-  const label = lang === 'zh' ? meta.titleZh : meta.titleEn;
+  const evidence = isDrawerEvidence(itemId)
+    ? getCampaignScript(lang).drawer2Evidences.find((entry) => entry.id === itemId)
+    : undefined;
+  const meta = isDrawerEvidence(itemId) ? undefined : TRANSFERABLE_ITEMS_CATALOG[itemId];
+  const label = evidence?.title ?? (lang === 'zh' ? meta?.titleZh : meta?.titleEn) ?? '';
 
   return (
     <group
@@ -774,10 +768,14 @@ const DrawerInteriorItem: React.FC<{
         onPick();
       }}
     >
-      {itemId === 'prop_magnifier' ? (
+      {evidence ? (
+        <group scale={0.72}>
+          <MemoSlipMesh code={evidence.code} subtitle={evidence.title} />
+        </group>
+      ) : itemId === 'prop_magnifier' ? (
         <MagnifyingGlassMesh />
       ) : itemId === 'prop_cassette' ? (
-        <CassetteTapeMesh />
+        <CassetteTapeMesh lang={lang} />
       ) : itemId === 'prop_photo_scrap' ? (
         <PhotoScrapMesh />
       ) : itemId === 'prop_stamp' ? (
@@ -785,7 +783,7 @@ const DrawerInteriorItem: React.FC<{
       ) : itemId === 'memo_requisition' ? (
         <MemoSlipMesh code="R-19" subtitle="SUPPLY REQUISITION" />
       ) : itemId === 'memo_archive_index' ? (
-        <MemoSlipMesh code="84-C" subtitle="ARCHIVE PURGE CARD" />
+        <MemoSlipMesh code="83-C" subtitle="ARCHIVE INDEX CARD" />
       ) : (
         <DossierFolderMesh
           num={
@@ -845,6 +843,15 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
     [drawerLocks[2]]
   );
   const labelTextures = [labelTex0, labelTex1, labelTex2];
+  const enamel = useMemo(() => createMoldedFinishTexture(), []);
+  const drawerFrontGeometry = useMemo(() => new RoundedBoxGeometry(0.44, 0.34, 0.028, 1, 0.008), []);
+  useEffect(() => () => labelTex0.dispose(), [labelTex0]);
+  useEffect(() => () => labelTex1.dispose(), [labelTex1]);
+  useEffect(() => () => labelTex2.dispose(), [labelTex2]);
+  useEffect(() => () => {
+    enamel.dispose();
+    drawerFrontGeometry.dispose();
+  }, [drawerFrontGeometry, enamel]);
 
   useFrame((state, delta) => {
     const t = state.clock.elapsedTime;
@@ -902,11 +909,16 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
       <mesh position={[0, 0.64, 0]} castShadow receiveShadow>
         <boxGeometry args={[0.5, 1.28, 0.56]} />
         <meshStandardMaterial
-          color="#3b4d3b"
+          color="#4c5a48"
+          map={enamel}
           roughness={0.68}
           metalness={0.22}
           flatShading
         />
+      </mesh>
+      <mesh position={[0, 1.273, 0.002]} receiveShadow>
+        <boxGeometry args={[0.502, 0.013, 0.562]} />
+        <meshStandardMaterial color="#60725b" map={enamel} metalness={0.2} roughness={0.6} />
       </mesh>
 
       {/* Slightly Darker Recessed Front Cavity Shadow Frame */}
@@ -962,6 +974,72 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                 <meshStandardMaterial color="#2c372c" roughness={0.7} flatShading />
               </mesh>
 
+              {/* Populated Institutional Dressing for Top Drawer (#0): Hanging File Folders + Spare Blank Tag Cards */}
+              {idx === 0 && (
+                <group>
+                  {/* Twin Steel Hanging Rails Along Inner Sides */}
+                  <mesh position={[-0.188, -0.025, -0.09]}>
+                    <boxGeometry args={[0.006, 0.008, 0.2]} />
+                    <meshStandardMaterial color="#7b827e" metalness={0.7} roughness={0.35} flatShading />
+                  </mesh>
+                  <mesh position={[0.188, -0.025, -0.09]}>
+                    <boxGeometry args={[0.006, 0.008, 0.2]} />
+                    <meshStandardMaterial color="#7b827e" metalness={0.7} roughness={0.35} flatShading />
+                  </mesh>
+
+                  {/* 5 Hanging Manila & Olive File Folders in Back Half */}
+                  {[
+                    { z: -0.17, color: '#53614d', tabX: -0.11 },
+                    { z: -0.145, color: '#c4b491', tabX: -0.04 },
+                    { z: -0.12, color: '#4d5b49', tabX: 0.05 },
+                    { z: -0.095, color: '#cfc09f', tabX: -0.08 },
+                    { z: -0.07, color: '#596753', tabX: 0.1 },
+                  ].map((f, fi) => (
+                    <group key={fi} position={[0, -0.06, f.z]}>
+                      {/* Metal Hanging Bar */}
+                      <mesh position={[0, 0.036, 0]}>
+                        <boxGeometry args={[0.386, 0.004, 0.004]} />
+                        <meshStandardMaterial color="#8c928e" metalness={0.72} roughness={0.35} flatShading />
+                      </mesh>
+                      {/* Hanging Folder Body */}
+                      <mesh position={[0, -0.006, 0]}>
+                        <boxGeometry args={[0.355, 0.082, 0.008]} />
+                        <meshStandardMaterial color={f.color} roughness={0.86} flatShading />
+                      </mesh>
+                      {/* Peeking Paper Edge Inside Folder */}
+                      <mesh position={[0.005, 0.028, 0.003]}>
+                        <boxGeometry args={[0.32, 0.018, 0.004]} />
+                        <meshStandardMaterial color="#e6decb" roughness={0.9} flatShading />
+                      </mesh>
+                      {/* Plastic / Manila Index Tab */}
+                      <mesh position={[f.tabX, 0.044, 0]}>
+                        <boxGeometry args={[0.068, 0.014, 0.006]} />
+                        <meshStandardMaterial color="#ded5bf" roughness={0.75} flatShading />
+                      </mesh>
+                    </group>
+                  ))}
+
+                  {/* Neat Stack of Spare Blank Tag Cards (Front-Right Inner Corner) */}
+                  <group position={[0.132, -0.096, 0.03]} rotation={[0, -0.05, 0]}>
+                    {[0, 1, 2, 3, 4].map((ci) => (
+                      <mesh key={ci} position={[ci * 0.0008, ci * 0.0024, ci * 0.0005]}>
+                        <boxGeometry args={[0.082, 0.002, 0.054]} />
+                        <meshStandardMaterial
+                          color={ci === 4 ? '#ebe1c8' : '#dcd1b4'}
+                          roughness={0.86}
+                          flatShading
+                        />
+                      </mesh>
+                    ))}
+                    {/* Dark Paper Belly Band Around Spare Tag Cards */}
+                    <mesh position={[0.002, 0.006, 0]}>
+                      <boxGeometry args={[0.022, 0.012, 0.056]} />
+                      <meshStandardMaterial color="#4a443b" roughness={0.8} flatShading />
+                    </mesh>
+                  </group>
+                </group>
+              )}
+
               {/* Individual Clickable 3D Items Resting Inside Unlocked Drawer */}
               {!isLocked && (
                 <group>
@@ -971,27 +1049,31 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                       itemId === 'prop_cassette' ||
                       itemId === 'prop_photo_scrap' ||
                       itemId === 'prop_stamp';
-                    const slotPos: [number, number, number] = isProp
+                    const slotPos: [number, number, number] = isDrawerEvidence(itemId)
+                      ? [(itemIdx - 1) * 0.132, -0.104, 0.035]
+                      : isProp
                       ? [
                           itemId === 'prop_magnifier'
-                            ? -0.09
+                            ? -0.105
                             : itemId === 'prop_photo_scrap'
                             ? -0.06
-                            : 0.1,
+                            : 0.012,
                           -0.092,
                           itemId === 'prop_cassette'
-                            ? 0.13
+                            ? 0.048
                             : itemId === 'prop_photo_scrap'
-                            ? 0.02
-                            : 0.09,
+                            ? 0.04
+                            : 0.078,
                         ]
                       : [
                           -0.02 + (itemIdx % 2) * 0.04,
                           -0.098 + itemIdx * 0.016,
                           -0.04 + itemIdx * 0.035,
                         ];
-                    const slotRot: [number, number, number] = isProp
-                      ? [0, itemId === 'prop_magnifier' ? 0.42 : -0.25, 0]
+                    const slotRot: [number, number, number] = isDrawerEvidence(itemId)
+                      ? [0, (itemIdx - 1) * 0.016, 0]
+                      : isProp
+                      ? [0, itemId === 'prop_magnifier' ? 0.36 : -0.08, 0]
                       : [0, (itemIdx - 0.5) * 0.12, 0];
 
                     return (
@@ -1031,18 +1113,22 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
               }}
               onClick={(e) => handleDrawerClick(idx, e)}
             >
-              <mesh castShadow receiveShadow>
-                <boxGeometry args={[0.44, 0.34, 0.028]} />
+              <mesh geometry={drawerFrontGeometry} castShadow receiveShadow>
                 <meshStandardMaterial
-                  color={isHovered && isDeskIdle ? '#546b53' : '#465945'}
+                  color={isHovered && isDeskIdle ? '#657a5f' : '#586950'}
+                  map={enamel}
                   roughness={0.7}
-                  metalness={0.22}
+                  metalness={0.16}
                   flatShading
                 />
               </mesh>
 
               {/* Index Card Brass Label Slot */}
               <mesh position={[0, 0.095, 0.016]}>
+                <boxGeometry args={[0.151, 0.064, 0.006]} />
+                <meshStandardMaterial color="#68614d" metalness={0.46} roughness={0.48} />
+              </mesh>
+              <mesh position={[0, 0.095, 0.02]}>
                 <planeGeometry args={[0.145, 0.058]} />
                 <meshStandardMaterial
                   map={labelTextures[idx]}
@@ -1429,8 +1515,7 @@ interface VintageDeskLampMeshProps {
   position: [number, number, number];
   rotation: [number, number, number];
   isOn: boolean;
-  lensBroken: boolean;
-  brightness: number;
+  isOverheadDocs: boolean;
   lang: Language;
   showWorldPrompt?: boolean;
   interactionEnabled?: boolean;
@@ -1438,18 +1523,39 @@ interface VintageDeskLampMeshProps {
   onHoverLabel?: (label: string | null) => void;
 }
 
+const LampArmLink: React.FC<{
+  from: [number, number, number];
+  to: [number, number, number];
+  width: number;
+  color: string;
+}> = ({ from, to, width, color }) => {
+  const start = new THREE.Vector3(...from);
+  const end = new THREE.Vector3(...to);
+  const axis = end.clone().sub(start);
+  const rotation = new THREE.Quaternion().setFromUnitVectors(WORLD_UP_AXIS, axis.clone().normalize());
+  return (
+    <mesh position={start.lerp(end, 0.5)} quaternion={rotation} castShadow>
+      <boxGeometry args={[width, axis.length(), width * 0.75]} />
+      <meshStandardMaterial color={color} metalness={0.45} roughness={0.51} flatShading />
+    </mesh>
+  );
+};
+
 export const VintageDeskLampMesh: React.FC<VintageDeskLampMeshProps> = ({
   position,
   rotation,
   isOn,
-  lensBroken,
-  brightness,
+  isOverheadDocs,
   lang,
   interactionEnabled = true,
   onToggle,
   onHoverLabel,
 }) => {
   const [hovered, setHovered] = useState(false);
+  const enamel = useMemo(() => createMoldedFinishTexture(), []);
+  const lampTarget = useMemo(() => new THREE.Object3D(), []);
+  useEffect(() => () => enamel.dispose(), [enamel]);
+  const enamelColor = hovered ? '#667260' : '#525c4d';
 
   return (
     <group
@@ -1474,19 +1580,26 @@ export const VintageDeskLampMesh: React.FC<VintageDeskLampMeshProps> = ({
         onToggle();
       }}
     >
-      {/* Heavy Octagonal Cast-Metal Base */}
-      <mesh position={[0, 0.02, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.115, 0.128, 0.04, 8]} />
+      <mesh position={[0, 0.005, 0]} receiveShadow>
+        <cylinderGeometry args={[0.12, 0.12, 0.01, 10]} />
+        <meshStandardMaterial color="#262923" roughness={0.9} flatShading />
+      </mesh>
+      <mesh position={[0, 0.024, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.111, 0.123, 0.032, 10]} />
         <meshStandardMaterial
-          color={hovered ? '#47524a' : '#2e3530'}
-          roughness={0.55}
-          metalness={0.4}
+          color={enamelColor}
+          map={enamel}
+          roughness={0.58}
+          metalness={0.29}
           flatShading
         />
       </mesh>
-      {/* Rocker Power Switch Button on Base */}
-      <mesh position={[0.028, 0.044, 0.066]} castShadow>
-        <boxGeometry args={[0.03, 0.016, 0.025]} />
+      <mesh position={[0.035, 0.042, 0.072]}>
+        <boxGeometry args={[0.039, 0.006, 0.027]} />
+        <meshStandardMaterial color="#282b24" roughness={0.68} />
+      </mesh>
+      <mesh position={[0.035, 0.047, 0.072]} rotation={[isOn ? -0.22 : 0.22, 0, 0]}>
+        <boxGeometry args={[0.028, 0.008, 0.02]} />
         <meshStandardMaterial
           color={isOn ? '#c49d56' : '#635c50'}
           roughness={0.5}
@@ -1494,76 +1607,62 @@ export const VintageDeskLampMesh: React.FC<VintageDeskLampMeshProps> = ({
         />
       </mesh>
 
-      {/* Lower Articulated Arm */}
-      <mesh
-        position={[-0.02, 0.225, -0.034]}
-        rotation={[-0.22, 0, 0.14]}
-        castShadow
-      >
-        <boxGeometry args={[0.025, 0.405, 0.025]} />
-        <meshStandardMaterial
-          color="#3a403c"
-          metalness={0.55}
-          roughness={0.45}
-          flatShading
-        />
-      </mesh>
-
-      {/* Brass Elbow Joint Screw */}
-      <mesh position={[-0.048, 0.415, -0.08]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.022, 0.022, 0.036, 6]} />
-        <meshStandardMaterial
-          color="#9e874e"
-          metalness={0.7}
-          roughness={0.35}
-          flatShading
-        />
-      </mesh>
-
-      {/* Upper Articulated Arm Reaching Forward Toward Manual & Lunchbox */}
-      <mesh
-        position={[0.048, 0.49, 0.1]}
-        rotation={[1.15, 0, -0.14]}
-        castShadow
-      >
-        <boxGeometry args={[0.022, 0.39, 0.022]} />
-        <meshStandardMaterial
-          color="#3a403c"
-          metalness={0.55}
-          roughness={0.45}
-          flatShading
-        />
-      </mesh>
+      <LampArmLink from={[-0.012, 0.057, -0.023]} to={[-0.071, 0.396, -0.126]} width={0.018} color={enamelColor} />
+      <LampArmLink from={[0.012, 0.057, -0.023]} to={[-0.041, 0.396, -0.126]} width={0.018} color={enamelColor} />
+      <LampArmLink from={[-0.071, 0.396, -0.126]} to={[0.068, 0.533, 0.186]} width={0.018} color={enamelColor} />
+      <LampArmLink from={[-0.041, 0.396, -0.126]} to={[0.095, 0.533, 0.186]} width={0.018} color={enamelColor} />
+      <LampArmLink from={[-0.043, 0.218, -0.075]} to={[-0.025, 0.438, -0.036]} width={0.008} color="#6e6958" />
+      {([[0, 0.058, -0.023], [-0.056, 0.396, -0.126], [0.082, 0.533, 0.186]] as const).map(([x, y, z]) => (
+        <mesh key={y} position={[x, y, z]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.017, 0.017, 0.046, 8]} />
+          <meshStandardMaterial color="#918365" metalness={0.56} roughness={0.46} flatShading />
+        </mesh>
+      ))}
 
       {/* Faceted Metal Lamp Shade & Bulb Mouth */}
-      <group position={[0.12, 0.54, 0.28]} rotation={[0.42, 0, -0.18]}>
+      <group position={[0.105, 0.495, 0.22]} rotation={[-0.38, 0, 0.27]}>
         <mesh castShadow>
-          <cylinderGeometry args={[0.048, 0.123, 0.133, 8]} />
+          <cylinderGeometry args={[0.037, 0.101, 0.113, 10, 1, true]} />
           <meshStandardMaterial
-            color={hovered ? '#47524a' : '#2e3530'}
-            roughness={0.5}
-            metalness={0.35}
+            color={enamelColor}
+            map={enamel}
+            roughness={0.42}
+            metalness={0.32}
             flatShading
           />
         </mesh>
-        {/* Warm Emissive Bulb Core */}
-        <mesh position={[0, -0.045, 0]}>
-          <octahedronGeometry args={[0.034, 0]} />
+        <mesh>
+          <cylinderGeometry args={[0.036, 0.098, 0.111, 10, 1, true]} />
+          <meshStandardMaterial color="#a5a18e" roughness={0.54} metalness={0.3} side={THREE.BackSide} flatShading />
+        </mesh>
+        <mesh position={[0, -0.056, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.099, 0.0035, 5, 10]} />
+          <meshStandardMaterial color="#7b826c" roughness={0.47} metalness={0.36} flatShading />
+        </mesh>
+        <mesh position={[0, 0.044, 0]}>
+          <cylinderGeometry args={[0.026, 0.03, 0.039, 10]} />
+          <meshStandardMaterial color="#333831" roughness={0.61} flatShading />
+        </mesh>
+        <mesh position={[0, -0.026, 0]}>
+          <sphereGeometry args={[0.028, 10, 6]} />
           <meshStandardMaterial
             color={isOn ? '#fff6db' : '#5e5a52'}
-            emissive={isOn ? (lensBroken ? '#ffd485' : '#ffeaad') : '#000000'}
+            emissive={isOn ? '#ffeaad' : '#000000'}
             emissiveIntensity={isOn ? 1.5 : 0}
             flatShading
           />
         </mesh>
-        {/* Focused Warm Localized Light Pool over Manual, Lunchbox & Left Desk Corner */}
+        <primitive object={lampTarget} position={[0.02, -0.6, 0.035]} />
         {isOn && (
-          <pointLight
-            position={[0, -0.09, 0.028]}
-            intensity={(lensBroken ? 2.65 : 2.4) * brightness}
-            distance={2.15}
-            decay={2}
-            color={lensBroken ? '#ffd996' : '#ffdfa8'}
+          <spotLight
+            target={lampTarget}
+            position={[0, -0.067, 0]}
+            intensity={isOverheadDocs ? 0.85 : 1.15}
+            distance={1.8}
+            decay={1.8}
+            angle={0.91}
+            penumbra={0.62}
+            color="#ffe0a8"
           />
         )}
       </group>
@@ -1593,7 +1692,8 @@ export const DeskCalendarMesh: React.FC<DeskCalendarMeshProps> = ({
   onHoverLabel,
 }) => {
   const [hovered, setHovered] = useState(false);
-  const calTex = useMemo(() => createLoopingCalendarTexture(), []);
+  const calTex = useMemo(() => createLoopingCalendarTexture(lang), [lang]);
+  useEffect(() => () => calTex.dispose(), [calTex]);
 
   return (
     <group
@@ -1623,6 +1723,10 @@ export const DeskCalendarMesh: React.FC<DeskCalendarMeshProps> = ({
         <boxGeometry args={[0.135, 0.01, 0.11]} />
         <meshStandardMaterial color="#2a2824" roughness={0.85} flatShading />
       </mesh>
+      <mesh position={[0, 0.009, 0.053]}>
+        <boxGeometry args={[0.135, 0.005, 0.005]} />
+        <meshStandardMaterial color="#756952" roughness={0.86} flatShading />
+      </mesh>
       {/* Back Support Strut */}
       <mesh position={[0, 0.06, -0.025]} rotation={[0.38, 0, 0]} castShadow>
         <boxGeometry args={[0.13, 0.125, 0.008]} />
@@ -1642,16 +1746,10 @@ export const DeskCalendarMesh: React.FC<DeskCalendarMeshProps> = ({
         <planeGeometry args={[0.122, 0.118]} />
         <meshStandardMaterial map={calTex} roughness={0.9} />
       </mesh>
-      {/* Twin Metal Spiral Spine Rings */}
-      {[-0.036, 0, 0.036].map((rx, idx) => (
-        <mesh key={idx} position={[rx, 0.122, 0.002]}>
-          <boxGeometry args={[0.01, 0.014, 0.016]} />
-          <meshStandardMaterial
-            color="#a4aaae"
-            metalness={0.75}
-            roughness={0.3}
-            flatShading
-          />
+      {[-0.049, -0.0245, 0, 0.0245, 0.049].map((x) => (
+        <mesh key={x} position={[x, 0.122, 0.002]} rotation={[0, Math.PI / 2, 0]}>
+          <torusGeometry args={[0.008, 0.0016, 4, 8]} />
+          <meshStandardMaterial color="#a8a699" metalness={0.54} roughness={0.43} flatShading />
         </mesh>
       ))}
     </group>
@@ -1697,32 +1795,35 @@ export const PhotoScrapMesh: React.FC = () => (
 export const MagnifyingGlassMesh: React.FC = () => {
   return (
     <group>
-      {/* Chunky 10-sided Metallic Lens Frame */}
-      <mesh position={[0, 0.008, -0.045]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-        <torusGeometry args={[0.055, 0.009, 6, 10]} />
+      <mesh position={[0, 0.008, -0.045]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.055, 0.0077, 5, 12]} />
         <meshStandardMaterial
-          color="#9e874e"
-          metalness={0.72}
-          roughness={0.34}
+          color="#a18a54"
+          metalness={0.61}
+          roughness={0.47}
           flatShading
         />
+      </mesh>
+      <mesh position={[0, 0.012, -0.045]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.051, 0.0026, 4, 12]} />
+        <meshStandardMaterial color="#b9a16a" metalness={0.52} roughness={0.41} flatShading />
       </mesh>
 
       {/* Tinted Optical Glass Disc */}
       <mesh position={[0, 0.008, -0.045]}>
-        <cylinderGeometry args={[0.05, 0.05, 0.006, 10]} />
+        <cylinderGeometry args={[0.05, 0.05, 0.006, 12]} />
         <meshStandardMaterial
           color="#d4ece8"
           transparent
-          opacity={0.38}
-          roughness={0.14}
-          metalness={0.1}
+          opacity={0.19}
+          depthWrite={false}
+          roughness={0.25}
           flatShading
         />
       </mesh>
 
       {/* Brass Ferrule Collar */}
-      <mesh position={[0, 0.008, 0.018]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+      <mesh position={[0, 0.008, 0.018]} rotation={[Math.PI / 2, 0, 0]}>
         <cylinderGeometry args={[0.01, 0.011, 0.022, 6]} />
         <meshStandardMaterial
           color="#b29858"
@@ -1733,10 +1834,16 @@ export const MagnifyingGlassMesh: React.FC = () => {
       </mesh>
 
       {/* Faceted Dark Walnut/Bakelite Handle */}
-      <mesh position={[0, 0.008, 0.082]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+      <mesh position={[0, 0.008, 0.082]} rotation={[Math.PI / 2, 0, 0]}>
         <cylinderGeometry args={[0.011, 0.0085, 0.115, 6]} />
         <meshStandardMaterial color="#2a1f18" roughness={0.62} flatShading />
       </mesh>
+      {[0.041, 0.049, 0.057].map((z) => (
+        <mesh key={z} position={[0, 0.008, z]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.0105, 0.0105, 0.0028, 6]} />
+          <meshStandardMaterial color="#4a3728" roughness={0.61} flatShading />
+        </mesh>
+      ))}
 
       {/* Brass Butt Cap */}
       <mesh position={[0, 0.008, 0.142]} rotation={[Math.PI / 2, 0, 0]}>
@@ -1752,8 +1859,20 @@ export const MagnifyingGlassMesh: React.FC = () => {
   );
 };
 
-export const CassetteTapeMesh: React.FC = () => {
-  const labelTex = useMemo(() => createCassetteLabelTexture(), []);
+export const CassetteTapeMesh: React.FC<{ lang?: Language }> = ({
+  lang = 'zh',
+}) => {
+  const labelTex = useMemo(
+    () =>
+      createCassetteLabelTexture({
+        lang,
+        code: lang === 'zh' ? '私人录音' : 'PERSONAL',
+        title: lang === 'zh' ? '个人备忘磁带' : 'Personal Memo Tape',
+        accent: '#b35c44',
+        subtitle: lang === 'zh' ? 'A 面 · 2583' : 'SIDE A · 2583',
+      }),
+    [lang]
+  );
 
   return (
     <group>
@@ -1775,17 +1894,17 @@ export const CassetteTapeMesh: React.FC = () => {
         <meshStandardMaterial map={labelTex} roughness={0.82} />
       </mesh>
 
-      {/* Recessed Window & Twin Spool Hubs */}
-      <mesh position={[0, 0.014, 0.002]}>
-        <boxGeometry args={[0.056, 0.002, 0.018]} />
+      {/* Recessed Window & Twin Spool Hubs (aligned cleanly between upper title & lower footer strips) */}
+      <mesh position={[0, 0.0147, 0.002]}>
+        <boxGeometry args={[0.056, 0.0016, 0.014]} />
         <meshStandardMaterial color="#121415" roughness={0.5} flatShading />
       </mesh>
-      <mesh position={[-0.018, 0.0155, 0.002]}>
-        <cylinderGeometry args={[0.007, 0.007, 0.003, 6]} />
+      <mesh position={[-0.018, 0.0158, 0.002]}>
+        <cylinderGeometry args={[0.006, 0.006, 0.0024, 6]} />
         <meshStandardMaterial color="#dfd7c8" roughness={0.6} flatShading />
       </mesh>
-      <mesh position={[0.018, 0.0155, 0.002]}>
-        <cylinderGeometry args={[0.007, 0.007, 0.003, 6]} />
+      <mesh position={[0.018, 0.0158, 0.002]}>
+        <cylinderGeometry args={[0.006, 0.006, 0.0024, 6]} />
         <meshStandardMaterial color="#dfd7c8" roughness={0.6} flatShading />
       </mesh>
     </group>
@@ -1880,90 +1999,94 @@ const PadlockDialWheel: React.FC<PadlockDialWheelProps> = ({
   const wheelMeshRef = useRef<THREE.Mesh>(null);
   const [hovered, setHovered] = useState(false);
 
-  const initialAngle = -(digit + 0.5) * STEP_ANGLE;
-  const targetAngleRef = useRef<number>(initialAngle);
-  const lastClickStepRef = useRef<number>(digit);
-  const draggingRef = useRef<{ active: boolean; lastX: number }>({
-    active: false,
-    lastX: 0,
-  });
+  const initialRotation = useRef<[number, number, number]>([0, -(digit + 0.5) * STEP_ANGLE, 0]);
+  const targetAngleRef = useRef(initialRotation.current[1]);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const enabled = isFocused && isLocked && !isUnlocking;
+  const stepForAngle = (angle: number) => Math.round(-angle / STEP_ANGLE - 0.5);
+  const digitForStep = (step: number) => ((step % 10) + 10) % 10;
 
-  // Sync if externally reset (e.g. game reset)
   useEffect(() => {
-    if (!draggingRef.current.active) {
-      targetAngleRef.current = -(digit + 0.5) * STEP_ANGLE;
-      lastClickStepRef.current = digit;
-    }
+    if (dragCleanupRef.current) return;
+    const step = stepForAngle(targetAngleRef.current);
+    const nearest = digit + 10 * Math.round((step - digit) / 10);
+    targetAngleRef.current = -(nearest + 0.5) * STEP_ANGLE;
   }, [digit]);
+
+  useEffect(() => {
+    if (!enabled) setHovered(false);
+    return () => dragCleanupRef.current?.();
+  }, [enabled]);
 
   useFrame((_, delta) => {
     if (!wheelMeshRef.current) return;
     wheelMeshRef.current.rotation.y = THREE.MathUtils.lerp(
       wheelMeshRef.current.rotation.y,
       targetAngleRef.current,
-      Math.min(1, delta * 22)
+      1 - Math.exp(-delta * 22)
     );
   });
 
+  const commitStep = (step: number) => {
+    targetAngleRef.current = -(step + 0.5) * STEP_ANGLE;
+    onCommitDigit(digitForStep(step));
+  };
+
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
-    if (!isFocused || !isLocked || isUnlocking) return;
+    if (!enabled || e.button !== 0 || dragCleanupRef.current) return;
     e.stopPropagation();
-    draggingRef.current = { active: true, lastX: e.clientX };
     const startX = e.clientX;
-    let movedTotal = 0;
+    const startAngle = targetAngleRef.current;
+    const startStep = stepForAngle(startAngle);
+    let lastStep = startStep;
+    let dragged = false;
     document.body.style.cursor = 'grabbing';
 
     const onMove = (ev: PointerEvent) => {
-      if (!draggingRef.current.active) return;
-      const dx = ev.clientX - draggingRef.current.lastX;
-      movedTotal += Math.abs(dx);
-      draggingRef.current.lastX = ev.clientX;
-
-      targetAngleRef.current += dx * 0.018;
-      const stepNow = Math.round(-targetAngleRef.current / STEP_ANGLE - 0.5);
-      if (stepNow !== lastClickStepRef.current) {
-        lastClickStepRef.current = stepNow;
-        soundEngine.playKeyClick();
-      }
+      if (ev.pointerId !== e.pointerId) return;
+      const distance = ev.clientX - startX;
+      dragged ||= Math.abs(distance) >= 5;
+      if (!dragged) return;
+      targetAngleRef.current = startAngle + distance * 0.018;
+      const step = stepForAngle(targetAngleRef.current);
+      if (step !== lastStep) soundEngine.playKeyClick();
+      lastStep = step;
     };
 
-    const onUp = () => {
-      if (!draggingRef.current.active) return;
-      draggingRef.current.active = false;
-      document.body.style.cursor = hovered ? 'grab' : 'default';
-
-      if (movedTotal < 5) {
-        // Simple click advances dial by 1 digit
-        const nextDigit = (digit + 1) % 10;
-        targetAngleRef.current = -(nextDigit + 0.5) * STEP_ANGLE;
-        lastClickStepRef.current = nextDigit;
-        soundEngine.playKeyClick();
-        onCommitDigit(nextDigit);
-      } else {
-        // Snap/detent to nearest digit
-        const nearestStep = Math.round(-targetAngleRef.current / STEP_ANGLE - 0.5);
-        targetAngleRef.current = -(nearestStep + 0.5) * STEP_ANGLE;
-        const finalDigit = ((nearestStep % 10) + 10) % 10;
-        onCommitDigit(finalDigit);
-      }
-
+    const cancel = () => {
+      cleanup();
+      targetAngleRef.current = startAngle;
+    };
+    const onCancel = (ev: PointerEvent) => {
+      if (ev.pointerId === e.pointerId) cancel();
+    };
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      onMove(ev);
+      cleanup();
+      if (!dragged) soundEngine.playKeyClick();
+      commitStep(dragged ? lastStep : startStep + 1);
+    };
+    const cleanup = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', cancel);
+      dragCleanupRef.current = null;
+      document.body.style.cursor = 'default';
     };
-
+    dragCleanupRef.current = cancel;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', cancel);
   };
 
   const handleWheel = (e: ThreeEvent<WheelEvent>) => {
-    if (!isFocused || !isLocked || isUnlocking) return;
+    if (!enabled || dragCleanupRef.current || e.deltaY === 0) return;
     e.stopPropagation();
-    const delta = e.deltaY > 0 ? 1 : -1;
-    const nextDigit = (digit + delta + 10) % 10;
-    targetAngleRef.current = -(nextDigit + 0.5) * STEP_ANGLE;
-    lastClickStepRef.current = nextDigit;
     soundEngine.playKeyClick();
-    onCommitDigit(nextDigit);
+    commitStep(stepForAngle(targetAngleRef.current) + Math.sign(e.deltaY));
   };
 
   return (
@@ -1971,12 +2094,12 @@ const PadlockDialWheel: React.FC<PadlockDialWheelProps> = ({
       {/* Horizontal 10-sided Numbered Drum */}
       <mesh
         ref={wheelMeshRef}
-        rotation={[0, initialAngle, 0]}
+        rotation={initialRotation.current}
         onPointerOver={(e: ThreeEvent<PointerEvent>) => {
           if (!isFocused || !isLocked || isUnlocking) return;
           e.stopPropagation();
           setHovered(true);
-          if (!draggingRef.current.active) {
+          if (!dragCleanupRef.current) {
             document.body.style.cursor = 'grab';
           }
         }}
@@ -1984,7 +2107,7 @@ const PadlockDialWheel: React.FC<PadlockDialWheelProps> = ({
           if (!isFocused || !isLocked || isUnlocking) return;
           e.stopPropagation();
           setHovered(false);
-          if (!draggingRef.current.active) {
+          if (!dragCleanupRef.current) {
             document.body.style.cursor = 'default';
           }
         }}
@@ -1994,6 +2117,8 @@ const PadlockDialWheel: React.FC<PadlockDialWheelProps> = ({
         <cylinderGeometry args={[0.022, 0.022, 0.015, 10, 1, true]} />
         <meshStandardMaterial
           map={wheelTex}
+          emissive="#33260e"
+          emissiveIntensity={hovered && isFocused ? 0.35 : 0}
           roughness={0.62}
           metalness={0.68}
           flatShading
@@ -2062,7 +2187,7 @@ export const HangingPadlockLockMesh: React.FC<HangingPadlockLockMeshProps> = ({
   const wheelTex = useMemo(() => createDialWheelTexture(variant), [variant]);
 
   useFrame((_, delta) => {
-    if (!isUnlocking) return;
+    if (!isUnlocking || !isLocked) return;
     unlockProgressRef.current += delta;
     const t = unlockProgressRef.current;
 
@@ -2225,8 +2350,14 @@ export const HangingPadlockLockMesh: React.FC<HangingPadlockLockMeshProps> = ({
         />
       </mesh>
 
-      {/* Compact Hanging 4-Wheel Brass/Steel Padlock (~48% scale, shackle through staple) */}
-      <group ref={lockGroupRef} position={[0, -0.04, 0.012]} scale={0.48}>
+      {/* Compact Hanging 4-Wheel Brass/Steel Padlock (shackle through staple) */}
+      {!isFocused && isDeskIdle && (
+        <mesh position={[0, -0.035, 0.025]}>
+          <boxGeometry args={[0.10, 0.14, 0.06]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        </mesh>
+      )}
+      <group ref={lockGroupRef} position={[0, -0.04, 0.012]} scale={0.56}>
         {/* Curved U-Shaped Steel Shackle */}
         <group ref={shackleGroupRef} position={[0, 0.056, 0]}>
           <mesh position={[0, 0.014, 0]}>

@@ -1,9 +1,11 @@
 import React from 'react';
-import { ActiveChuteOp, ConsumableItemId, Language } from '../../../types';
+import { getCampaignScript } from '../../../data/campaignScript';
+import { ActStage, ActiveChuteOp, ConsumableItemId, Language } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
 
 interface CommissaryAppProps {
   lang: Language;
+  actStage: ActStage;
   workCredits: number;
   activeChuteOp: ActiveChuteOp;
   onPurchaseItem: (itemId: ConsumableItemId, cost: number) => void;
@@ -12,54 +14,40 @@ interface CommissaryAppProps {
 interface CatalogItem {
   id: ConsumableItemId;
   cost: number;
-  nameZh: string;
-  nameEn: string;
   qtyZh: string;
   qtyEn: string;
-  descZh: string;
-  descEn: string;
 }
 
 const COMMISSARY_CATALOG: CatalogItem[] = [
   {
     id: 'item_biscuits',
     cost: 3,
-    nameZh: '小芦苇饼干',
-    nameEn: 'Little Reed Biscuits',
     qtyZh: '1 盒（10 块）',
     qtyEn: '1 pack (10 pcs)',
-    descZh: '微甜粗粮茶点，防潮蜡纸独立包装。',
-    descEn: 'Whole-grain tea biscuits in a waxed paper sleeve.',
   },
   {
     id: 'item_mints',
     cost: 1,
-    nameZh: '海风薄荷糖',
-    nameEn: 'Sea Breeze Mints',
     qtyZh: '1 排（3 粒）',
     qtyEn: '1 strip (3 pcs)',
-    descZh: '铝箔压板装，夜班提神用薄荷硬糖。',
-    descEn: 'Foil-sealed peppermint lozenges for late shifts.',
   },
   {
     id: 'item_coffee',
     cost: 1,
-    nameZh: '猫咪罐装咖啡',
-    nameEn: 'Kitty Canned Coffee',
     qtyZh: '1 罐',
     qtyEn: '1 can',
-    descZh: '微甜烘焙黑咖啡，拉环铁罐装。',
-    descEn: 'Sweetened dark roast coffee in a steel pull-tab can.',
   },
 ];
 
 export const CommissaryApp: React.FC<CommissaryAppProps> = ({
   lang,
+  actStage,
   workCredits,
   activeChuteOp,
   onPurchaseItem,
 }) => {
   const isBusy = activeChuteOp !== null;
+  const { snacks } = getCampaignScript(lang);
 
   return (
     <div className="os-commissary" data-testid="commissary-app">
@@ -67,8 +55,8 @@ export const CommissaryApp: React.FC<CommissaryAppProps> = ({
         <div>
           <div className="os-commissary-title">
             {lang === 'zh'
-              ? '市政更正部 · 后勤配给处'
-              : 'DEPARTMENT WELFARE COMMISSARY'}
+              ? '综合档案更正署 · 后勤配给科'
+              : 'ARCHIVE CORRECTION BUREAU · COMMISSARY'}
           </div>
           <div className="os-commissary-sub">
             {lang === 'zh'
@@ -100,13 +88,13 @@ export const CommissaryApp: React.FC<CommissaryAppProps> = ({
             <div key={item.id} className="os-commissary-card">
               <div className="os-commissary-info">
                 <div className="os-commissary-name">
-                  {lang === 'zh' ? item.nameZh : item.nameEn}{' '}
+                  {snacks[item.id].name}{' '}
                   <span className="os-commissary-qty">
                     ({lang === 'zh' ? item.qtyZh : item.qtyEn})
                   </span>
                 </div>
                 <div className="os-commissary-desc">
-                  {lang === 'zh' ? item.descZh : item.descEn}
+                  {snacks[item.id][actStage === 1 ? 'stage1Desc' : actStage === 2 ? 'stage2Desc' : 'stage3TruthDesc']}
                 </div>
               </div>
               <div className="os-commissary-buy">

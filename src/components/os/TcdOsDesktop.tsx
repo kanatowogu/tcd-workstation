@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { getNarrativeBundle } from '../../data/narrativeAssets';
+import { getCampaignScript } from '../../data/campaignScript';
 import {
   ActStage,
   ActiveChuteOp,
@@ -10,10 +10,8 @@ import {
   OsAppId,
 } from '../../types';
 import { soundEngine } from '../../utils/soundEngine';
-import { EvidenceArtwork } from '../EvidenceArtwork';
 import { CalcApp, NotepadApp } from './apps/AccessoriesApps';
 import { ArchiveDbApp } from './apps/ArchiveDbApp';
-import { Audit302App } from './apps/Audit302App';
 import { CommissaryApp } from './apps/CommissaryApp';
 import { IntranetApp } from './apps/IntranetApp';
 import { MyDocsApp } from './apps/MyDocsApp';
@@ -64,7 +62,6 @@ interface TcdOsDesktopProps {
   onDiscoverAnomaly: (key: string, subtitle?: string) => void;
   onBumpCompliance: (key: string, amount?: number) => void;
   onEmitSubtitle: (text: string, source: string) => void;
-  onJumpActStage: (stage: ActStage) => void;
   onResetGame: () => void;
 }
 
@@ -118,14 +115,6 @@ const DESKTOP_ICONS: DesktopIconDef[] = [
     labelEn: 'Paint',
     glyph: '',
   },
-  {
-    id: 'audit',
-    code: '身份核验',
-    labelZh: '身份核验',
-    labelEn: 'Identity Audit',
-    glyph: '',
-    actMin: 4,
-  },
 ];
 
 // Generous default window dimensions in 1024x604 virtual CRT coordinates
@@ -135,10 +124,10 @@ function createInitialWindows(): Record<OsAppId, OsWindowState> {
       id: 'archivedb',
       isOpen: false,
       zIndex: 14,
-      x: 168,
-      y: 38,
-      width: 720,
-      height: 454,
+      x: 144,
+      y: 30,
+      width: 812,
+      height: 510,
       minWidth: 440,
       minHeight: 300,
     },
@@ -190,10 +179,10 @@ function createInitialWindows(): Record<OsAppId, OsWindowState> {
       id: 'mydocs',
       isOpen: false,
       zIndex: 10,
-      x: 162,
-      y: 48,
-      width: 716,
-      height: 442,
+      x: 144,
+      y: 38,
+      width: 800,
+      height: 496,
       minWidth: 440,
       minHeight: 280,
     },
@@ -298,7 +287,6 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   onDiscoverAnomaly,
   onBumpCompliance,
   onEmitSubtitle,
-  onJumpActStage,
   onResetGame,
 }) => {
   const desktopRef = useRef<HTMLDivElement>(null);
@@ -310,12 +298,17 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   const [selectedIcon, setSelectedIcon] = useState<OsAppId | null>(null);
   const [startMenuOpen, setStartMenuOpen] = useState<boolean>(false);
   const [stgCrashPhase, setStgCrashPhase] = useState<'none' | 'bsod' | 'reboot'>('none');
+  const stgTimers = useRef<number[]>([]);
+  const launchSpoken = useRef(false);
+  const stgLines = getCampaignScript(lang).stage1.stgReactions;
+  useEffect(() => () => stgTimers.current.forEach((timer) => window.clearTimeout(timer)), []);
   const [sessionSeconds, setSessionSeconds] = useState<number>(0);
 
   const handleTriggerStgCrash = useCallback(() => {
     soundEngine.playBsodCrash();
     setStgCrashPhase('bsod');
-    window.setTimeout(() => {
+    onEmitSubtitle(stgLines.onBsod, '');
+    stgTimers.current.push(window.setTimeout(() => {
       setStgCrashPhase('reboot');
       soundEngine.playOsBootBeep();
       setWindows((prev) => ({
@@ -323,17 +316,16 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
         pony: { ...prev.pony, isOpen: false },
       }));
       onStgCrashedAndRemoved();
-      window.setTimeout(() => {
+      stgTimers.current.push(window.setTimeout(() => {
         setStgCrashPhase('none');
-      }, 1600);
-    }, 2200);
-  }, [onStgCrashedAndRemoved]);
+        onEmitSubtitle(stgLines.onRebootIconGone, '');
+      }, 1600));
+    }, 2200));
+  }, [onStgCrashedAndRemoved, onEmitSubtitle, stgLines]);
   const [clockText, setClockText] = useState<string>(() =>
     new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   );
 
-  const { ui, v2_4_5 } = getNarrativeBundle(lang);
-  const endingB = v2_4_5.asset6_endings.endingB;
 
   useEffect(() => {
     const tick = () => {
@@ -356,6 +348,10 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
 
   const openOrFocusApp = useCallback((appId: OsAppId) => {
     soundEngine.playKeyClick();
+    if (appId === 'pony' && !launchSpoken.current) {
+      launchSpoken.current = true;
+      onEmitSubtitle(stgLines.onLaunch, '');
+    }
     setStartMenuOpen(false);
     setTopZ((prevZ) => {
       const nextZ = prevZ + 1;
@@ -370,7 +366,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
       return nextZ;
     });
     setActiveApp(appId);
-  }, []);
+  }, [onEmitSubtitle, stgLines]);
 
   const closeApp = useCallback((appId: OsAppId) => {
     setWindows((prev) => ({
@@ -434,19 +430,6 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
     });
   }, []);
 
-  // Auto-launch AUDIT_302.EXE when entering Act 4
-  useEffect(() => {
-    if (actStage === 4) {
-      openOrFocusApp('audit');
-    } else {
-      setWindows((prev) =>
-        prev.audit.isOpen
-          ? { ...prev, audit: { ...prev.audit, isOpen: false } }
-          : prev
-      );
-    }
-  }, [actStage, openOrFocusApp]);
-
   const getWindowTitle = (id: OsAppId): string => {
     switch (id) {
       case 'archivedb':
@@ -480,7 +463,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
     (w) => w.isOpen
   );
   const isBranchB = endingChoice === 'B';
-  const isCheerfulAct3 = isEffectiveLensBroken && actStage === 3;
+  const isCheerfulAct3 = false;
   const isAct4DarkMode = isEffectiveLensBroken && actStage >= 4;
   const showCorruptedBadge =
     isAct4DarkMode && !(endingChoice === 'A' && endingARedacted.length >= 2);
@@ -503,13 +486,14 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
     <div
       className={`tcd-os-crt-screen ${paletteClass} ${
         isBranchB ? `peel-stage-${peelStage}` : ''
-      }`}
+      }${isMonitorFocused ? ' crt-reading-focus' : ''}`}
+      lang={lang === 'zh' ? 'zh-CN' : 'en'}
       onClick={() => {
         setSelectedIcon(null);
         setStartMenuOpen(false);
       }}
     >
-      {/* Authentic 1980s–90s CRT Glass, RGB Phosphor Aperture Grille & Fine Scanlines */}
+      {/* Retro CRT Glass, RGB Phosphor Aperture Grille & Fine Scanlines */}
       <div className="crt-scanline-layer" aria-hidden="true" />
       <div className="crt-aperture-grille" aria-hidden="true" />
       <div className="crt-glass-curvature" aria-hidden="true" />
@@ -523,55 +507,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
         <div className="crt-crimson-edge-bleed" aria-hidden="true" />
       )}
 
-      {/* BRANCH B EXPOSED PITCH-BLACK UNDERLYING INDEX MATRIX (peelStage 0 -> 3) */}
-      {isBranchB && (
-        <div
-          className={`tcd-bare-matrix-underlayer ${
-            peelStage >= 3 ? 'matrix-fully-exposed' : ''
-          }`}
-        >
-          <div className="matrix-top-bar">
-            <span>{endingB.systemHeader}</span>
-            <span>{ui.endingBMatrixTag}</span>
-          </div>
-          <p className="matrix-desc">{endingB.uiPeelDescription}</p>
-          <div className="matrix-split">
-            <div className="matrix-tree-col">
-              <pre className="matrix-pre">
-                {endingB.rawMatrixLines.join('\n')}
-              </pre>
-              <blockquote className="matrix-quote">
-                {endingB.finalMonologue}
-              </blockquote>
-              <div className="matrix-cursor-line">
-                <span>{endingB.statusFooter}</span>
-                <span className="matrix-blink-block" />
-              </div>
-            </div>
-            <div className="matrix-photo-col">
-              <EvidenceArtwork
-                type="Photo_Truth"
-                lang={lang}
-                caption={ui.endingBPhotoCaption}
-              />
-            </div>
-          </div>
-          <div className="matrix-actions">
-            <button
-              type="button"
-              className="os-retro-btn os-btn-danger"
-              onClick={() => {
-                soundEngine.playKeyClick();
-                onResetGame();
-              }}
-            >
-              {endingB.replayButton}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* TCD-OS v1.84 GRAPHICAL SHELL (Fixed 1024x604 virtual workspace) */}
+      {/* TCD-OS 2.3 GRAPHICAL SHELL (Fixed 1024x604 virtual workspace) */}
       <div
         ref={desktopRef}
         className={`tcd-os-workspace ${
@@ -626,15 +562,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 <path d="M 0 0 H 26 M 13 0 V 26 M 13 13 H 24 M 4 11 V 26 M -2 26 H 28" />
               </g>
             ))}
-            <text
-              x="760"
-              y="525"
-              fill="rgba(215, 235, 230, 0.12)"
-              fontSize="24"
-              fontFamily="monospace"
-            >
-              1095 // CABINET #3 // 302
-            </text>
+
           </svg>
         )}
 
@@ -746,8 +674,8 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             <div className="tcd-fairytale-slogan-card">
               <div className="fairytale-slogan-title">
                 {lang === 'zh'
-                  ? '☀ 市政模范文明科室 · 幸福工作站 ☀'
-                  : '☀ MODEL MUNICIPAL OFFICE WORKSTATION ☀'}
+                  ? '☀ 综合档案更正署 · 示范工作站 ☀'
+                  : '☀ ARCHIVE CORRECTION BUREAU · MODEL STATION ☀'}
               </div>
               <div className="fairytale-slogan-sub">
                 {lang === 'zh'
@@ -778,8 +706,12 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               } ${icon.id === 'audit' ? 'icon-alert' : ''}`}
               onClick={(e) => {
                 e.stopPropagation();
-                soundEngine.playKeyClick();
-                setSelectedIcon(icon.id);
+                if (e.detail === 0) {
+                  openOrFocusApp(icon.id);
+                } else {
+                  soundEngine.playKeyClick();
+                  setSelectedIcon(icon.id);
+                }
               }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
@@ -833,10 +765,11 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             onMove={(nx, ny) => moveApp(win.id, nx, ny)}
             onResize={(nw, nh) => resizeApp(win.id, nw, nh)}
           >
-            {win.id === 'archivedb' && <ArchiveDbApp lang={lang} />}
+            {win.id === 'archivedb' && <ArchiveDbApp lang={lang} actStage={actStage} />}
             {win.id === 'commissary' && (
               <CommissaryApp
                 lang={lang}
+                actStage={actStage}
                 workCredits={workCredits}
                 activeChuteOp={activeChuteOp}
                 onPurchaseItem={onPurchaseCommissaryItem}
@@ -849,30 +782,8 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               />
             )}
             {win.id === 'paint' && <PaintApp lang={lang} />}
-            {win.id === 'intranet' && (
-              <IntranetApp
-                lang={lang}
-                actStage={actStage}
-                isEffectiveLensBroken={isEffectiveLensBroken}
-                shiftNoticeAcknowledged={shiftNoticeAcknowledged}
-                resignationRejected={resignationRejected}
-                onAcknowledgeShift={onAcknowledgeShift}
-                onResignAttemptPreBroken={onResignAttemptPreBroken}
-                onLongPressStageHint={onLongPressStageHint}
-                onCompleteLongPressResign={onCompleteLongPressResign}
-                onLaunchAudit={onLaunchAudit}
-                onBumpAwareness={(k) => onDiscoverAnomaly(k)}
-                onBumpCompliance={onBumpCompliance}
-                onEmitSubtitle={onEmitSubtitle}
-              />
-            )}
-            {win.id === 'mydocs' && (
-              <MyDocsApp
-                lang={lang}
-                actStage={actStage}
-                onDiscoverAnomaly={onDiscoverAnomaly}
-              />
-            )}
+            {win.id === 'intranet' && <IntranetApp lang={lang} actStage={actStage} />}
+            {win.id === 'mydocs' && <MyDocsApp lang={lang} actStage={actStage} />}
             {win.id === 'pictures' && (
               <PicturesApp
                 lang={lang}
@@ -894,13 +805,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 onDiscoverAnomaly={onDiscoverAnomaly}
               />
             )}
-            {win.id === 'recycle' && (
-              <RecycleBinApp
-                lang={lang}
-                actStage={actStage}
-                onDiscoverAnomaly={onDiscoverAnomaly}
-              />
-            )}
+            {win.id === 'recycle' && <RecycleBinApp lang={lang} actStage={actStage} />}
             {win.id === 'sysmon' && (
               <SysMonApp
                 lang={lang}
@@ -910,21 +815,6 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 awarenessScore={awarenessScore}
                 drawerLocks={drawerLocks}
                 onDiscoverAnomaly={onDiscoverAnomaly}
-              />
-            )}
-            {win.id === 'audit' && (
-              <Audit302App
-                lang={lang}
-                complianceScore={complianceScore}
-                awarenessScore={awarenessScore}
-                sessionSeconds={sessionSeconds}
-                endingChoice={endingChoice}
-                endingARedacted={endingARedacted}
-                endingBSelection={endingBSelection}
-                onSelectAuditOption={onSelectAuditOption}
-                onConfirmOptionFToBranchB={onConfirmOptionFToBranchB}
-                onRedactEndingA={onRedactEndingA}
-                onResetGame={onResetGame}
               />
             )}
           </RetroWindow>
@@ -937,7 +827,9 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="tcd-start-head">
-              {lang === 'zh' ? '市政工作站系统' : 'MUNICIPAL WORKSTATION'}
+              {lang === 'zh'
+                ? '综合档案更正署 · TCD-OS 2.3'
+                : 'ARCHIVE CORRECTION BUREAU · TCD-OS 2.3'}
             </div>
             {DESKTOP_ICONS.filter(
               (icon) =>
@@ -954,6 +846,12 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 <span>{lang === 'zh' ? icon.labelZh : icon.labelEn}</span>
               </button>
             ))}
+            <button type="button" className="tcd-start-item" onClick={() => openOrFocusApp('mydocs')}>
+              <PixelAppIcon id="mydocs" size={16} /><span>{getWindowTitle('mydocs')}</span>
+            </button>
+            <button type="button" className="tcd-start-item" onClick={() => openOrFocusApp('intranet')}>
+              <PixelAppIcon id="intranet" size={16} /><span>{getWindowTitle('intranet')}</span>
+            </button>
             <div className="tcd-start-sep" />
             <button
               type="button"
@@ -1030,8 +928,8 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             </button>
             <span className="tcd-tray-clock">
               {lang === 'zh'
-                ? `1984年11月13日 ${clockText}`
-                : `Nov 13, 1984 ${clockText}`}
+                ? `2583年11月13日 ${clockText}`
+                : `Nov 13, 2583 ${clockText}`}
             </span>
           </div>
         </footer>
@@ -1062,14 +960,14 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
         <div className="crt-reboot-overlay" data-testid="crt-reboot-overlay">
           {lang === 'zh' ? (
             <>
-              <div>市政终端自检程序</div>
+              <div>综合档案更正署 · 终端自检程序</div>
               <div>基本内存校验……通过</div>
               <div>挂载地下二层归档卷……通过</div>
               <div>恢复操作员 ████ 会话……</div>
             </>
           ) : (
             <>
-              <div>MUNICIPAL TERMINAL SELF-TEST</div>
+              <div>ARCHIVE CORRECTION BUREAU · TERMINAL SELF-TEST</div>
               <div>BASE MEMORY CHECK... OK</div>
               <div>MOUNTING SUB-LEVEL 2 ARCHIVE... OK</div>
               <div>RESTORING OPERATOR ████ SESSION...</div>

@@ -1,19 +1,25 @@
 import React, { useEffect, useState } from 'react';
+import { getCampaignScript } from '../data/campaignScript';
 import { Language } from '../types';
 import { soundEngine } from '../utils/soundEngine';
+import './manualDrawer.css';
 
 interface EmployeeManualDrawerProps {
   lang: Language;
   isOpen: boolean;
   onSetOpen: (open: boolean) => void;
+  hideSpineTab?: boolean;
 }
+
+type ManualPageIndex = 0 | 1 | 2 | 3;
 
 export const EmployeeManualDrawer: React.FC<EmployeeManualDrawerProps> = ({
   lang,
   isOpen,
   onSetOpen,
+  hideSpineTab = false,
 }) => {
-  const [page, setPage] = useState<0 | 1 | 2>(0);
+  const [page, setPage] = useState<ManualPageIndex>(0);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -28,73 +34,19 @@ export const EmployeeManualDrawer: React.FC<EmployeeManualDrawerProps> = ({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [isOpen, onSetOpen]);
 
-  const pages =
-    lang === 'zh'
-      ? [
-          {
-            num: '第 1 页 / 共 3 页',
-            heading: '一、夜间档案更正流程总则',
-            body: [
-              '1. 核对卷宗与现行参考信息：将待审纸质卷宗与桌面配发的核对单逐行比对；若无纸质核对单，请登录 CRT 终端【档案检索 (ARCHIVE.DB)】查询最新官方记录。',
-              '2. 涂黑过期或不一致条目：使用桌面黑色斜头记号笔，将作废数据、过期日期或已离任人员信息彻底涂黑。切勿涂抹仍有效的条目。',
-            ],
-            diagram: 'compare',
-          },
-          {
-            num: '第 2 页 / 共 3 页',
-            heading: '二、更正分类卡与气动投递',
-            body: [
-              '3. 填写更正分类卡：从右上角卡盒抽取更正分类卡，直接勾选本次涂黑所对应的类别（数字 / 日期 / 人员 / 事件 / 图像 / 其他），并将卡片贴附于卷宗右上角。',
-              '4. 气动管道提交：将贴好分类卡的卷宗拖入桌面右侧气动投递口。审核通过后，工作积分（CR）将自动记入工位账户。',
-            ],
-            diagram: 'chute',
-          },
-          {
-            num: '第 3 页 / 共 3 页',
-            heading: '三、终端检索与辅助器具说明',
-            body: [
-              '5. 查阅 CRT 档案库：当卷宗注明“无纸质对照单”时，请退出俯视桌面，点击中央 CRT 显示器，打开 ARCHIVE.DB 检索对应编号。',
-              '6. 光学放大镜与备忘：上层未锁抽屉备有放大镜与交接磁带。放大镜可拖放至任何纸张或相片上方，用于核验微缩印记。',
-            ],
-            diagram: 'terminal',
-          },
-        ]
-      : [
-          {
-            num: 'PAGE 1 OF 3',
-            heading: '1. Standard Archival Correction Workflow',
-            body: [
-              '1. Compare the dossier with current reference information: Place the physical reference sheet beside the dossier and verify quantities, dates, and personnel.',
-              '2. Redact outdated or inconsistent information: Use the desk chisel-tip marker to black out obsolete entries cleanly. Leave valid records untouched.',
-            ],
-            diagram: 'compare',
-          },
-          {
-            num: 'PAGE 2 OF 3',
-            heading: '2. Correction Tags & Pneumatic Chute',
-            body: [
-              '3. Complete a correction tag card: Pull a card from the holder, check the matching category (Figures, Dates, Personnel, Events, Images, or Other), and clip it onto the dossier.',
-              '4. Submit through the pneumatic chute: Drag the tagged dossier into the right-hand chute opening. Approved work awards Work Credits (CR).',
-            ],
-            diagram: 'chute',
-          },
-          {
-            num: 'PAGE 3 OF 3',
-            heading: '3. CRT Archive Database & Desk Tools',
-            body: [
-              '5. Consult the CRT archive database when paper references are missing: Step back to the seated workstation, focus the CRT monitor, and open ARCHIVE.DB.',
-              '6. Optical Magnifier: Stored in the unlocked top drawer. Drag it across documents or prints to inspect fine-print footnotes.',
-            ],
-            diagram: 'terminal',
-          },
-        ];
-
+  const manual = getCampaignScript(lang).stage1.operatingManual;
+  const diagrams = ['compare', 'chute', 'terminal', 'appendix'] as const;
+  const pages = manual.sections.map(({ heading, body }, index) => ({
+    num: `${index + 1} / ${manual.sections.length}`,
+    heading, body: [body], diagram: diagrams[index],
+    isAppendix: index === manual.sections.length - 1,
+  }));
   const current = pages[page];
 
   return (
     <>
-      {/* Left-edge exposed hardcover spine when closed */}
-      {!isOpen && (
+      {/* Left-edge exposed hardcover spine when closed (optional) */}
+      {!isOpen && !hideSpineTab && (
         <button
           type="button"
           className="manual-spine-tab"
@@ -130,17 +82,12 @@ export const EmployeeManualDrawer: React.FC<EmployeeManualDrawerProps> = ({
           }}
         >
           <div
-            className="manual-book-panel"
+            className="manual-book-panel manual-hardcover"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="manual-book-header">
               <div>
-                <div className="manual-book-code">TCD-HB-1984 // #302</div>
-                <div className="manual-book-title">
-                  {lang === 'zh'
-                    ? '市政更正部 · 员工标准作业手册'
-                    : 'THE CORRECTION DEPARTMENT · EMPLOYEE MANUAL'}
-                </div>
+                <div className="manual-book-code">{manual.edition}</div><div className="manual-book-title">{manual.title}</div>
               </div>
               <button
                 type="button"
@@ -158,7 +105,7 @@ export const EmployeeManualDrawer: React.FC<EmployeeManualDrawerProps> = ({
               <div className="manual-page-num">{current.num}</div>
               <h3 className="manual-page-heading">{current.heading}</h3>
 
-              {/* Retro line-art SVG diagram */}
+              {/* Minimal institutional line-art SVG workflow diagram */}
               <div className="manual-diagram-box">
                 {current.diagram === 'compare' && (
                   <svg viewBox="0 0 280 90" width="280" height="90">
@@ -179,11 +126,9 @@ export const EmployeeManualDrawer: React.FC<EmployeeManualDrawerProps> = ({
                     <rect x="66" y="8" width="44" height="24" fill="#dfd5bd" stroke="#2c261f" strokeWidth="1.8" />
                     <line x1="72" y1="16" x2="104" y2="16" stroke="#7c2428" strokeWidth="2" />
                     <path d="M 122 46 L 168 46 M 162 40 L 170 46 L 162 52" fill="none" stroke="#2c261f" strokeWidth="2" />
-                    <rect x="186" y="12" width="64" height="66" fill="none" stroke="#2c261f" strokeWidth="2" />
-                    <rect x="196" y="24" width="44" height="14" fill="#2c261f" />
-                    <text x="218" y="62" textAnchor="middle" fontSize="11" fontFamily="monospace" fill="#2c261f">
-                      CR +2
-                    </text>
+                    <circle cx="218" cy="45" r="26" fill="none" stroke="#2c261f" strokeWidth="2.5" />
+                    <circle cx="218" cy="45" r="18" fill="#2c261f" />
+                    <circle cx="244" cy="24" r="4" fill="#3a7d4a" />
                   </svg>
                 )}
                 {current.diagram === 'terminal' && (
@@ -199,6 +144,22 @@ export const EmployeeManualDrawer: React.FC<EmployeeManualDrawerProps> = ({
                     </text>
                   </svg>
                 )}
+                {current.diagram === 'appendix' && (
+                  <svg viewBox="0 0 280 90" width="280" height="90">
+                    {/* Minimal calm institutional icon trio: frame, calendar 13, closed drawer */}
+                    <rect x="26" y="16" width="54" height="58" fill="none" stroke="#3a332b" strokeWidth="1.8" />
+                    <line x1="36" y1="40" x2="70" y2="40" stroke="#3a332b" strokeWidth="3" />
+                    <rect x="113" y="16" width="54" height="58" fill="none" stroke="#3a332b" strokeWidth="1.8" />
+                    <line x1="113" y1="32" x2="167" y2="32" stroke="#6f2226" strokeWidth="2" />
+                    <text x="140" y="59" textAnchor="middle" fontSize="18" fontFamily="monospace" fill="#6f2226">
+                      13
+                    </text>
+                    <rect x="200" y="16" width="54" height="58" fill="none" stroke="#3a332b" strokeWidth="1.8" />
+                    <line x1="200" y1="35" x2="254" y2="35" stroke="#3a332b" strokeWidth="1.5" />
+                    <line x1="200" y1="54" x2="254" y2="54" stroke="#3a332b" strokeWidth="1.5" />
+                    <line x1="220" y1="64" x2="234" y2="64" stroke="#6f2226" strokeWidth="2.5" />
+                  </svg>
+                )}
               </div>
 
               {current.body.map((p, idx) => (
@@ -206,6 +167,12 @@ export const EmployeeManualDrawer: React.FC<EmployeeManualDrawerProps> = ({
                   {p}
                 </p>
               ))}
+
+              {current.isAppendix && (
+                <div className="manual-rule-appendix-note">
+                  {manual.footer}
+                </div>
+              )}
             </div>
 
             <div className="manual-book-footer">
@@ -215,13 +182,13 @@ export const EmployeeManualDrawer: React.FC<EmployeeManualDrawerProps> = ({
                 disabled={page === 0}
                 onClick={() => {
                   soundEngine.playManualFlip();
-                  setPage((p) => (p > 0 ? ((p - 1) as 0 | 1 | 2) : p));
+                  setPage((p) => (p > 0 ? ((p - 1) as ManualPageIndex) : p));
                 }}
               >
                 {lang === 'zh' ? '← 上一页' : '← Prev'}
               </button>
               <span className="manual-page-dots">
-                {[0, 1, 2].map((i) => (
+                {[0, 1, 2, 3].map((i) => (
                   <span
                     key={i}
                     className={`manual-dot ${page === i ? 'active' : ''}`}
@@ -231,10 +198,10 @@ export const EmployeeManualDrawer: React.FC<EmployeeManualDrawerProps> = ({
               <button
                 type="button"
                 className="manual-nav-btn"
-                disabled={page === 2}
+                disabled={page === 3}
                 onClick={() => {
                   soundEngine.playManualFlip();
-                  setPage((p) => (p < 2 ? ((p + 1) as 0 | 1 | 2) : p));
+                  setPage((p) => (p < 3 ? ((p + 1) as ManualPageIndex) : p));
                 }}
               >
                 {lang === 'zh' ? '下一页 →' : 'Next →'}

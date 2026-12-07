@@ -30,6 +30,10 @@ export type PocketItemId =
   | 'prop_magnifier'
   | ConsumableItemId;
 export type TransferableItemId = DeskFileId | DeskPropItemId | PocketItemId;
+export type DrawerEvidenceId = 'ev_west4_slip' | 'ev_rx_receipt' | 'ev_photo_envelope';
+export type DrawerItemId = TransferableItemId | DrawerEvidenceId;
+export const isDrawerEvidence = (id: DrawerItemId): id is DrawerEvidenceId =>
+  id === 'ev_west4_slip' || id === 'ev_rx_receipt' || id === 'ev_photo_envelope';
 
 export type Ch01DocId = 'd101' | 'd102' | 'd103';
 export type Ch01RefId = 'ref101' | 'ref102';
@@ -70,6 +74,7 @@ export interface CorrectionTagCard {
 
 export interface FeedbackSlip {
   kind:
+    | 'approved'
     | 'missing_redaction'
     | 'missing_tag'
     | 'wrong_category'
@@ -113,12 +118,20 @@ export type OsAppId =
   | 'sysmon'
   | 'audit';
 
+export type CassetteId = 'tape_handover' | 'tape_ambient' | 'tape_personal';
+export type TapeDeckTransportState =
+  | 'stopped'
+  | 'playing'
+  | 'rewinding'
+  | 'fast_forwarding';
+
 export type Language = 'zh' | 'en';
 
 export type FocusTarget =
   | 'none'
   | 'monitor'
   | 'partition'
+  | 'tape_deck'
   | 'prop_lunchbox'
   | 'prop_mug'
   | 'polaroid'
@@ -159,8 +172,12 @@ export interface GameState {
   unlockedDrawers: number[];
   openDrawers: [boolean, boolean, boolean];
   isTapePlaying: boolean;
+  discoveredCassettes: CassetteId[];
+  loadedCassetteId: CassetteId | null;
+  tapeDeckLidOpen: boolean;
+  tapeTransport: TapeDeckTransportState;
   activeDeskFiles: DeskFileId[];
-  drawerContents: [TransferableItemId[], TransferableItemId[], TransferableItemId[]];
+  drawerContents: [DrawerItemId[], DrawerItemId[], DrawerItemId[]];
   deskPropItems: DeskPropItemId[];
   pocketItems: PocketItemId[];
   tapeCassetteInserted: boolean;
@@ -187,6 +204,4 @@ export interface GameState {
   activeChuteOp: ActiveChuteOp;
   cassettePlayed: boolean;
   stgCrashedAndRemoved: boolean;
-  ch01Completed: boolean;
-  ch01ModalOpen: boolean;
 }

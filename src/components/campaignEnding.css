@@ -1,0 +1,143 @@
+.campaign-ending {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: grid;
+  place-items: center;
+  font: 18px/1.35 var(--font-mono);
+  color: var(--pixel-ink);
+  overflow: auto;
+}
+.campaign-ending button {
+  padding: 8px 12px;
+  background: #131d33;
+  color: #fffdf0;
+  border: var(--pixel-border);
+  box-shadow: var(--pixel-inset);
+  font-size: inherit;
+}
+.campaign-ending button:focus-visible { outline: 3px dashed #ffe16b; outline-offset: 3px; }
+.ending-a { background: #62432d27; transition: background 1.8s; }
+.ending-a-sunlight { background: #ffe2a785; }
+.ending-a-receipt, .ending-dialogue, .ending-credits {
+  max-width: min(840px, calc(100vw - 28px));
+  padding: 20px 24px;
+  border: var(--pixel-border);
+  box-shadow: var(--pixel-inset);
+  background: var(--pixel-panel);
+}
+.ending-a-receipt {
+  background: #e9dfc0;
+  border-color: #fff7da;
+  color: #1e211c;
+  transform: rotate(-1deg);
+}
+.ending-a-receipt strong { display: inline-block; margin-top: 12px; color: #294d36; border: 2px solid currentColor; padding: 4px; }
+.ending-dialogue { align-self: end; margin-bottom: 20px; font-size: 24px; }
+.ending-credits { text-align: center; display: grid; gap: 12px; }
+.ending-credits button { justify-self: center; }
+.ending-b { background: #05070b; }
+.ending-terminal {
+  width: min(840px, calc(100vw - 32px));
+  padding: clamp(16px, 4vw, 48px);
+  color: #a4baa1;
+  border-top: 2px solid #536952;
+  background: #09100c;
+}
+.ending-b-rpg, .ending-b-summary, .ending-b-tear { background: #24142c; }
+.rpg-room {
+  display: grid;
+  width: min(960px, calc(100vw - 28px));
+  margin: 14px auto;
+  border: 3px solid #24142c;
+  outline: 2px solid #fff8e2;
+  background: #fff8e2;
+  color: #24142c;
+  box-shadow: 6px 6px 0 #11101c;
+  animation: primer-arrival 320ms steps(7) 1;
+}
+@keyframes primer-arrival { 0% { transform: scale(.94, .72); } 80% { transform: scale(1.015, 1.025); } }
+.rpg-room > header {
+  padding: 8px 14px;
+  border-bottom: 3px solid #24142c;
+  background: #5cb8e4;
+  color: #24142c;
+  font-weight: 700;
+}
+.rpg-stage {
+  display: block;
+  width: 100%;
+  max-height: 56vh;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  image-rendering: pixelated;
+  background: #21172b;
+}
+.rpg-dialogue {
+  padding: 10px 14px 12px;
+  border-top: 3px solid #24142c;
+  color: #24142c;
+  background: #fff8e2;
+}
+.rpg-location { font-size: 14px; color: #643f5a; }
+.rpg-speech { margin: 5px 0 7px; }
+.rpg-speech strong { background: #f08a6c; padding: 2px 6px; }
+.rpg-speech p { margin: 6px 0 0; }
+.rpg-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 7px;
+  min-height: 72px;
+}
+.rpg-choices button, .summary-card button {
+  background: #fff2bd;
+  color: #24142c;
+  border: 2px solid #24142c;
+  box-shadow: inset 0 0 0 2px #fff8e2, 2px 2px 0 #563547;
+}
+.rpg-choices button.rpg-refuse { background: #f3dfd8; }
+.rpg-choices button:focus-visible, .summary-card button:focus-visible { outline-color: #66325a; }
+.rpg-choices button[aria-disabled='true'] { background: #f7cf66; color: #24142c; }
+.rpg-refuse { transition: transform 110ms steps(3); }
+.rpg-refuse-1 { transform: translateY(14px); }
+.rpg-refuse-2 { transform: translateY(25px); }
+.rpg-refuse:focus-visible { transform: none; }
+.rpg-room-refuse .rpg-speech strong { background: #f3bd8f; }
+.rpg-aftermath {
+  width: min(960px, calc(100vw - 28px));
+  grid-area: 1 / 1;
+  pointer-events: none;
+}
+.rpg-aftermath .rpg-stage { max-height: 80vh; }
+.summary-card, .tear-card { grid-area: 1 / 1; position: relative; }
+.summary-card {
+  background: #f6cf73;
+  color: #331e36;
+  border: 3px solid #331e36;
+  box-shadow: inset 0 0 0 4px #fff1bd, 5px 5px 0 #26152f;
+}
+.summary-card h2, .summary-card p, .tear-card p { margin: 0; }
+.tear-card {
+  color: #d8dfce;
+  background: #141b18f0;
+  border: 2px solid #84968a;
+  text-align: left;
+  font-size: .92em;
+}
+.ending-b-black { background: #000; }
+.ending-b-reveal { background: #050a07; }
+.reveal-window { width: min(1120px, 95vw); color: #cbe8cb; animation: phosphor-wake 250ms steps(4) 1; }
+.reveal-window canvas { display: block; width: 100%; max-height: 74vh; object-fit: contain; image-rendering: pixelated; }
+.reveal-caption { min-height: 3em; padding: 0 12px; font-size: clamp(16px, 2.4vw, 20px); text-align: center; }
+@keyframes phosphor-wake { from { opacity: 0; } }
+@media (max-width: 640px) {
+  .campaign-ending { font-size: 15px; }
+  .rpg-dialogue { padding-inline: 8px; }
+  .rpg-choices { padding-bottom: 25px; }
+  .rpg-stage { max-height: 50vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rpg-room, .reveal-window { animation: none; }
+  .rpg-refuse { transition: none; transform: none; }
+}

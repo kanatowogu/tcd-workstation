@@ -1,0 +1,422 @@
+{
+  "version": 1,
+  "scenes": {
+    "rpg_1": {
+      "backdrop": "assets/branch_b/tcd_primer_classroom.png",
+      "actors": [
+        {
+          "sheet": "assets/branch_b/tcd_actor_arthur.png",
+          "frameWidth": 64,
+          "frameHeight": 80,
+          "x": 138,
+          "y": 235,
+          "scale": 1,
+          "idle": [
+            0
+          ],
+          "blink": [
+            1
+          ],
+          "talk": [
+            2,
+            0
+          ],
+          "react": [
+            3
+          ],
+          "eyes": [
+            {
+              "x": 27,
+              "y": 24
+            },
+            {
+              "x": 36,
+              "y": 24
+            }
+          ]
+        },
+        {
+          "sheet": "assets/branch_b/tcd_actor_father.png",
+          "frameWidth": 64,
+          "frameHeight": 80,
+          "x": 260,
+          "y": 222,
+          "scale": 1,
+          "idle": [
+            0
+          ],
+          "blink": [
+            1
+          ],
+          "refuse": [
+            2
+          ],
+          "eyes": [
+            {
+              "x": 29,
+              "y": 14
+            },
+            {
+              "x": 35,
+              "y": 14
+            }
+          ],
+          "paperFace": {
+            "x": 25,
+            "y": 8,
+            "width": 15,
+            "height": 14
+          }
+        },
+        {
+          "sheet": "assets/branch_b/tcd_actor_imp.png",
+          "frameWidth": 64,
+          "frameHeight": 64,
+          "x": 357,
+          "y": 242,
+          "scale": 1,
+          "idle": [
+            0
+          ],
+          "blink": [
+            1
+          ],
+          "talk": [
+            2,
+            0
+          ],
+          "react": [
+            3
+          ],
+          "refuse": [
+            4
+          ],
+          "eyes": [
+            {
+              "x": 28,
+              "y": 26
+            },
+            {
+              "x": 38,
+              "y": 26
+            }
+          ]
+        }
+      ]
+    },
+    "rpg_2": {
+      "backdrop": "assets/branch_b/tcd_primer_livingroom.png",
+      "actors": [
+        {
+          "sheet": "assets/branch_b/tcd_actor_father.png",
+          "frameWidth": 64,
+          "frameHeight": 80,
+          "x": 130,
+          "y": 205,
+          "scale": 1,
+          "idle": [
+            0
+          ],
+          "blink": [
+            1
+          ],
+          "refuse": [
+            2
+          ],
+          "eyes": [
+            {
+              "x": 29,
+              "y": 14
+            },
+            {
+              "x": 35,
+              "y": 14
+            }
+          ],
+          "paperFace": {
+            "x": 25,
+            "y": 8,
+            "width": 15,
+            "height": 14
+          }
+        },
+        {
+          "sheet": "assets/branch_b/tcd_actor_nora.png",
+          "frameWidth": 64,
+          "frameHeight": 80,
+          "x": 347,
+          "y": 207,
+          "scale": 1,
+          "idle": [
+            0
+          ],
+          "blink": [
+            1
+          ],
+          "talk": [
+            2,
+            0
+          ],
+          "refuse": [
+            0
+          ],
+          "eyes": [
+            {
+              "x": 29,
+              "y": 17
+            },
+            {
+              "x": 35,
+              "y": 17
+            }
+          ]
+        },
+        {
+          "sheet": "assets/branch_b/tcd_actor_clara.png",
+          "frameWidth": 48,
+          "frameHeight": 64,
+          "x": 385,
+          "y": 230,
+          "scale": 1,
+          "idle": [
+            0
+          ],
+          "blink": [
+            1
+          ],
+          "talk": [
+            2,
+            0
+          ],
+          "refuse": [
+            0
+          ],
+          "eyes": [
+            {
+              "x": 22,
+              "y": 24
+            },
+            {
+              "x": 27,
+              "y": 24
+            }
+          ]
+        }
+      ],
+      "candles": [
+        {
+          "x": 231,
+          "y": 104
+        },
+        {
+          "x": 248,
+          "y": 104
+        }
+      ]
+    },
+    "rpg_3": {
+      "backdrop": "assets/branch_b/tcd_primer_award_stage.png",
+      "actors": [
+        {
+          "sheet": "assets/branch_b/tcd_actor_cherub.png",
+          "frameWidth": 64,
+          "frameHeight": 64,
+          "x": 81,
+          "y": 133,
+          "scale": 1,
+          "idle": [
+            0
+          ],
+          "blink": [
+            1
+          ],
+          "eyes": [
+            {
+              "x": 27,
+              "y": 22
+            },
+            {
+              "x": 35,
+              "y": 22
+            }
+          ]
+        },
+        {
+          "sheet": "assets/branch_b/tcd_actor_cherub.png",
+          "frameWidth": 64,
+          "frameHeight": 64,
+          "x": 392,
+          "y": 133,
+          "scale": 1,
+          "idle": [
+            0
+          ],
+          "blink": [
+            1
+          ],
+          "eyes": [
+            {
+              "x": 27,
+              "y": 22
+            },
+            {
+              "x": 35,
+              "y": 22
+            }
+          ],
+          "mirror": true
+        },
+        {
+          "sheet": "assets/branch_b/tcd_actor_imp.png",
+          "frameWidth": 64,
+          "frameHeight": 64,
+          "x": 166,
+          "y": 245,
+          "scale": 1,
+          "idle": [
+            0
+          ],
+          "blink": [
+            1
+          ],
+          "talk": [
+            2,
+            0
+          ],
+          "react": [
+            3
+          ],
+          "refuse": [
+            4
+          ],
+          "eyes": [
+            {
+              "x": 28,
+              "y": 26
+            },
+            {
+              "x": 38,
+              "y": 26
+            }
+          ]
+        },
+        {
+          "sheet": "assets/branch_b/tcd_actor_nora.png",
+          "frameWidth": 64,
+          "frameHeight": 80,
+          "x": 292,
+          "y": 244,
+          "scale": 1,
+          "idle": [
+            0
+          ],
+          "blink": [
+            1
+          ],
+          "talk": [
+            2,
+            0
+          ],
+          "refuse": [
+            0
+          ],
+          "eyes": [
+            {
+              "x": 29,
+              "y": 17
+            },
+            {
+              "x": 35,
+              "y": 17
+            }
+          ]
+        },
+        {
+          "sheet": "assets/branch_b/tcd_actor_clara.png",
+          "frameWidth": 48,
+          "frameHeight": 64,
+          "x": 343,
+          "y": 247,
+          "scale": 1,
+          "idle": [
+            0
+          ],
+          "blink": [
+            1
+          ],
+          "talk": [
+            2,
+            0
+          ],
+          "refuse": [
+            0
+          ],
+          "eyes": [
+            {
+              "x": 22,
+              "y": 24
+            },
+            {
+              "x": 27,
+              "y": 24
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "reveal": {
+    "asset": "assets/branch_b/tcd_reveal_reverse_302.png",
+    "eyeBar": {
+      "x": 187,
+      "y": 82,
+      "width": 73,
+      "height": 17,
+      "maxShiftX": 3,
+      "maxShiftY": 2
+    },
+    "leftPinpoint": {
+      "x": 207,
+      "y": 90
+    },
+    "rightPinpoint": {
+      "x": 240,
+      "y": 90
+    },
+    "mouthBar": {
+      "x": 206,
+      "y": 121,
+      "width": 30,
+      "height": 10,
+      "slitXStart": 219,
+      "slitXEnd": 221,
+      "slitY": 125
+    },
+    "deskPhotoRect": {
+      "x": 551,
+      "y": 230,
+      "width": 75,
+      "height": 84
+    },
+    "deskPhotoInk": [
+      {
+        "x": 573,
+        "y": 247,
+        "width": 4,
+        "height": 2
+      },
+      {
+        "x": 580,
+        "y": 248,
+        "width": 4,
+        "height": 2
+      },
+      {
+        "x": 573,
+        "y": 256,
+        "width": 7,
+        "height": 2
+      }
+    ]
+  }
+}

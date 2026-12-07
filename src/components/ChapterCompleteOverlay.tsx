@@ -63,10 +63,10 @@ export const ChapterCompleteOverlay: React.FC<ChapterCompleteOverlayProps> = ({
           </div>
           <div className="ch01-summary-row">
             <span>{lang === 'zh' ? '剩余工作积分' : 'Work Credits'}</span>
-            <strong>{workCredits} CR</strong>
+            <strong>{lang === 'zh' ? `${workCredits} 积分` : `${workCredits} CR`}</strong>
           </div>
           <div className="ch01-summary-row">
-            <span>{lang === 'zh' ? 'Arthur 备注处置' : 'Arthur Remark'}</span>
+            <span>{lang === 'zh' ? '亚瑟备注处置' : 'Arthur Remark'}</span>
             <strong>{remarkStatus}</strong>
           </div>
         </div>

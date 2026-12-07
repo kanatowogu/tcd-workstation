@@ -1,78 +1,28 @@
-import React, { useState } from 'react';
-import { ActStage, Language } from '../../../types';
+import { useState } from 'react';
+import type { ActStage, Language } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
-import { MY_DOCS_FILES } from '../osData';
+import { getMyDocuments } from '../osData';
 
-interface MyDocsAppProps {
-  lang: Language;
-  actStage: ActStage;
-  onDiscoverAnomaly: (key: string, subtitle?: string) => void;
-}
-
-export const MyDocsApp: React.FC<MyDocsAppProps> = ({
-  lang,
-  actStage,
-  onDiscoverAnomaly,
-}) => {
-  const [selectedId, setSelectedId] = useState<string>(MY_DOCS_FILES[0].id);
-  const current =
-    MY_DOCS_FILES.find((f) => f.id === selectedId) ?? MY_DOCS_FILES[0];
-  const lines = current.getBody(actStage, lang);
-
-  const handleSelect = (id: string) => {
-    soundEngine.playKeyClick();
-    setSelectedId(id);
-    if (actStage === 2) {
-      const sub =
-        id === 'coffee_notice'
-          ? lang === 'zh'
-            ? '茶水间早就断电了？那杯热咖啡到底从哪儿来的？'
-            : 'The pantry breaker has been off for days... where did this hot coffee come from?'
-          : undefined;
-      onDiscoverAnomaly(`doc_${id}_act${actStage}`, sub);
-    }
-  };
-
-  return (
-    <div className="os-split-explorer">
-      <aside className="os-file-sidebar">
-        <div className="os-sidebar-head">C:\302\MY_DOCS</div>
-        <div className="os-file-list">
-          {MY_DOCS_FILES.map((file) => (
-            <button
-              key={file.id}
-              type="button"
-              className={`os-file-item ${
-                file.id === selectedId ? 'selected' : ''
-              }`}
-              onClick={() => handleSelect(file.id)}
-            >
-              <span className="os-file-name">
-                {lang === 'zh' ? file.filenameZh : file.filenameEn}
-              </span>
-              <span className="os-file-meta">
-                {file.size} · {lang === 'zh' ? file.dateZh : file.dateEn}
-              </span>
-            </button>
-          ))}
-        </div>
-      </aside>
-
-      <div className="os-doc-viewer">
-        <div className="os-viewer-toolbar">
-          <span>
-            {lang === 'zh' ? current.filenameZh : current.filenameEn}
-          </span>
-          <span>
-            {actStage === 3
-              ? '[READ-ONLY // VERIFIED ★]'
-              : actStage >= 4
-              ? '[READ-ONLY // CORRUPTED]'
-              : '[READ-ONLY // ASCII]'}
-          </span>
-        </div>
-        <pre className="os-doc-pre">{lines.join('\n')}</pre>
+export function MyDocsApp({ lang, actStage }: { lang: Language; actStage: ActStage }) {
+  const files = getMyDocuments(actStage, lang);
+  const [selectedId, setSelectedId] = useState(files[0].id);
+  const current = files.find((file) => file.id === selectedId) ?? files[0];
+  return <div className="os-split-explorer">
+    <aside className="os-file-sidebar">
+      <div className="os-sidebar-head">{lang === 'zh' ? '工位文档目录' : 'OFFICE DOCUMENTS'}</div>
+      <div className="os-file-list">
+        {files.map((file) => <button key={file.id} type="button" className={`os-file-item ${file.id === current.id ? 'selected' : ''}`}
+          aria-pressed={file.id === current.id}
+          onClick={() => { soundEngine.playKeyClick(); setSelectedId(file.id); }}>
+          <span className="os-file-name">{file.title}</span><span className="os-file-meta">{file.date}</span>
+        </button>)}
+      </div>
+    </aside>
+    <div className="os-doc-viewer">
+      <div className="os-viewer-toolbar"><span>{current.title}</span><span>{lang === 'zh' ? '只读' : 'READ ONLY'}</span></div>
+      <div key={current.id} className="os-doc-pre" tabIndex={0}>
+        {current.lines.map((line, index) => <div key={index} className={current.sensitive && index === 2 ? 'campaign-digital-ink' : undefined}>{line || '\u00a0'}</div>)}
       </div>
     </div>
-  );
-};
+  </div>;
+}

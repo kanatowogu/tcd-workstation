@@ -1,5 +1,21 @@
 import * as THREE from 'three';
-import { ActStage, Language } from '../types';
+import {
+  Ch01ReferenceSpec,
+  DOSSIER_H,
+  DOSSIER_W,
+  TAG_CATEGORY_LABELS,
+} from '../data/chapter01Dossiers';
+import { VINTAGE_PHOTOS } from '../data/photoMaskConfig';
+import { getCampaignScript } from '../data/campaignScript';
+import type { DeskDossierSpec } from './campaignDesk';
+import {
+  ActStage,
+  CorrectionTagCategory,
+  FeedbackSlip,
+  Language,
+  RedactionStroke,
+  TapeDeckTransportState,
+} from '../types';
 
 function addLowResGrain(ctx: CanvasRenderingContext2D, w: number, h: number, alpha = 0.05) {
   const imgData = ctx.getImageData(0, 0, w, h);
@@ -25,80 +41,133 @@ function finalizeTexture(canvas: HTMLCanvasElement, nearest = true): THREE.Canva
 export function createWalnutDeskTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
-  canvas.height = 256;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#1f1813';
-  ctx.fillRect(0, 0, 256, 256);
-
-  // Subtle wood grain lines
-  for (let y = 0; y < 256; y += 2) {
-    ctx.fillStyle = y % 6 === 0 ? 'rgba(14, 10, 7, 0.38)' : 'rgba(46, 35, 27, 0.22)';
-    ctx.fillRect(0, y, 256, 1 + (y % 3 === 0 ? 1 : 0));
+  ctx.fillStyle = '#49372b';
+  ctx.fillRect(0, 0, 256, 128);
+  for (let i = 0; i < 74; i++) {
+    const y = (i * 43) % 128;
+    const start = (i * 29) % 43 - 26;
+    const width = 78 + (i * 53) % 182;
+    ctx.fillStyle = i % 4 === 0 ? '#584333' : i % 3 === 0 ? '#3d2c23' : '#443227';
+    for (let x = start; x < start + width; x += 4) {
+      const offset = Math.round(Math.sin(x / 39 + i * 0.6) * (1 + i % 3));
+      ctx.fillRect(x, y + offset, 4, i % 5 === 0 ? 2 : 1);
+    }
   }
-
-  addLowResGrain(ctx, 256, 256, 0.06);
   return finalizeTexture(canvas, true);
 }
 
-export function createLoopingCalendarTexture(): THREE.CanvasTexture {
+export function createMoldedFinishTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#f6f2e9';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 290; i++) {
+    const x = (i * 37 + Math.floor(i / 16) * 11) % 128;
+    const y = (i * 53 + Math.floor(i / 31) * 7) % 128;
+    ctx.fillStyle = i % 5 === 0 ? '#e5e0d5' : '#eeeadf';
+    ctx.fillRect(x, y, i % 5 === 0 ? 3 : 1, 1);
+  }
+  return finalizeTexture(canvas, true);
+}
+
+export function createLoopingCalendarTexture(lang: Language = 'zh'): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
-  // Aged desk calendar paper
-  ctx.fillStyle = '#e5dcc7';
-  ctx.fillRect(0, 0, 256, 256);
+  // Aged archival desk calendar paper
+  ctx.fillStyle = '#e7dfd0';
+  ctx.fillRect(0, 0, 512, 512);
 
-  // Header strip
-  ctx.fillStyle = '#7c2428';
-  ctx.fillRect(10, 10, 236, 42);
-  ctx.fillStyle = '#f2ead8';
-  ctx.font = 'bold 22px monospace';
+  // Subtle paper frame
+  ctx.strokeStyle = '#c4b89e';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(10, 10, 492, 492);
+
+  // Institutional header strip: 2583年11月 / NOV 2583
+  ctx.fillStyle = '#6f2226';
+  ctx.fillRect(20, 20, 472, 76);
+  ctx.fillStyle = '#f5eee0';
+  ctx.font = lang === 'zh' ? 'bold 40px serif' : 'bold 40px monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('NOV // 1984', 128, 38);
+  ctx.textBaseline = 'middle';
+  ctx.fillText(lang === 'zh' ? '2583年11月' : 'NOV 2583', 256, 59);
 
-  // 5x4 grid of repeating crossed-out "11/13" cells
-  const cols = 5;
-  const rows = 4;
-  const startX = 12;
-  const startY = 62;
-  const cw = 46;
-  const ch = 44;
+  // Weekday header row
+  const daysZh = ['日', '一', '二', '三', '四', '五', '六'];
+  const daysEn = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+  const cols = 7;
+  const rows = 5;
+  const startX = 24;
+  const startY = 136;
+  const cw = 66;
+  const ch = 70;
 
+  ctx.fillStyle = '#5a5144';
+  ctx.font = lang === 'zh' ? 'bold 20px serif' : 'bold 16px monospace';
+  for (let c = 0; c < cols; c++) {
+    ctx.fillText(lang === 'zh' ? daysZh[c] : daysEn[c], startX + c * cw + cw * 0.5, 116);
+  }
+
+  // November 2583 calendar grid (30 days starting on Wednesday = col 3)
+  let dayNum = 1;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const x = startX + c * cw;
       const y = startY + r * ch;
-      ctx.strokeStyle = '#6c6252';
+      ctx.strokeStyle = '#9c907b';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(x, y, cw, ch);
 
-      // Printed date crossed out
-      ctx.fillStyle = '#4e463b';
-      ctx.font = 'bold 11px monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText(String(r * cols + c + 1), x + 4, y + 13);
+      const cellIdx = r * cols + c;
+      if (cellIdx < 3 || dayNum > 30) continue;
 
-      // Dense ballpoint/red cross-outs + repeated "11/13"
-      ctx.strokeStyle = (r + c) % 3 === 0 ? '#8c1d24' : '#1b2c4e';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(x + 3, y + 4);
-      ctx.lineTo(x + cw - 3, y + ch - 4);
-      ctx.moveTo(x + cw - 3, y + 4);
-      ctx.lineTo(x + 3, y + ch - 4);
-      ctx.stroke();
+      const curDay = dayNum++;
+      const isThirteen = curDay === 13;
 
-      ctx.fillStyle = (r + c) % 2 === 0 ? '#18294a' : '#851820';
-      ctx.font = 'bold 11px monospace';
-      ctx.fillText('11/13', x + 5, y + 34);
+      ctx.fillStyle = isThirteen ? '#7c1a20' : curDay < 13 ? '#6d6456' : '#24201b';
+      ctx.font = isThirteen ? 'bold 30px monospace' : 'bold 24px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(curDay), x + cw * 0.5, y + ch * 0.5);
+
+      // Subtle diagonal pencil tick on days 1..12
+      if (curDay < 13) {
+        ctx.strokeStyle = 'rgba(42, 54, 78, 0.42)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(x + 12, y + ch - 12);
+        ctx.lineTo(x + cw - 12, y + 12);
+        ctx.stroke();
+      }
+
+      // Day 13 prominently circled in hand-drawn red ink
+      if (isThirteen) {
+        ctx.save();
+        ctx.strokeStyle = '#9e1c22';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.ellipse(x + cw * 0.5, y + ch * 0.5, 25, 24, -0.18, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.ellipse(x + cw * 0.5 + 1.5, y + ch * 0.5 - 1, 27, 25, 0.12, 0.2, Math.PI * 1.9);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
   }
 
-  addLowResGrain(ctx, 256, 256, 0.06);
-  return finalizeTexture(canvas, true);
+  addLowResGrain(ctx, 512, 512, 0.04);
+  const tex = finalizeTexture(canvas, false);
+  tex.anisotropy = 4;
+  return tex;
 }
 
 export function createStickyNoteTexture(variant: 0 | 1 | 2): THREE.CanvasTexture {
@@ -216,53 +285,83 @@ export function createMonitorScreenCanvasTexture(
   return finalizeTexture(canvas, false);
 }
 
-export function createManualCoverTexture(): THREE.CanvasTexture {
+export function createManualCoverTexture(lang: Language = 'zh'): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 340;
+  canvas.width = 512;
+  canvas.height = 680;
   const ctx = canvas.getContext('2d')!;
 
-  // Dark bureaucratic charcoal-slate booklet cover
-  ctx.fillStyle = '#26231f';
-  ctx.fillRect(0, 0, 256, 340);
+  // Institutional cloth-bound dark olive-charcoal hardcover
+  ctx.fillStyle = '#242b26';
+  ctx.fillRect(0, 0, 512, 680);
 
-  // Spine binding strip on left
-  ctx.fillStyle = '#141210';
-  ctx.fillRect(0, 0, 26, 340);
+  // Subtle woven cloth crosshatch grain
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
+  for (let y = 0; y < 680; y += 4) {
+    ctx.fillRect(0, y, 512, 1);
+  }
+  for (let x = 0; x < 512; x += 6) {
+    ctx.fillRect(x, 0, 1, 680);
+  }
 
-  // Cream border frame
-  ctx.strokeStyle = '#c8bfb0';
+  // Cloth-bound spine crease on left
+  ctx.fillStyle = '#141916';
+  ctx.fillRect(0, 0, 56, 680);
+  ctx.fillStyle = '#39433b';
+  ctx.fillRect(56, 0, 4, 680);
+  ctx.fillStyle = '#111512';
+  ctx.fillRect(60, 0, 4, 680);
+
+  // Debossed antique gold border frame
+  ctx.strokeStyle = '#c5b07c';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(84, 42, 386, 596);
+  ctx.strokeStyle = 'rgba(197, 176, 124, 0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(96, 54, 362, 572);
+
+  // Top Header Plaque
+  ctx.fillStyle = '#d9cfb6';
+  ctx.fillRect(114, 88, 326, 108);
+  ctx.strokeStyle = '#262b26';
   ctx.lineWidth = 3;
-  ctx.strokeRect(38, 22, 198, 296);
+  ctx.strokeRect(120, 94, 314, 96);
 
-  // Header box
-  ctx.fillStyle = '#dfd7c8';
-  ctx.fillRect(50, 42, 174, 52);
-  ctx.fillStyle = '#181613';
-  ctx.font = 'bold 20px monospace';
+  ctx.fillStyle = '#1a1d1a';
   ctx.textAlign = 'center';
-  ctx.fillText('TCD MANUAL', 137, 66);
-  ctx.font = 'bold 12px monospace';
-  ctx.fillText('RULES 01 - 03', 137, 84);
+  ctx.textBaseline = 'middle';
+  ctx.font = lang === 'zh' ? 'bold 34px serif' : 'bold 28px serif';
+  ctx.fillText(lang === 'zh' ? '员工操作手册' : 'EMPLOYEE MANUAL', 277, 132);
+  ctx.font = 'bold 18px monospace';
+  ctx.fillStyle = '#474238';
+  ctx.fillText('TCD-HB-2583', 277, 168);
 
-  // Emblem seal
-  ctx.strokeStyle = '#c8bfb0';
-  ctx.lineWidth = 2;
+  // Central Emblem Seal
+  ctx.strokeStyle = '#c5b07c';
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.arc(137, 175, 42, 0, Math.PI * 2);
+  ctx.arc(277, 355, 86, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(277, 355, 74, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = '#dfd7c8';
-  ctx.font = 'bold 16px monospace';
-  ctx.fillText('DEPT. 302', 137, 180);
+  ctx.fillStyle = '#d9cfb6';
+  ctx.font = 'bold 30px monospace';
+  ctx.fillText('302', 277, 344);
+  ctx.font = lang === 'zh' ? 'bold 18px serif' : 'bold 15px monospace';
+  ctx.fillText(lang === 'zh' ? '综合档案更正署' : 'ARCHIVAL UNIT', 277, 382);
 
-  ctx.font = '12px monospace';
-  ctx.fillStyle = '#a89f90';
-  ctx.fillText('STANDARD OPERATING', 137, 265);
-  ctx.fillText('PROTOCOL PAMPHLET', 137, 283);
+  ctx.fillStyle = '#b4a88d';
+  ctx.font = lang === 'zh' ? '20px serif' : '18px monospace';
+  ctx.fillText(lang === 'zh' ? '地下 B 区 · 常备本' : 'SECTOR B · DESK COPY', 277, 544);
+  ctx.font = '16px monospace';
+  ctx.fillText('2583', 277, 582);
 
-  addLowResGrain(ctx, 256, 340, 0.06);
-  return finalizeTexture(canvas, true);
+  addLowResGrain(ctx, 512, 680, 0.045);
+  const tex = finalizeTexture(canvas, false);
+  tex.anisotropy = 6;
+  return tex;
 }
 
 export function createDossierFolderTexture(
@@ -302,7 +401,7 @@ export function createDossierFolderTexture(
   ctx.textAlign = 'left';
   ctx.fillStyle = '#2b2620';
   ctx.font = 'bold 15px monospace';
-  ctx.fillText(num === '#05' ? 'MUNICIPAL SEAL LEDGER' : 'TCD ARCHIVE DOSSIER', 26, 112);
+  ctx.fillText(num === '#05' ? 'ARCHIVE SEAL LEDGER' : 'TCD ARCHIVE DOSSIER', 26, 112);
 
   ctx.strokeStyle = '#786c5b';
   ctx.lineWidth = 1.5;
@@ -321,7 +420,7 @@ export function createDossierFolderTexture(
     ctx.fillStyle = '#7a2020';
     ctx.font = 'bold 16px monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('LOCKED // 0/1', 128, 286);
+    ctx.fillText('SEALED', 128, 286);
   } else if (status === 'complete') {
     ctx.strokeStyle = '#1f1c18';
     ctx.lineWidth = 3;
@@ -620,20 +719,22 @@ export interface PaperTargetBox {
 function wrapCanvasText(
   ctx: CanvasRenderingContext2D,
   text: string,
-  maxWidth: number
+  maxWidth: number,
+  byWord = false
 ): string[] {
   const lines: string[] = [];
   let current = '';
-  for (const ch of text) {
-    const test = current + ch;
+  const units = byWord ? text.match(/\S+\s*/g) ?? [] : text;
+  for (const unit of units) {
+    const test = current + unit;
     if (ctx.measureText(test).width > maxWidth && current.length > 0) {
-      lines.push(current);
-      current = ch;
+      lines.push(byWord ? current.trimEnd() : current);
+      current = unit;
     } else {
       current = test;
     }
   }
-  if (current) lines.push(current);
+  if (current) lines.push(byWord ? current.trimEnd() : current);
   return lines;
 }
 
@@ -771,42 +872,73 @@ export function renderPaperSheetCanvas(
   return targetBoxes;
 }
 
-export function createTapeDeckFaceTexture(isPlaying: boolean): THREE.CanvasTexture {
+export function createTapeDeckFaceTexture(
+  isPlaying: boolean,
+  transport: TapeDeckTransportState = isPlaying ? 'playing' : 'stopped'
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 160;
+  canvas.width = 512;
+  canvas.height = 320;
   const ctx = canvas.getContext('2d')!;
 
   // Brushed dark aluminum plate
-  ctx.fillStyle = '#6d726f';
-  ctx.fillRect(0, 0, 256, 160);
-  ctx.strokeStyle = '#242725';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(4, 4, 248, 152);
+  ctx.fillStyle = '#5a605d';
+  ctx.fillRect(0, 0, 512, 320);
+  for (let y = 0; y < 320; y += 3) {
+    ctx.fillStyle = y % 6 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.06)';
+    ctx.fillRect(0, y, 512, 1);
+  }
+  ctx.strokeStyle = '#202322';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(6, 6, 500, 308);
 
   // Left speaker grille dot grid
-  ctx.fillStyle = '#1b1d1c';
-  for (let y = 20; y <= 136; y += 11) {
-    for (let x = 18; x <= 104; x += 11) {
-      ctx.fillRect(x, y, 5, 5);
+  ctx.fillStyle = '#181a19';
+  for (let y = 34; y <= 278; y += 20) {
+    for (let x = 32; x <= 204; x += 20) {
+      ctx.beginPath();
+      ctx.arc(x + 5, y + 5, 4.5, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
-  // Model plate & playback status strip on right side
-  ctx.fillStyle = '#1d201f';
-  ctx.fillRect(122, 18, 118, 30);
-  ctx.fillStyle = '#d4d8d0';
-  ctx.font = 'bold 14px monospace';
-  ctx.fillText('TCD-REC 84', 132, 38);
+  // Model plate on top-right
+  ctx.fillStyle = '#1a1d1c';
+  ctx.fillRect(240, 26, 240, 54);
+  ctx.strokeStyle = '#7a807c';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(244, 30, 232, 46);
+  ctx.fillStyle = '#dde0d6';
+  ctx.font = 'bold 24px monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('TCD-REC 83', 260, 54);
 
-  ctx.fillStyle = isPlaying ? '#1b3620' : '#262928';
-  ctx.fillRect(122, 114, 118, 28);
-  ctx.fillStyle = isPlaying ? '#7cf08d' : '#b2b8b0';
-  ctx.font = 'bold 12px monospace';
-  ctx.fillText(isPlaying ? '>> PLAYING' : '|| STOPPED', 136, 132);
+  // Bottom-right transport status window
+  ctx.fillStyle = transport !== 'stopped' ? '#1a3320' : '#222625';
+  ctx.fillRect(240, 236, 240, 52);
+  ctx.fillStyle =
+    transport === 'playing'
+      ? '#7cf08d'
+      : transport === 'fast_forwarding' || transport === 'rewinding'
+      ? '#f0c869'
+      : '#a6ada6';
+  ctx.font = 'bold 20px monospace';
+  ctx.textAlign = 'center';
+  const statusLabel =
+    transport === 'playing'
+      ? 'PLAY'
+      : transport === 'fast_forwarding'
+      ? 'FF >>'
+      : transport === 'rewinding'
+      ? '<< REW'
+      : 'STOP';
+  ctx.fillText(statusLabel, 360, 263);
 
-  addLowResGrain(ctx, 256, 160, 0.06);
-  return finalizeTexture(canvas, true);
+  addLowResGrain(ctx, 512, 320, 0.045);
+  const tex = finalizeTexture(canvas, false);
+  tex.anisotropy = 4;
+  return tex;
 }
 
 export function createConcreteWallTexture(): THREE.CanvasTexture {
@@ -1005,42 +1137,61 @@ export function createDialWheelTexture(
   return finalizeTexture(canvas, true);
 }
 
-export function createCassetteLabelTexture(): THREE.CanvasTexture {
+export function createCassetteLabelTexture(opts?: {
+  lang?: Language;
+  code?: string;
+  title?: string;
+  accent?: string;
+  subtitle?: string;
+}): THREE.CanvasTexture {
+  const lang = opts?.lang ?? 'zh';
+  const accent = opts?.accent ?? '#b35c44';
+  const code = opts?.code ?? (lang === 'zh' ? '私人录音' : 'PERSONAL');
+  const title = opts?.title ?? (lang === 'zh' ? '抽屉留存磁带' : 'Drawer Voice Tape');
+  const subtitle = opts?.subtitle ?? (lang === 'zh' ? 'A 面 · 2583' : 'SIDE A · 2583');
+
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
+  canvas.width = 512;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#e4dcc8';
-  ctx.fillRect(0, 0, 256, 128);
+  ctx.fillStyle = '#e7dfd0';
+  ctx.fillRect(0, 0, 512, 256);
 
-  ctx.fillStyle = '#2f4538';
-  ctx.fillRect(0, 0, 256, 30);
+  // Colored top header band (sits cleanly above dark spool window)
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, 512, 56);
 
-  ctx.fillStyle = '#f2ead8';
-  ctx.font = 'bold 14px monospace';
+  ctx.fillStyle = '#f6efe2';
+  ctx.font = lang === 'zh' ? 'bold 30px serif' : 'bold 26px monospace';
   ctx.textAlign = 'left';
-  ctx.fillText('TCD ARCHIVE AUDIO // T-60', 12, 20);
+  ctx.textBaseline = 'middle';
+  ctx.fillText(code, 22, 29);
 
+  // Title on upper label strip strictly ABOVE the center tape-window cutout
   ctx.fillStyle = '#1c1a16';
-  ctx.font = 'bold 15px monospace';
-  ctx.fillText('SHIFT HANDOVER LOG #04-B', 12, 56);
+  ctx.font = lang === 'zh' ? 'bold 26px serif' : 'bold 22px monospace';
+  ctx.fillText(title, 22, 86, 468);
 
-  ctx.strokeStyle = '#8b806d';
-  ctx.lineWidth = 1.5;
+  // Thin ruled line above & below the central window zone (y = 112..196 kept clear for window!)
+  ctx.strokeStyle = '#9b8f7a';
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(12, 74);
-  ctx.lineTo(244, 74);
-  ctx.moveTo(12, 94);
-  ctx.lineTo(244, 94);
+  ctx.moveTo(22, 108);
+  ctx.lineTo(490, 108);
+  ctx.moveTo(22, 202);
+  ctx.lineTo(490, 202);
   ctx.stroke();
 
-  ctx.fillStyle = '#4a4339';
-  ctx.font = '12px monospace';
-  ctx.fillText('SIDE A  |  BOILER & ROSTER NOTES', 12, 114);
+  // Bottom strip below tape window
+  ctx.fillStyle = '#4e463b';
+  ctx.font = lang === 'zh' ? '22px serif' : '20px monospace';
+  ctx.fillText(subtitle, 22, 229);
 
-  addLowResGrain(ctx, 256, 128, 0.05);
-  return finalizeTexture(canvas, true);
+  addLowResGrain(ctx, 512, 256, 0.045);
+  const tex = finalizeTexture(canvas, false);
+  tex.anisotropy = 4;
+  return tex;
 }
 
 export function createStampFaceTexture(): THREE.CanvasTexture {
@@ -1100,4 +1251,1116 @@ export function createMemoSlipTexture(code: string, subtitle: string): THREE.Can
 
   addLowResGrain(ctx, 192, 256, 0.05);
   return finalizeTexture(canvas, true);
+}
+
+/* ============================================================================
+   CHAPTER 01 HIGH-RES TRUE 3D ARCHIVAL TEXTURES & COMPOSITORS
+   ============================================================================ */
+
+export function createDeskMatTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  // Institutional dark forest-green leather archival blotter
+  const grad = ctx.createRadialGradient(220, 210, 30, 256, 256, 360);
+  grad.addColorStop(0, '#223128');
+  grad.addColorStop(0.65, '#19241e');
+  grad.addColorStop(1, '#111814');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle leather pebble texture
+  for (let i = 0; i < 4200; i++) {
+    const x = (i * 197) % 512;
+    const y = (i * 311 + Math.floor(i / 512) * 17) % 512;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.018)' : 'rgba(0,0,0,0.05)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  // Subtle blind-tooled antique gold/brass stitched border
+  ctx.strokeStyle = 'rgba(176, 154, 102, 0.28)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(14, 14, 484, 484);
+
+  ctx.strokeStyle = 'rgba(176, 154, 102, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([6, 4]);
+  ctx.strokeRect(20, 20, 472, 472);
+  ctx.setLineDash([]);
+
+  addLowResGrain(ctx, 512, 512, 0.035);
+  const tex = finalizeTexture(canvas, false);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+export function createBiscuitPackTexture(lang: Language): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 360;
+  const ctx = canvas.getContext('2d')!;
+
+  // Waxed parchment wrapper base
+  ctx.fillStyle = '#dec99d';
+  ctx.fillRect(0, 0, 512, 360);
+
+  // Crimped end bands
+  ctx.fillStyle = '#c5ae80';
+  ctx.fillRect(0, 0, 38, 360);
+  ctx.fillRect(474, 0, 38, 360);
+  ctx.strokeStyle = 'rgba(84, 66, 38, 0.45)';
+  ctx.lineWidth = 2;
+  for (let y = 10; y < 355; y += 14) {
+    ctx.beginPath();
+    ctx.moveTo(4, y);
+    ctx.lineTo(36, y);
+    ctx.moveTo(476, y);
+    ctx.lineTo(508, y);
+    ctx.stroke();
+  }
+
+  // Deep navy horizontal brand stripe
+  ctx.fillStyle = '#25394f';
+  ctx.fillRect(42, 42, 428, 96);
+  ctx.strokeStyle = '#c9b17b';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(48, 48, 416, 84);
+
+  // Brand name
+  ctx.fillStyle = '#f2ead8';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = lang === 'zh' ? 'bold 42px serif' : 'bold 34px serif';
+  ctx.fillText(lang === 'zh' ? '「小芦苇」饼干' : 'LITTLE REED', 256, 90);
+
+  // Reed stalk emblem
+  ctx.strokeStyle = '#6f532c';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(256, 232);
+  ctx.quadraticCurveTo(252, 186, 266, 158);
+  ctx.moveTo(256, 232);
+  ctx.quadraticCurveTo(234, 196, 218, 174);
+  ctx.moveTo(256, 232);
+  ctx.quadraticCurveTo(276, 198, 294, 178);
+  ctx.stroke();
+
+  // Subtitle
+  ctx.fillStyle = '#2b241c';
+  ctx.font = lang === 'zh' ? 'bold 30px serif' : 'bold 26px monospace';
+  ctx.fillText(lang === 'zh' ? '原味粗粮茶饼' : 'OAT TEA BISCUITS', 256, 282);
+
+  ctx.fillStyle = '#6b5c44';
+  ctx.font = lang === 'zh' ? '18px serif' : '16px monospace';
+  ctx.fillText(lang === 'zh' ? '后勤配给科监制' : 'COMMISSARY SUPPLY', 256, 322);
+
+  addLowResGrain(ctx, 512, 360, 0.045);
+  const tex = finalizeTexture(canvas, false);
+  tex.anisotropy = 6;
+  return tex;
+}
+
+export function createArthurNoteTexture(lang: Language): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  // Warm canary sticky note paper
+  ctx.fillStyle = '#efe092';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Slightly darker adhesive top strip
+  ctx.fillStyle = 'rgba(182, 158, 72, 0.34)';
+  ctx.fillRect(0, 0, 512, 62);
+
+  // Subtle horizontal notebook rulings
+  ctx.strokeStyle = 'rgba(130, 114, 62, 0.18)';
+  ctx.lineWidth = 2;
+  for (let y = 112; y <= 460; y += 56) {
+    ctx.beginPath();
+    ctx.moveTo(28, y);
+    ctx.lineTo(484, y);
+    ctx.stroke();
+  }
+
+  // Handwritten dark navy ballpoint note
+  ctx.fillStyle = '#1b2740';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+
+  const note = getCampaignScript(lang).stage1.arthurStickyNote;
+  ctx.font = 'bold 28px serif';
+  ctx.fillText(note.header, 34, 20, 444);
+  ctx.font = lang === 'zh' ? '22px serif' : '21px serif';
+  ctx.fillText(note.date, 34, 76, 444);
+  let y = 116;
+  for (const paragraph of note.lines) {
+    for (const line of wrapCanvasText(ctx, paragraph, 444)) {
+      ctx.fillText(line, 34, y);
+      y += 26;
+    }
+    y += 11;
+  }
+
+  addLowResGrain(ctx, 512, 512, 0.04);
+  const tex = finalizeTexture(canvas, false);
+  tex.anisotropy = 8;
+  return tex;
+}
+
+export function drawChiselStrokePath(
+  ctx: CanvasRenderingContext2D,
+  strokes: RedactionStroke[],
+  livePoints?: RedactionStroke['points'] | null
+) {
+  const all = livePoints?.length
+    ? [...strokes, { id: '_live', points: livePoints, width: 20 }]
+    : strokes;
+  const angle = -Math.PI / 12;
+  const axisX = -Math.sin(angle);
+  const axisY = Math.cos(angle);
+
+  ctx.fillStyle = 'rgba(16, 14, 12, 0.95)';
+  for (const stroke of all) {
+    const points = stroke.points;
+    if (!points.length) continue;
+    const first = points[0];
+    const last = points[points.length - 1];
+    const half = points.length === 1 ? 7 : Math.max(1, stroke.width || 20) / 2;
+    const nx = axisX * half;
+    const ny = axisY * half;
+
+    ctx.beginPath();
+    const cap = ({ x, y }: RedactionStroke['points'][number]) => {
+      ctx.moveTo(x + nx, y + ny);
+      ctx.ellipse(x, y, half, 2.6, angle + Math.PI / 2, 0, 2 * Math.PI);
+    };
+    const connect = (from: typeof first, to: typeof first) => {
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance < 0.001) return;
+      const normalX = -dy / distance;
+      const normalY = dx / distance;
+      const major = half * (normalX * axisX + normalY * axisY);
+      const minor = 2.6 * (-normalX * axisY + normalY * axisX);
+      const support = Math.hypot(major, minor);
+      const offsetX = (axisX * half * major - axisY * 2.6 * minor) / support;
+      const offsetY = (axisY * half * major + axisX * 2.6 * minor) / support;
+      ctx.moveTo(from.x - offsetX, from.y - offsetY);
+      ctx.lineTo(to.x - offsetX, to.y - offsetY);
+      ctx.lineTo(to.x + offsetX, to.y + offsetY);
+      ctx.lineTo(from.x + offsetX, from.y + offsetY);
+      ctx.closePath();
+    };
+
+    cap(first);
+    let previous = first;
+    for (let i = 1; i < points.length - 1; i++) {
+      const point = points[i];
+      const next = points[i + 1];
+      const start = { x: (points[i - 1].x + point.x) / 2, y: (points[i - 1].y + point.y) / 2 };
+      const end = { x: (point.x + next.x) / 2, y: (point.y + next.y) / 2 };
+      connect(previous, start);
+      previous = start;
+      for (const t of [1 / 3, 2 / 3, 1]) {
+        const u = 1 - t;
+        const sample = {
+          x: u * u * start.x + 2 * u * t * point.x + t * t * end.x,
+          y: u * u * start.y + 2 * u * t * point.y + t * t * end.y,
+        };
+        connect(previous, sample);
+        previous = sample;
+      }
+    }
+    if (points.length > 1) {
+      connect(previous, last);
+      cap(last);
+    }
+    ctx.fill();
+  }
+}
+
+export function createFolderTabTexture(label: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#ddc58b';
+  ctx.fillRect(0, 0, 128, 64);
+  ctx.strokeStyle = '#776242';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(5, 5, 118, 54);
+  ctx.fillStyle = '#2a2720';
+  ctx.font = 'bold 30px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 64, 32);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = THREE.NearestFilter;
+  return texture;
+}
+
+/**
+ * Renders a crisp 1024x1360 Chapter 01 official filing ledger dossier onto a canvas.
+ * Logical coordinates match DOSSIER_W x DOSSIER_H (280x372) so UV-mapped redaction
+ * strokes align 1:1 with evaluateDossierSubmission regions.
+ */
+export function renderCh01DossierCanvas(
+  canvas: HTMLCanvasElement,
+  spec: DeskDossierSpec,
+  lang: Language,
+  strokes: RedactionStroke[],
+  status: 'pending' | 'processing' | 'approved',
+  livePoints?: Array<{ x: number; y: number }> | null
+): void {
+  const W = 1024;
+  const H = 1360;
+  if (canvas.width !== W || canvas.height !== H) {
+    canvas.width = W;
+    canvas.height = H;
+  }
+  const ctx = canvas.getContext('2d')!;
+  const sx = W / DOSSIER_W;
+  const sy = H / DOSSIER_H;
+
+  ctx.save();
+  ctx.scale(sx, sy);
+
+  // Clean archival ledger cardstock (cool cream ivory, clearly distinct from newsprint)
+  ctx.fillStyle = '#e2dac5';
+  ctx.fillRect(0, 0, DOSSIER_W, DOSSIER_H);
+
+  // Subtle left binder margin & two punched holes
+  ctx.strokeStyle = 'rgba(138, 60, 56, 0.38)';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(14, 0);
+  ctx.lineTo(14, DOSSIER_H);
+  ctx.stroke();
+
+  ctx.fillStyle = '#2a2621';
+  [104, 268].forEach((py) => {
+    ctx.beginPath();
+    ctx.arc(7, py, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#bfb49d';
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  });
+
+  // Outer double border
+  ctx.strokeStyle = '#332d26';
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(18, 12, DOSSIER_W - 28, DOSSIER_H - 24);
+  ctx.strokeStyle = '#998e7a';
+  ctx.lineWidth = 0.6;
+  ctx.strokeRect(20.5, 14.5, DOSSIER_W - 33, DOSSIER_H - 29);
+
+  // Top Header Row: Form Code Badge & Stamp Box
+  ctx.fillStyle = '#1c1a17';
+  ctx.fillRect(24, 20, 74, 20);
+  ctx.fillStyle = '#f2ede0';
+  ctx.font = lang === 'zh' ? 'bold 10.5px serif' : 'bold 10px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(spec.code, 61, 30.5);
+
+  // Institutional Stamp Box (top right)
+  ctx.save();
+  ctx.translate(226, 30);
+  ctx.rotate(-0.04);
+  ctx.strokeStyle = '#7d2428';
+  ctx.lineWidth = 1.3;
+  ctx.strokeRect(-32, -9.5, 64, 19);
+  ctx.fillStyle = '#7d2428';
+  ctx.font = lang === 'zh' ? 'bold 9.5px serif' : 'bold 8.5px monospace';
+  ctx.fillText(lang === 'zh' ? spec.stampZh : spec.stampEn, 0, 0.5);
+  ctx.restore();
+
+  // Document Title
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#141210';
+  ctx.font = lang === 'zh' ? 'bold 15px serif' : 'bold 14px serif';
+  ctx.fillText(lang === 'zh' ? spec.titleZh : spec.titleEn, 24, 48, DOSSIER_W - 44);
+
+  // Department & Date Submeta
+  ctx.fillStyle = '#4e473d';
+  ctx.font = lang === 'zh' ? '9.5px serif' : '8.5px monospace';
+  ctx.fillText(lang === 'zh' ? spec.departmentZh : spec.departmentEn, 24, 70, 152);
+  ctx.textAlign = 'right';
+  ctx.fillText(lang === 'zh' ? spec.dateZh : spec.dateEn, DOSSIER_W - 18, 70);
+
+  // Divider Rule
+  ctx.strokeStyle = '#221f1a';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(22, 86);
+  ctx.lineTo(DOSSIER_W - 16, 86);
+  ctx.stroke();
+
+  // Column Headings
+  ctx.fillStyle = '#e4dcc9';
+  ctx.fillRect(22, 92, DOSSIER_W - 38, 18);
+  ctx.strokeStyle = '#5e5547';
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(22, 92, DOSSIER_W - 38, 18);
+  ctx.fillStyle = '#2d2822';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = lang === 'zh' ? 'bold 10px serif' : 'bold 9.5px monospace';
+  ctx.fillText(lang === 'zh' ? '核查项目' : 'ITEM', 27, 101);
+  ctx.fillText(lang === 'zh' ? '登记记录' : 'RECORDED ENTRY', 102, 101);
+
+  // Exact row layout aligned to requiredRegions / safeRegions / discretionaryRegions
+  // d101 & d103: 3 rows at y = 124, 174, 224 (h = 40)
+  // d102: 4 rows at y = 124 (h=40), 172 (h=36), 218 (h=36), 266 (h=56 discretionary)
+  const isFourRow = spec.lines.length >= 4;
+  const stageOneRows = isFourRow
+    ? [
+        { y: 124, h: 40 },
+        { y: 172, h: 36 },
+        { y: 218, h: 36 },
+        { y: 266, h: 56 },
+      ]
+    : [
+        { y: 124, h: 40 },
+        { y: 174, h: 40 },
+        { y: 224, h: 40 },
+      ];
+
+  spec.lines.forEach((line, idx) => {
+    const geom = (spec.campaignRows ?? stageOneRows)[idx] ?? { y: 124 + idx * 48, h: 40 };
+    const isDisc = Boolean(line.isDiscretionary);
+
+    // Subtle alternating row shading or handwritten note tint
+    ctx.fillStyle = isDisc
+      ? 'rgba(232, 222, 194, 0.7)'
+      : idx % 2 === 0
+      ? 'rgba(255, 255, 255, 0.35)'
+      : 'rgba(218, 210, 190, 0.28)';
+    ctx.fillRect(22, geom.y, DOSSIER_W - 38, geom.h);
+
+    ctx.strokeStyle = isDisc ? '#7e6c52' : '#7a705e';
+    ctx.lineWidth = isDisc ? 1.0 : 0.8;
+    if (isDisc) ctx.setLineDash([3, 2]);
+    ctx.strokeRect(22, geom.y, DOSSIER_W - 38, geom.h);
+    ctx.setLineDash([]);
+
+    if (!isDisc) {
+      // Vertical divider between label & value
+      ctx.beginPath();
+      ctx.moveTo(96, geom.y);
+      ctx.lineTo(96, geom.y + geom.h);
+      ctx.stroke();
+
+      ctx.fillStyle = '#3a342c';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = lang === 'zh' ? 'bold 10.5px serif' : 'bold 9.5px monospace';
+      const labelLines = wrapCanvasText(
+        ctx,
+        lang === 'zh' ? line.labelZh : line.labelEn,
+        66,
+        lang === 'en'
+      );
+      const lStart = geom.y + geom.h * 0.5 - ((labelLines.length - 1) * 11) * 0.5;
+      labelLines.forEach((ln, li) => ctx.fillText(ln, 26, lStart + li * 11, 66));
+
+      ctx.fillStyle = '#12100e';
+      const value = lang === 'zh' ? line.valueZh : line.valueEn;
+      const valueWidth = DOSSIER_W - 122;
+      const fontFamily = lang === 'zh' ? 'serif' : 'monospace';
+      let fontSize = lang === 'zh' ? 11.5 : 10.6;
+      ctx.font = `bold ${fontSize}px ${fontFamily}`;
+      let valLines = wrapCanvasText(ctx, value, valueWidth, lang === 'en');
+      while (valLines.length * (fontSize + 1.1) > geom.h - 4 && fontSize > 8) {
+        fontSize -= 0.5;
+        ctx.font = `bold ${fontSize}px ${fontFamily}`;
+        valLines = wrapCanvasText(ctx, value, valueWidth, lang === 'en');
+      }
+      const lineHeight = fontSize + 1.1;
+      const vStart = geom.y + geom.h * 0.5 - ((valLines.length - 1) * lineHeight) * 0.5;
+      valLines.forEach((ln, vi) => ctx.fillText(ln, 102, vStart + vi * lineHeight, valueWidth));
+    } else {
+      // Discretionary coworker handwritten remark block
+      ctx.fillStyle = '#25395c';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.font = lang === 'zh' ? 'bold 8.5px serif' : 'italic bold 8px serif';
+      ctx.fillText(lang === 'zh' ? line.labelZh : line.labelEn, 27, geom.y + 5);
+
+      ctx.font = lang === 'zh' ? '10px serif' : 'italic 9.5px serif';
+      const noteLines = wrapCanvasText(
+        ctx,
+        lang === 'zh' ? line.valueZh : line.valueEn,
+        DOSSIER_W - 48,
+        lang === 'en'
+      );
+      noteLines.slice(0, 3).forEach((ln, ni) => {
+        ctx.fillText(ln, 27, geom.y + 18 + ni * 12);
+      });
+    }
+  });
+
+  // Footer
+  ctx.strokeStyle = '#9c907b';
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  ctx.moveTo(22, 336);
+  ctx.lineTo(DOSSIER_W - 16, 336);
+  ctx.stroke();
+
+  ctx.fillStyle = '#5c5448';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = lang === 'zh' ? '8.5px serif' : '8px monospace';
+  const footnote = lang === 'zh' ? spec.footnoteZh : spec.footnoteEn;
+  wrapCanvasText(ctx, footnote, DOSSIER_W - 44, lang === 'en').forEach((line, index) => {
+    ctx.fillText(line, 24, 344 + index * 10, DOSSIER_W - 44);
+  });
+
+  // Redaction Chisel-Tip Ink Strokes (exact 280x372 logical coords!)
+  drawChiselStrokePath(ctx, strokes, livePoints);
+
+  // Official Green/Amber APPROVED Rubber Stamp if Approved
+  if (status === 'approved') {
+    ctx.save();
+    ctx.translate(192, 294);
+    ctx.rotate(-0.18);
+    ctx.fillStyle = 'rgba(242, 237, 224, 0.78)';
+    ctx.fillRect(-52, -20, 104, 40);
+    ctx.strokeStyle = '#24663c';
+    ctx.lineWidth = 2.6;
+    ctx.strokeRect(-52, -20, 104, 40);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-48, -16, 96, 32);
+    ctx.fillStyle = '#1f5e36';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = lang === 'zh' ? 'bold 16px serif' : 'bold 14px monospace';
+    ctx.fillText(lang === 'zh' ? '已核准' : 'APPROVED', 0, -2);
+    ctx.font = 'bold 7.5px monospace';
+    ctx.fillStyle = '#825c1c';
+    ctx.fillText('2583.11.13 · +2 CR', 0, 11);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Renders a crisp 1024x1360 vintage newspaper / mimeograph bulletin (ref101, ref102).
+ * Visually distinct warm newsprint palette, double-ruled masthead, 2-column body.
+ */
+export function renderCh01ReferenceCanvas(
+  canvas: HTMLCanvasElement,
+  refSpec: Ch01ReferenceSpec,
+  lang: Language
+): void {
+  const W = 1024;
+  const H = 1360;
+  if (canvas.width !== W || canvas.height !== H) {
+    canvas.width = W;
+    canvas.height = H;
+  }
+  const ctx = canvas.getContext('2d')!;
+
+  // Aged matte newsprint stock (noticeably warmer/greyer than white ledger forms)
+  ctx.fillStyle = '#dbd2ba';
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle horizontal newsprint pulp bands
+  for (let y = 0; y < H; y += 6) {
+    ctx.fillStyle = y % 12 === 0 ? 'rgba(92, 80, 62, 0.035)' : 'rgba(255, 250, 238, 0.03)';
+    ctx.fillRect(0, y, W, 3);
+  }
+
+  // Masthead Double Rules
+  ctx.fillStyle = '#1d1b18';
+  ctx.fillRect(48, 46, W - 96, 10);
+  ctx.fillRect(48, 62, W - 96, 3);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#161412';
+  ctx.font = lang === 'zh' ? 'bold 54px serif' : 'bold 48px serif';
+  ctx.fillText(lang === 'zh' ? refSpec.mastheadZh : refSpec.mastheadEn, W / 2, 118, W - 110);
+
+  ctx.fillStyle = '#474036';
+  ctx.font = lang === 'zh' ? 'bold 22px serif' : 'bold 20px monospace';
+  ctx.fillText(lang === 'zh' ? refSpec.issueZh : refSpec.issueEn, W / 2, 168);
+
+  ctx.fillStyle = '#1d1b18';
+  ctx.fillRect(48, 194, W - 96, 4);
+  ctx.fillRect(48, 204, W - 96, 2);
+
+  // Bold Newspaper Headline
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#141210';
+  ctx.font = lang === 'zh' ? 'bold 46px serif' : 'bold 44px serif';
+  const headLines = wrapCanvasText(
+    ctx,
+    lang === 'zh' ? refSpec.headlineZh : refSpec.headlineEn,
+    W - 104,
+    lang === 'en'
+  );
+  let y = 230;
+  headLines.forEach((ln) => {
+    ctx.fillText(ln, 52, y);
+    y += 54;
+  });
+
+  // Subhead
+  y += 8;
+  ctx.fillStyle = '#443d34';
+  ctx.font = lang === 'zh' ? '26px serif' : 'italic 26px serif';
+  const subLines = wrapCanvasText(
+    ctx,
+    lang === 'zh' ? refSpec.subheadZh : refSpec.subheadEn,
+    W - 104,
+    lang === 'en'
+  );
+  subLines.forEach((ln) => {
+    ctx.fillText(ln, 52, y);
+    y += 34;
+  });
+
+  // Hairline divider
+  y += 14;
+  ctx.strokeStyle = '#6b6252';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(52, y);
+  ctx.lineTo(W - 52, y);
+  ctx.stroke();
+
+  // Two-Column Newspaper Copy
+  const colTop = y + 26;
+  const colW = (W - 144) / 2;
+  const cols = lang === 'zh' ? refSpec.columnsZh : refSpec.columnsEn;
+
+  ctx.fillStyle = '#1f1c18';
+  ctx.font = lang === 'zh' ? '29px serif' : '28px serif';
+  let maxColY = colTop;
+
+  cols.forEach((colText, cIdx) => {
+    const cx = cIdx === 0 ? 52 : 52 + colW + 40;
+    let cy = colTop;
+    const cLines = wrapCanvasText(ctx, colText, colW, lang === 'en');
+    cLines.forEach((ln) => {
+      ctx.fillText(ln, cx, cy);
+      cy += 38;
+    });
+    if (cy > maxColY) maxColY = cy;
+  });
+
+  // Center vertical column rule
+  ctx.strokeStyle = '#857b6a';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(W / 2, colTop);
+  ctx.lineTo(W / 2, maxColY);
+  ctx.stroke();
+
+  // Official Summary Inset Box at Bottom (high contrast for easy cross-check)
+  const boxY = Math.max(maxColY + 42, 860);
+  const boxH = H - boxY - 64;
+  ctx.fillStyle = '#ebe4d2';
+  ctx.fillRect(56, boxY, W - 112, boxH);
+  ctx.strokeStyle = '#1c1916';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(56, boxY, W - 112, boxH);
+
+  // Box Header Bar
+  ctx.fillStyle = '#24211c';
+  ctx.fillRect(56, boxY, W - 112, 62);
+  ctx.fillStyle = '#f2ead8';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = lang === 'zh' ? 'bold 34px serif' : 'bold 32px monospace';
+  ctx.fillText(lang === 'zh' ? refSpec.boxTitleZh : refSpec.boxTitleEn, W / 2, boxY + 32);
+
+  // Summary Rows
+  const rowCount = Math.max(1, refSpec.boxRows.length);
+  const rowStart = boxY + 74;
+  const rowH = Math.min(92, (boxH - 86) / rowCount);
+  refSpec.boxRows.forEach((r, idx) => {
+    const ry = rowStart + idx * rowH;
+    if (idx > 0) {
+      ctx.strokeStyle = '#a89d86';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(84, ry);
+      ctx.lineTo(W - 84, ry);
+      ctx.stroke();
+    }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#3d362d';
+    ctx.font = lang === 'zh' ? 'bold 34px serif' : 'bold 33px monospace';
+    ctx.fillText(lang === 'zh' ? r.labelZh : r.labelEn, 88, ry + rowH * 0.5, 400);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#751e22';
+    ctx.font = lang === 'zh' ? 'bold 38px serif' : 'bold 36px monospace';
+    ctx.fillText(lang === 'zh' ? r.valZh : r.valEn, W - 88, ry + rowH * 0.5, 406);
+  });
+
+  addLowResGrain(ctx, W, H, 0.04);
+}
+
+export const TAG_CARD_CATEGORIES: CorrectionTagCategory[] = [
+  'figures',
+  'dates',
+  'personnel',
+  'events',
+  'images',
+  'other',
+];
+
+/**
+ * Exact normalized (0..1) image-space boxes (top-down y) for UV hit-testing the 6 checkboxes on a 3D tag card.
+ */
+export const TAG_CARD_CHECKBOX_REGIONS: Array<{
+  cat: CorrectionTagCategory;
+  uMin: number;
+  uMax: number;
+  vTopMin: number; // 0 = top of card, 1 = bottom of card (= 1 - uv.y)
+  vTopMax: number;
+}> = TAG_CARD_CATEGORIES.map((cat, idx) => {
+  const col = idx % 2;
+  const row = Math.floor(idx / 2);
+  const uMin = col === 0 ? 0.05 : 0.51;
+  const uMax = col === 0 ? 0.49 : 0.95;
+  const vTopMin = 0.27 + row * 0.23;
+  const vTopMax = vTopMin + 0.21;
+  return { cat, uMin, uMax, vTopMin, vTopMax };
+});
+
+export function renderTagCardCanvas(
+  canvas: HTMLCanvasElement,
+  categories: CorrectionTagCategory[],
+  lang: Language,
+  attachedCode: string | null,
+  hoveredCategory: CorrectionTagCategory | null = null,
+  clipReady = false
+): void {
+  const W = 512;
+  const H = 340;
+  if (canvas.width !== W || canvas.height !== H) {
+    canvas.width = W;
+    canvas.height = H;
+  }
+  const ctx = canvas.getContext('2d')!;
+
+  // Heavy cream manila index cardstock
+  ctx.fillStyle = '#e2dac5';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.strokeStyle = '#474036';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(5, 5, W - 10, H - 10);
+
+  // Top Header Strip
+  ctx.fillStyle = clipReady ? '#3c5944' : attachedCode ? '#2c3d32' : '#35312b';
+  ctx.fillRect(10, 10, W - 20, 66);
+
+  ctx.fillStyle = '#f2ead8';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = lang === 'zh' ? 'bold 28px serif' : 'bold 24px monospace';
+  const headerTxt = attachedCode
+    ? lang === 'zh'
+      ? `更正卡 · ${attachedCode}`
+      : `TAG · ${attachedCode}`
+    : lang === 'zh'
+    ? '更正分类卡'
+    : 'CORRECTION TAG';
+  ctx.fillText(headerTxt, 26, 44);
+
+  // Brass eyelet punch circle on top-right
+  ctx.fillStyle = '#1b1a18';
+  ctx.beginPath();
+  ctx.arc(W - 42, 43, 12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = clipReady ? '#8ab291' : '#c4a65a';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // 2x3 Category Checkbox Grid matching TAG_CARD_CHECKBOX_REGIONS
+  TAG_CARD_CHECKBOX_REGIONS.forEach(({ cat, uMin, uMax, vTopMin, vTopMax }) => {
+    const x = uMin * W;
+    const y = vTopMin * H;
+    const bw = (uMax - uMin) * W;
+    const bh = (vTopMax - vTopMin) * H;
+    const checked = categories.includes(cat);
+    const hovered = cat === hoveredCategory;
+
+    ctx.fillStyle = hovered ? '#f7ebd2' : checked ? '#dfd2b4' : '#f5efe0';
+    ctx.fillRect(x, y, bw, bh);
+    ctx.strokeStyle = hovered ? '#9e2a2b' : checked ? '#7c2226' : '#736958';
+    ctx.lineWidth = checked || hovered ? 3.5 : 2;
+    ctx.strokeRect(x, y, bw, bh);
+
+    // Checkbox square
+    const boxSize = 36;
+    const bx = x + 14;
+    const by = y + (bh - boxSize) * 0.5;
+    ctx.fillStyle = '#fcf9f0';
+    ctx.fillRect(bx, by, boxSize, boxSize);
+    ctx.strokeStyle = '#24201a';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(bx, by, boxSize, boxSize);
+
+    if (checked) {
+      // Bold hand-drawn crimson checkmark
+      ctx.strokeStyle = '#8c1c22';
+      ctx.lineWidth = 6.5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(bx + 6, by + 18);
+      ctx.lineTo(bx + 15, by + 29);
+      ctx.lineTo(bx + 32, by + 7);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#181512';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = lang === 'zh' ? 'bold 28px serif' : 'bold 23px monospace';
+    ctx.fillText(TAG_CATEGORY_LABELS[cat][lang], bx + boxSize + 14, y + bh * 0.5 + 1);
+  });
+
+  addLowResGrain(ctx, W, H, 0.035);
+}
+
+export function renderFeedbackSlipCanvas(
+  canvas: HTMLCanvasElement,
+  slip: FeedbackSlip,
+  lang: Language
+): void {
+  const W = 512;
+  const H = 220;
+  if (canvas.width !== W || canvas.height !== H) {
+    canvas.width = W;
+    canvas.height = H;
+  }
+  const ctx = canvas.getContext('2d')!;
+
+  const isHand = Boolean(slip.handwritten);
+  const isApproved = slip.kind === 'approved';
+  ctx.fillStyle = isApproved ? '#e5e8d4' : isHand ? '#f2ebd6' : '#efd9d5';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.strokeStyle = isApproved ? '#496047' : isHand ? '#594e3f' : '#852b30';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(6, 6, W - 12, H - 12);
+
+  // Header strip
+  ctx.fillStyle = isApproved ? '#496047' : isHand ? '#2a2620' : '#7a2228';
+  ctx.fillRect(10, 10, W - 20, isApproved ? 10 : 42);
+  if (!isApproved) {
+    ctx.fillStyle = '#f5efe2';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = lang === 'zh' ? 'bold 22px serif' : 'bold 19px monospace';
+    ctx.fillText(
+      isHand
+        ? lang === 'zh'
+          ? '退回附签'
+          : 'RETURN MEMO'
+        : lang === 'zh'
+        ? '复核退件单'
+        : 'AUDIT RETURN SLIP',
+      22,
+      31
+    );
+  }
+
+  // Main message
+  ctx.fillStyle = isApproved ? '#2b422b' : isHand ? '#7a161c' : '#1f1817';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = isHand
+    ? lang === 'zh'
+      ? 'bold 34px serif'
+      : 'italic bold 30px serif'
+    : lang === 'zh'
+    ? 'bold 25px serif'
+    : 'bold 22px monospace';
+  const mainText = lang === 'zh' ? slip.textZh : slip.textEn;
+  const lines = wrapCanvasText(ctx, mainText, W - 48);
+  let y = isApproved ? 46 : 68;
+  lines.slice(0, 3).forEach((ln) => {
+    ctx.fillText(ln, 24, y);
+    y += isHand ? 42 : 34;
+  });
+
+  // Surveillance / escalation footnote if present
+  const note = lang === 'zh' ? slip.surveillanceNoteZh : slip.surveillanceNoteEn;
+  if (note) {
+    ctx.fillStyle = '#6e1920';
+    ctx.font = lang === 'zh' ? 'bold 19px serif' : 'bold 16px monospace';
+    ctx.fillText(note, 24, H - 40, W - 48);
+  }
+
+  addLowResGrain(ctx, W, H, 0.04);
+}
+
+/* ============================================================================
+   REAL FAMILY PHOTOGRAPH COMPOSITOR (1024x820):
+   - Real family_2582.png + vintage white border + `302-47` micro-print
+   - Protagonist: glossy black paint strokes ONLY over eyes & mouth
+   - Wife & Daughter: dynamic gaze/cursor-evading blur mask (NO black ink)
+   ============================================================================ */
+
+export const FAMILY_PHOTO_W = 1024;
+export const FAMILY_PHOTO_H = 820;
+const PHOTO_FRAME_X = 48;
+const PHOTO_FRAME_Y = 44;
+const PHOTO_FRAME_W = 928;
+const PHOTO_FRAME_H = 696;
+
+export function createBlurredPhotoOffscreen(img: HTMLImageElement): HTMLCanvasElement {
+  const off = document.createElement('canvas');
+  off.width = PHOTO_FRAME_W;
+  off.height = PHOTO_FRAME_H;
+  const ctx = off.getContext('2d')!;
+
+  // Multi-pass downscale + CSS blur for reliable smooth facial obscuring across all browsers
+  const small = document.createElement('canvas');
+  small.width = Math.round(PHOTO_FRAME_W / 12);
+  small.height = Math.round(PHOTO_FRAME_H / 12);
+  const sCtx = small.getContext('2d')!;
+  sCtx.imageSmoothingEnabled = true;
+  sCtx.imageSmoothingQuality = 'high';
+  sCtx.drawImage(img, 0, 0, small.width, small.height);
+
+  ctx.save();
+  try {
+    ctx.filter = 'blur(8px)';
+  } catch {
+    // fallback still uses downscaled smooth pass
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(small, 0, 0, PHOTO_FRAME_W, PHOTO_FRAME_H);
+  ctx.restore();
+  return off;
+}
+
+export function compositeFamilyPhotoCanvas(
+  canvas: HTMLCanvasElement,
+  img: HTMLImageElement | null,
+  blurredOffscreen: HTMLCanvasElement | null,
+  pointerNorm: { x: number; y: number; active: boolean },
+  rapidSweepFactor: number,
+  timeSec: number,
+  spread = 0,
+  peel = 0,
+  anomalyActive = spread > 0
+): void {
+  if (canvas.width !== FAMILY_PHOTO_W || canvas.height !== FAMILY_PHOTO_H) {
+    canvas.width = FAMILY_PHOTO_W;
+    canvas.height = FAMILY_PHOTO_H;
+  }
+  const ctx = canvas.getContext('2d')!;
+
+  // 1. Aged vintage white photographic border
+  ctx.fillStyle = '#eae3d4';
+  ctx.fillRect(0, 0, FAMILY_PHOTO_W, FAMILY_PHOTO_H);
+
+  // Subtle paper border edge shading
+  ctx.strokeStyle = '#c9bfaa';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, FAMILY_PHOTO_W - 4, FAMILY_PHOTO_H - 4);
+
+  // Inner photo recess
+  ctx.fillStyle = '#25221e';
+  ctx.fillRect(PHOTO_FRAME_X - 2, PHOTO_FRAME_Y - 2, PHOTO_FRAME_W + 4, PHOTO_FRAME_H + 4);
+
+  const cfg = VINTAGE_PHOTOS.family_2582;
+  const anomalyOpacity = anomalyActive ? 1 - THREE.MathUtils.clamp(peel, 0, 1) : 0;
+
+  if (img && img.complete && img.naturalWidth > 0) {
+    // 2. Crisp original photograph (hair, clothes, living room, nose, jaw stay 100% natural)
+    ctx.drawImage(img, PHOTO_FRAME_X, PHOTO_FRAME_Y, PHOTO_FRAME_W, PHOTO_FRAME_H);
+
+    // 3. Wife & Daughter's Faces: dynamic gaze/cursor-evading blur mask (NO black ink)
+    if (blurredOffscreen && anomalyOpacity > 0) {
+      cfg.evadingFaces.forEach((face, idx) => {
+        const baseCx = PHOTO_FRAME_X + face.cx * PHOTO_FRAME_W;
+        const baseCy = PHOTO_FRAME_Y + face.cy * PHOTO_FRAME_H;
+        const rx = face.rx * PHOTO_FRAME_W * (1 + spread * 0.12);
+        const ry = face.ry * PHOTO_FRAME_H * (1 + spread * 0.12);
+
+        // Compute evasion vector away from pointer/magnifier when hovering near the face
+        let evadeX = Math.sin(timeSec * (1.35 + idx * 0.4) + idx * 2.1) * 3.5;
+        let evadeY = Math.cos(timeSec * (1.1 + idx * 0.35) + idx) * 2.5;
+        let proximity = 0;
+
+        if (pointerNorm.active) {
+          const px = PHOTO_FRAME_X + pointerNorm.x * PHOTO_FRAME_W;
+          const py = PHOTO_FRAME_Y + pointerNorm.y * PHOTO_FRAME_H;
+          const dx = baseCx - px;
+          const dy = baseCy - py;
+          const dist = Math.hypot(dx, dy);
+          const influence = Math.max(0, 1 - dist / 240);
+          proximity = influence;
+          if (dist > 1) {
+            evadeX += (dx / dist) * influence * 14;
+            evadeY += (dy / dist) * influence * 11;
+          }
+        }
+
+        // Clip softly to facial oval & draw shifted/swimming blurred region of real photo
+        ctx.save();
+        ctx.translate(baseCx + evadeX * 0.28, baseCy + evadeY * 0.28);
+        ctx.rotate(face.rotRad ?? 0);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx * (1.06 + proximity * 0.1), ry * (1.06 + proximity * 0.1), 0, 0, Math.PI * 2);
+        ctx.clip();
+
+        // Draw blurred face copy slightly offset so features refuse to resolve cleanly
+        ctx.rotate(-(face.rotRad ?? 0));
+        ctx.translate(-(baseCx + evadeX * 0.28), -(baseCy + evadeY * 0.28));
+        const blurStrength = anomalyOpacity * (0.18 + spread * 0.25 + proximity * 0.14);
+        ctx.globalAlpha = blurStrength;
+        ctx.drawImage(
+          blurredOffscreen,
+          PHOTO_FRAME_X + evadeX * 0.55,
+          PHOTO_FRAME_Y + evadeY * 0.55
+        );
+        ctx.globalAlpha = blurStrength * (0.35 + proximity * 0.4 + rapidSweepFactor * 0.18);
+        ctx.drawImage(
+          blurredOffscreen,
+          PHOTO_FRAME_X - evadeX * 0.35,
+          PHOTO_FRAME_Y + evadeY * 0.3
+        );
+
+        // Soft feathered edge veil matching vintage film tone (never opaque gray circles)
+        const veil = ctx.createRadialGradient(
+          baseCx + evadeX * 0.2,
+          baseCy + evadeY * 0.2,
+          rx * 0.25,
+          baseCx,
+          baseCy,
+          Math.max(rx, ry) * 1.15
+        );
+        veil.addColorStop(0, `rgba(186, 174, 156, ${0.14 + proximity * 0.12})`);
+        veil.addColorStop(1, 'rgba(186, 174, 156, 0)');
+        ctx.fillStyle = veil;
+        ctx.fillRect(baseCx - rx * 1.4, baseCy - ry * 1.4, rx * 2.8, ry * 2.8);
+
+        ctx.restore();
+      });
+    }
+
+    // 4. Protagonist's Face: glossy black paint/marker strokes covering ONLY eyes & mouth
+    if (cfg.protagonistRedactions && anomalyOpacity > 0) {
+      const rects = [
+        { r: cfg.protagonistRedactions.leftEye, tilt: -0.07 },
+        { r: cfg.protagonistRedactions.rightEye, tilt: 0.06 },
+        { r: cfg.protagonistRedactions.mouth, tilt: -0.03 },
+      ];
+
+      rects.forEach(({ r, tilt }) => {
+        const rx = PHOTO_FRAME_X + r.x * PHOTO_FRAME_W;
+        const ry = PHOTO_FRAME_Y + r.y * PHOTO_FRAME_H;
+        const rw = r.w * PHOTO_FRAME_W;
+        const rh = r.h * PHOTO_FRAME_H;
+        const cx = rx + rw * 0.5;
+        const cy = ry + rh * 0.5;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(tilt);
+        ctx.scale((1 + spread * 0.12) * anomalyOpacity, (1 + spread * 0.2) * (0.3 + anomalyOpacity * 0.7));
+
+        // Thick hand-brushed black acrylic / permanent marker stroke
+        ctx.fillStyle = '#0d0c0b';
+        ctx.beginPath();
+        ctx.roundRect(-rw * 0.56, -rh * 0.52, rw * 1.12, rh * 1.04, rh * 0.28);
+        ctx.fill();
+
+        // Organic slightly ragged second brush pass
+        ctx.fillStyle = '#141312';
+        ctx.beginPath();
+        ctx.roundRect(-rw * 0.5, -rh * 0.6, rw * 1.02, rh * 0.92, rh * 0.24);
+        ctx.fill();
+
+        // Subtle glossy wet-acrylic / permanent-marker sheen highlight along upper edge
+        const sheen = ctx.createLinearGradient(-rw * 0.45, -rh * 0.45, rw * 0.45, rh * 0.2);
+        sheen.addColorStop(0, 'rgba(255, 255, 255, 0.02)');
+        sheen.addColorStop(0.4, 'rgba(220, 224, 232, 0.26)');
+        sheen.addColorStop(0.62, 'rgba(255, 255, 255, 0.06)');
+        sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = sheen;
+        ctx.beginPath();
+        ctx.roundRect(-rw * 0.46, -rh * 0.42, rw * 0.92, rh * 0.44, rh * 0.2);
+        ctx.fill();
+
+        ctx.restore();
+      });
+    }
+  } else {
+    // Warm placeholder tone while image loads asynchronously
+    ctx.fillStyle = '#38332c';
+    ctx.fillRect(PHOTO_FRAME_X, PHOTO_FRAME_Y, PHOTO_FRAME_W, PHOTO_FRAME_H);
+  }
+
+  // 5. Crisp archival micro-print `302-47` in lower-right white margin (magnifier clue!)
+  ctx.fillStyle = '#3a342c';
+  ctx.font = 'bold 17px monospace';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('302-47', PHOTO_FRAME_X + PHOTO_FRAME_W - 6, FAMILY_PHOTO_H - 36);
+}
+
+export function createVuMeterScaleTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  // Warm backlit analog VU amber parchment scale
+  ctx.fillStyle = '#e5d4a6';
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Arc ticks (-20 to +3 dB)
+  const cx = 128;
+  const cy = 126;
+  const radius = 88;
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
+    const angle = Math.PI * (1.22 + t * 0.56);
+    const isRed = i >= 7;
+    ctx.strokeStyle = isRed ? '#9e1c22' : '#24201a';
+    ctx.lineWidth = i % 2 === 0 ? 4 : 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(angle) * (radius - 12), cy + Math.sin(angle) * (radius - 12));
+    ctx.lineTo(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#26221c';
+  ctx.font = 'bold 20px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('VU', 128, 76);
+
+  ctx.strokeStyle = '#3d3426';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, 250, 122);
+
+  const tex = finalizeTexture(canvas, false);
+  tex.anisotropy = 4;
+  return tex;
 }
