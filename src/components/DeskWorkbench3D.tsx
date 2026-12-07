@@ -38,7 +38,11 @@ import {
 import { soundEngine } from '../utils/soundEngine';
 import { campaignDossierAt, getDeskDossier, getDeskReference, inkSpread } from '../utils/campaignDesk';
 
+import { DESK_TOP_Y } from '../utils/deskGeometry';
+import type { DeskPaperSampler } from '../utils/deskGeometry';
+
 export interface DeskWorkbench3DProps {
+  paperSurface?: React.MutableRefObject<DeskPaperSampler | null>;
   lang: Language;
   actStage: ActStage;
   photoPeelAt?: number | null;
@@ -96,7 +100,6 @@ interface SurfaceItemLayout {
   returnX?: number;
 }
 
-const DESK_TOP_Y = 0.768;
 const DESK_RAY_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -DESK_TOP_Y);
 
 const DOSSIER_3D_W = 0.304;
@@ -516,6 +519,7 @@ const FeedbackSlip3DMesh: React.FC<{
    MAIN TRUE 3D CHAPTER 01 ARCHIVAL DESK WORKBENCH
    ============================================================================ */
 export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
+  paperSurface,
   lang,
   actStage,
   photoPeelAt,
@@ -609,6 +613,25 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
 
   // Group refs for smooth 60fps dragging without React re-renders
   const itemGroupRefs = useRef<Record<string, THREE.Group | null>>({});
+
+  useEffect(() => {
+    if (!paperSurface) return;
+    paperSurface.current = (x, z) => {
+      let step = 0;
+      for (const key of surfaceKeys) {
+        const group = itemGroupRefs.current[key];
+        const item = layoutRef.current[key];
+        if (!group || !group.visible || group.position.y >= HAND_HEIGHT - 0.004) continue;
+        const edge = Math.max(Math.abs(x - group.position.x) - item.w / 2,
+          Math.abs(z - group.position.z) - item.h / 2);
+        if (edge > 0.013) continue;
+        const top = Math.max(0.008, group.position.y - DESK_TOP_Y + 0.0014);
+        step = Math.max(step, top * (1 - THREE.MathUtils.smoothstep(edge, 0, 0.013)));
+      }
+      return step;
+    };
+    return () => { paperSurface.current = null; };
+  }, [paperSurface, surfaceKeys]);
 
   // Pneumatic hatch hover-open state when dragging a dossier over the right station
   const [chuteDragHover, setChuteDragHover] = useState(false);

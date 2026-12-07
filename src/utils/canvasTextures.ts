@@ -2364,3 +2364,192 @@ export function createVuMeterScaleTexture(): THREE.CanvasTexture {
   tex.anisotropy = 4;
   return tex;
 }
+
+export type OrganFinish = 'clean' | 'seep' | 'rot' | 'bloom';
+export type OrganSurface = 'walnut' | 'blotter' | 'steel' | 'crt' | 'ceramic';
+type OrganMaps = { map: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture };
+
+export function organFinish(stage: ActStage, route?: 'neutral' | 'A' | 'B' | null): OrganFinish {
+  if (stage === 2) return 'seep';
+  if (stage < 3) return 'clean';
+  return route === 'A' ? 'rot' : route === 'B' ? 'bloom' : 'clean';
+}
+
+// The tabletop height field and its painted fascia use the same fissure centerlines.
+export const walnutFissures = [
+  { start: 0.015, end: 0.96, y: 0.927, phase: 0.8, width: 0.010 },
+  { start: 0.01, end: 0.30, y: 0.48, phase: 2.7, width: 0.020 },
+  { start: 0.72, end: 0.99, y: 0.61, phase: 4.2, width: 0.022 },
+  { start: 0.08, end: 0.94, y: 0.13, phase: 6.2, width: 0.013 },
+];
+
+export function walnutFissureY(u: number, seam: (typeof walnutFissures)[number]) {
+  return seam.y + Math.sin(u * 17 + seam.phase) * 0.025
+    + Math.sin(u * 51 + seam.phase * 3) * 0.012 + Math.cos(u * 119 + seam.phase) * 0.004;
+}
+
+export function createOrganSurfaceMaps(surface: OrganSurface, finish: Exclude<OrganFinish, 'clean'>, variant = 0): OrganMaps {
+  const size = 256;
+  const color = document.createElement('canvas');
+  const rough = document.createElement('canvas');
+  const relief = document.createElement('canvas');
+  for (const canvas of [color, rough, relief]) canvas.width = canvas.height = size;
+  const ctx = color.getContext('2d')!;
+  const wet = rough.getContext('2d')!;
+  const height = relief.getContext('2d')!;
+  const bloom = finish === 'bloom';
+  const seep = finish === 'seep';
+  const base = surface === 'walnut' ? createWalnutDeskTexture()
+    : surface === 'blotter' ? createDeskMatTexture() : createMoldedFinishTexture();
+  const tones = {
+    walnut: ['#624134', '#d2aa9e'], blotter: ['#302b26', '#635054'],
+    steel: ['#657051', '#d6b9b2'], crt: ['#aa9471', '#e6c8be'], ceramic: ['#827066', '#e6bcb1'],
+  };
+  ctx.fillStyle = seep ? '#ffffff' : tones[surface][Number(bloom)];
+  ctx.fillRect(0, 0, size, size);
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.globalAlpha = seep ? 1 : surface === 'walnut' || surface === 'blotter' ? (bloom ? 0.25 : 0.7) : 0.24;
+  ctx.drawImage(base.image, 0, 0, size, size);
+  base.dispose();
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  wet.fillStyle = seep ? '#b5b5b5' : bloom ? '#999999' : '#e3e3e3';
+  wet.fillRect(0, 0, size, size);
+  height.fillStyle = '#888888';
+  height.fillRect(0, 0, size, size);
+
+  let seed = 2317 + variant * 199 + surface.charCodeAt(0);
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const stroke = (target: CanvasRenderingContext2D, points: number[][], ink: string, width: number) => {
+    target.strokeStyle = ink;
+    target.lineWidth = width;
+    target.lineJoin = 'round';
+    target.lineCap = 'round';
+    target.beginPath();
+    points.forEach(([x, y], i) => i === 0 ? target.moveTo(x, y) : target.lineTo(x, y));
+    target.stroke();
+  };
+
+  if (seep) {
+    // Keep the original finish and add dampness only at existing joints.
+    for (let i = 0; i < 5; i++) {
+      const x = 24 + random() * 208;
+      const y = 226 + random() * 32;
+      const radius = 12 + random() * 20;
+      const stain = ctx.createRadialGradient(x, y, 1, x, y, radius);
+      stain.addColorStop(0, '#27191b19');
+      stain.addColorStop(0.75, '#28151c62');
+      stain.addColorStop(1, '#26191c00');
+      ctx.fillStyle = stain;
+      ctx.fillRect(x - radius, y - radius, 2 * radius, 2 * radius);
+    }
+    stroke(ctx, [[0, 244], [42, 243], [73, 245], [127, 243], [197, 246], [256, 243]], '#23171990', 1);
+  } else {
+    for (let i = 0; i < 190; i++) {
+      const x = random() * size;
+      const y = random() * size;
+      const length = 4 + random() * 29;
+      const wide = surface === 'walnut' || surface === 'blotter';
+      stroke(ctx, [[x, y], [x + (wide ? length : 3), y + (wide ? 2 : length)]],
+        i % 3 === 0 ? '#fff0c53b' : '#35192344', 0.5 + random() * 1.6);
+    }
+    if (surface === 'steel' || surface === 'crt') {
+      for (let i = 0; i < 47; i++) {
+        const x = random() * size;
+        const y = random() * size;
+        const rx = (3 + random() * 16) * (surface === 'crt' ? 0.64 : 1);
+        const ry = surface === 'crt' ? 8 + random() * 20 : 3 + random() * 11;
+        const rotation = random() * 0.85 - 0.43;
+        for (const [layer, ink, expansion] of [
+          [ctx, bloom ? '#f9d7bc' : surface === 'crt' ? '#d5af7c' : '#b77d51', 1.3],
+          [ctx, bloom ? '#a75a6e' : surface === 'crt' ? '#35201a' : '#583023', 0.91],
+          [height, '#444444', 1], [wet, '#535353', 0.85],
+        ] as const) {
+          layer.fillStyle = ink;
+          layer.beginPath();
+          for (let k = 0; k < 10; k++) {
+            const angle = k * Math.PI / 5;
+            const jagged = surface === 'steel' ? 0.77 + 0.25 * Math.sin(k * 23 + i) : 1;
+            const dx = Math.cos(angle) * rx * expansion * jagged;
+            const dy = Math.sin(angle) * ry * expansion * jagged;
+            layer.lineTo(x + dx * Math.cos(rotation) - dy * Math.sin(rotation),
+              y + dx * Math.sin(rotation) + dy * Math.cos(rotation));
+          }
+          layer.fill();
+        }
+      }
+    }
+    // Each split follows its own course and tapers into the panel rather than repeating a full-height wave.
+    const count = surface === 'blotter' ? 2 : surface === 'crt' ? 4 : 7;
+    const seams = surface === 'walnut' ? walnutFissures.map(seam => ({
+      width: seam.width * size,
+      points: Array.from({ length: 92 }, (_, i) => {
+        const u = THREE.MathUtils.lerp(seam.start, seam.end, i / 91);
+        return [u * size, walnutFissureY(u, seam) * size];
+      }),
+    })) : Array.from({ length: count }, (_, i) => {
+      const x = surface === 'blotter' ? (i === 0 ? 3 : 241) : (i + 0.40) * size / count + random() * 16;
+      const y = surface === 'blotter' ? (i === 0 ? 136 : 0) : -30 + random() * 224;
+      const length = (surface === 'blotter' ? 49 : 74) + random() * 116;
+      const drift = surface === 'blotter' ? (i === 0 ? 16 : -18) : (random() - 0.5) * 96;
+      const phase = random() * 6;
+      return {
+        width: surface === 'blotter' ? 1 + random() * 1.8 : 1.7 + random() * 3,
+        points: Array.from({ length: 21 }, (_, j) => {
+          const u = j / 20;
+          return [x + u * drift + Math.sin(u * 9.2 + phase) * (4 + i % 4)
+            + Math.sin(u * 29 + phase * 2) * 2, y + u * length];
+        }),
+      };
+    });
+    for (const { points, width } of seams) {
+      stroke(ctx, points, bloom ? '#edd1bf' : '#644033', width * (surface === 'walnut' ? 3.3 : 2.4));
+      stroke(ctx, points, bloom ? '#a85c70' : '#241315', width * 1.9);
+      stroke(ctx, points, bloom ? '#dea6a4' : '#6e2d26', width * 1.17);
+      stroke(ctx, points.map(([x, y]) => [x + 1, y - 1]), bloom ? '#f4d7bd' : '#b35f49', width * 0.42);
+      stroke(wet, points, bloom ? '#585858' : '#262626', width * 1.6);
+      stroke(height, points, bloom ? '#d2d2d2' : '#242424', width * 1.9);
+      for (let i = 2; i < points.length - 1; i += surface === 'walnut' ? 4 : 2) {
+        const [x, y] = points[i];
+        const dx = (10 + random() * 36) * (i % 3 ? 1 : -1);
+        const dy = (8 + random() * 37) * (random() < 0.5 ? 1 : -1);
+        const fork = [x + dx * 0.42, y + dy * 0.44];
+        const ink = bloom ? '#85334d9c' : '#37151db0';
+        stroke(ctx, [[x, y], fork, [x + dx * 0.7, y + dy * 0.86], [x + dx, y + dy]], ink, 1.15);
+        stroke(ctx, [fork, [x + dx * 0.78, y + dy * 0.24], [x + dx * 0.95, y + dy * 0.17]], ink, 0.65);
+      }
+    }
+  }
+  addLowResGrain(ctx, size, size, 0.12);
+  const dataMap = (canvas: HTMLCanvasElement) => {
+    const map = finalizeTexture(canvas);
+    map.colorSpace = THREE.NoColorSpace;
+    return map;
+  };
+  return { map: finalizeTexture(color), roughnessMap: dataMap(rough), bumpMap: dataMap(relief) };
+}
+
+export function createSplitTabletopGeometry(finish: OrganFinish) {
+  const geometry = new THREE.BoxGeometry(1.96, 0.07, 1.2, 120, 1, 72);
+  const position = geometry.getAttribute('position');
+  for (let i = 0; i < position.count; i++) {
+    if (position.getY(i) < 0) continue;
+    const u = position.getX(i) / 1.96 + 0.5;
+    const v = position.getZ(i) / 1.2 + 0.5;
+    let offset = 0;
+    for (const seam of walnutFissures) {
+      if (u <= seam.start || u >= seam.end) continue;
+      const d = Math.abs(v - walnutFissureY(u, seam)) / seam.width;
+      const fade = THREE.MathUtils.smoothstep(Math.min(u - seam.start, seam.end - u), 0, 0.05);
+      offset += fade * (finish === 'rot'
+        ? -0.019 * Math.exp(-d * d * 1.6) + 0.006 * Math.exp(-Math.pow(d - 1.35, 2) * 4)
+        : 0.013 * Math.exp(-d * d * 0.8));
+    }
+    position.setY(i, position.getY(i) + offset);
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}

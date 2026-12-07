@@ -27,8 +27,11 @@ import {
   createNameplateTexture,
   createPartitionGlassTexture,
   createWalnutDeskTexture,
+  createSplitTabletopGeometry,
+  organFinish,
 } from '../utils/canvasTextures';
-import { createCrtHousingGeometry } from '../utils/deskGeometry';
+import { createCrtHousingGeometry, DESK_TOP_Y } from '../utils/deskGeometry';
+import type { DeskPaperSampler } from '../utils/deskGeometry';
 import { DeskWorkbench3D } from './DeskWorkbench3D';
 import { EmployeeManualDrawer } from './EmployeeManualDrawer';
 import { RetroDeskRenderer } from './RetroDeskRenderer';
@@ -44,6 +47,7 @@ import {
 } from './InteractableProp';
 import { TapeDeckCloseup3D } from './TapeDeckCloseup3D';
 import { MintTinMesh, OrganicMutations3D } from './OrganicMutations3D';
+import { useOrganSurface } from './useOrganSurface';
 
 export interface DeskSceneProps {
   lang: Language;
@@ -139,7 +143,6 @@ const SCREEN_H = 0.566;
 
 const CRT_VIRTUAL_W = 1024;
 const CRT_VIRTUAL_H = 604;
-const DESK_TOP_Y = 0.768;
 
 /* ============================================================================
    CAMERA CONTROLLER: CRT HOMOGRAPHY + SNAP OVERHEAD DESK + TAPE DECK CLOSE-UP
@@ -581,8 +584,6 @@ const VintageCRTMonitorMesh: React.FC<{
   lensBroken: boolean;
   endingChoice: 'A' | 'B' | null;
   lockedRoute?: 'A' | 'B' | null;
-  mintUseCount?: number;
-  onUseMintTin?: () => void;
   endingARedactedCount: number;
   lang: Language;
   isFocused: boolean;
@@ -596,8 +597,6 @@ const VintageCRTMonitorMesh: React.FC<{
   lensBroken,
   endingChoice,
   lockedRoute = null,
-  mintUseCount = 0,
-  onUseMintTin,
   endingARedactedCount,
   lang,
   isFocused,
@@ -623,16 +622,18 @@ const VintageCRTMonitorMesh: React.FC<{
 
   const nameplateTex = useMemo(() => createNameplateTexture(), []);
   const housingTex = useMemo(() => createMoldedFinishTexture(), []);
+  const finish = organFinish(actStage, lockedRoute ?? endingChoice);
+  const changedHousing = finish === 'rot' || finish === 'bloom';
+  const housingMaps = useOrganSurface('crt', finish);
   const housingGeometry = useMemo(
-    () => createCrtHousingGeometry(SCREEN_W, SCREEN_H, SCREEN_LOCAL_Y),
-    []
+    () => createCrtHousingGeometry(SCREEN_W, SCREEN_H, SCREEN_LOCAL_Y, finish), [finish]
   );
   useEffect(() => () => screenTex.dispose(), [screenTex]);
   useEffect(() => () => {
     nameplateTex.dispose();
     housingTex.dispose();
-    housingGeometry.dispose();
-  }, [housingGeometry, housingTex, nameplateTex]);
+  }, [housingTex, nameplateTex]);
+  useEffect(() => () => housingGeometry.dispose(), [housingGeometry]);
 
   return (
     <group
@@ -664,18 +665,20 @@ const VintageCRTMonitorMesh: React.FC<{
     >
       <mesh position={[0, 0.019, -0.045]} castShadow receiveShadow>
         <cylinderGeometry args={[0.218, 0.238, 0.038, 8]} />
-        <meshStandardMaterial color="#45463e" map={housingTex} roughness={0.64} flatShading />
+        <meshStandardMaterial color={changedHousing ? "#a48a77" : "#45463e"} map={housingTex} roughness={changedHousing ? 0.78 : 0.64} {...housingMaps} bumpScale={0.013} flatShading />
       </mesh>
       <mesh position={[0, 0.086, -0.05]} castShadow>
         <cylinderGeometry args={[0.112, 0.151, 0.106, 10]} />
-        <meshStandardMaterial color="#383a33" map={housingTex} roughness={0.66} flatShading />
+        <meshStandardMaterial color={changedHousing ? "#ad8883" : "#383a33"} map={housingTex} roughness={changedHousing ? 0.86 : 0.66} {...housingMaps} bumpScale={0.013} flatShading />
       </mesh>
       <mesh geometry={housingGeometry} castShadow receiveShadow>
         <meshStandardMaterial
-          color={hovered && !isFocused ? '#969181' : '#817e71'}
+          color={changedHousing ? (hovered && !isFocused ? '#ffffff' : '#e4d2c3') : (hovered && !isFocused ? '#969181' : '#817e71')}
           map={housingTex}
           vertexColors
-          roughness={0.66}
+          roughness={changedHousing ? 1 : 0.66}
+          {...housingMaps}
+          bumpScale={0.012}
           flatShading
         />
       </mesh>
@@ -954,6 +957,13 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
 
   const showWorldPrompts = focusTarget === 'none';
   const effectiveRoute: 'neutral' | 'A' | 'B' = lockedRoute ?? endingChoice ?? 'neutral';
+  const finish = organFinish(actStage, effectiveRoute);
+  const tabletopMaps = useOrganSurface('walnut', finish === 'seep' ? 'clean' : finish);
+  const blotterMaps = useOrganSurface('blotter', finish);
+  const tabletopGeometry = useMemo(() => finish === 'rot' || finish === 'bloom'
+    ? createSplitTabletopGeometry(finish) : new THREE.BoxGeometry(1.96, 0.07, 1.2), [finish]);
+  useEffect(() => () => tabletopGeometry.dispose(), [tabletopGeometry]);
+  const paperSurface = useRef<DeskPaperSampler | null>(null);
   const isPropInspecting =
     focusTarget === 'prop_lunchbox' ||
     focusTarget === 'prop_mug' ||
@@ -1073,7 +1083,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         />
         <OfficeAndDiscoLighting
           lensBroken={lensBroken}
-          endingChoice={endingChoice}
+          endingChoice={effectiveRoute === 'neutral' ? null : effectiveRoute}
           endingARedactedCount={endingARedactedCount}
           actStage={actStage}
           isOverheadDocs={isOverheadDocs}
@@ -1182,18 +1192,19 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         {/* STATIC 3D WALNUT DESK & TEXTURED ARCHIVAL LEATHER DESK MAT */}
         <group>
           {/* Main Walnut Desk Tabletop: x in [-0.84, +1.12], z in [-0.55, +0.65] */}
-          <mesh position={[0.14, 0.725, 0.05]} receiveShadow castShadow>
-            <boxGeometry args={[1.96, 0.07, 1.2]} />
+          <mesh position={[0.14, 0.725, 0.05]} receiveShadow castShadow geometry={tabletopGeometry}>
             <meshStandardMaterial
               map={walnutTex}
-              roughness={0.62}
+              roughness={tabletopMaps ? 1 : 0.62}
+              {...tabletopMaps}
+              bumpScale={0.016}
               metalness={0.08}
               flatShading
             />
           </mesh>
           <mesh position={[0.14, 0.733, 0.65]} receiveShadow>
             <boxGeometry args={[1.96, 0.034, 0.008]} />
-            <meshStandardMaterial map={walnutTex} color="#bfa388" roughness={0.67} />
+            <meshStandardMaterial map={walnutTex} color={tabletopMaps ? "#e1bca8" : "#bfa388"} roughness={tabletopMaps ? 1 : 0.67} {...tabletopMaps} bumpScale={0.009} />
           </mesh>
 
           {/* Textured Dark-Green Archival Leather Desk Mat */}
@@ -1222,17 +1233,17 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             }}
           >
             <boxGeometry args={[1.2, 0.006, 0.62]} />
-            <meshStandardMaterial map={deskMatTex} roughness={0.82} />
+            <meshStandardMaterial map={deskMatTex} roughness={blotterMaps ? 1 : 0.82} {...blotterMaps} bumpScale={0.004} />
           </mesh>
 
           {/* Left & Right Desk Drawer Pedestals */}
           <mesh position={[-0.64, 0.345, 0.05]} receiveShadow castShadow>
             <boxGeometry args={[0.42, 0.69, 1.08]} />
-            <meshStandardMaterial map={walnutTex} roughness={0.82} flatShading />
+            <meshStandardMaterial map={walnutTex} roughness={tabletopMaps ? 1 : 0.82} {...tabletopMaps} bumpScale={0.012} flatShading />
           </mesh>
           <mesh position={[0.86, 0.345, 0.05]} receiveShadow castShadow>
             <boxGeometry args={[0.46, 0.69, 1.08]} />
-            <meshStandardMaterial map={walnutTex} roughness={0.82} flatShading />
+            <meshStandardMaterial map={walnutTex} roughness={tabletopMaps ? 1 : 0.82} {...tabletopMaps} bumpScale={0.012} flatShading />
           </mesh>
           {[-0.64, 0.86].map((x) => (
             <group key={x} position={[x, 0, 0.597]}>
@@ -1240,7 +1251,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
                 <group key={y} position={[0, y, 0]}>
                   <mesh receiveShadow>
                     <boxGeometry args={[0.38, 0.255, 0.023]} />
-                    <meshStandardMaterial map={walnutTex} color="#bda688" roughness={0.74} />
+                    <meshStandardMaterial map={walnutTex} color={tabletopMaps ? "#e0b8a9" : "#bda688"} roughness={tabletopMaps ? 1 : 0.74} {...tabletopMaps} bumpScale={0.012} />
                   </mesh>
                   <mesh position={[0, 0.064, 0.028]}>
                     <boxGeometry args={[0.114, 0.017, 0.036]} />
@@ -1295,6 +1306,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
 
         <VintageCRTMonitorMesh
           actStage={actStage}
+          lockedRoute={lockedRoute}
           lensBroken={lensBroken}
           endingChoice={endingChoice}
           endingARedactedCount={endingARedactedCount}
@@ -1327,6 +1339,8 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           actStage={actStage}
           route={effectiveRoute}
           deskLampOn={isDeskLampOn}
+          paper={paperSurface}
+          pointerEnabled={isDeskIdle}
         />
 
         {/* 2583 DESK CALENDAR (NOV 2583 · DAY 13 CIRCLED IN RED INK — CLEAR OF ENLARGED CRT BEZEL) */}
@@ -1484,6 +1498,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         {/* AUTHORITATIVE TRUE 3D CHAPTER 01 ARCHIVAL DESK WORKBENCH */}
         <DeskWorkbench3D
           key={actStage}
+          paperSurface={paperSurface}
           lang={lang}
           actStage={actStage}
           photoPeelAt={photoPeelAt}

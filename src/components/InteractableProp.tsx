@@ -6,7 +6,8 @@ import { TRANSFERABLE_ITEMS_CATALOG } from '../data/bureaucraticDocs';
 import { getCampaignScript } from '../data/campaignScript';
 import { DeskFileId, DrawerItemId, Language, isDrawerEvidence } from '../types';
 import { soundEngine } from '../utils/soundEngine';
-import { BloomingMugOverlay } from './OrganicMutations3D';
+import { BloomingMugOverlay, CabinetRootGrowth, DrawerSeamSinew, LampRootGrowth } from './OrganicMutations3D';
+import { useOrganSurface } from './useOrganSurface';
 import {
   createCabinetLabelTexture,
   createCassetteLabelTexture,
@@ -17,6 +18,7 @@ import {
   createManualCoverTexture,
   createMemoSlipTexture,
   createMoldedFinishTexture,
+  organFinish,
   createPadlockBodyTexture,
   createPolaroidCanvasTexture,
   createStampFaceTexture,
@@ -400,12 +402,15 @@ export const CoffeeMugMesh: React.FC<{
 }> = ({ lensBroken, actStage = 1, route = 'neutral' }) => {
   const isS3A = actStage >= 3 && route === 'A';
   const isS3B = actStage >= 3 && route === 'B';
+  const finish = organFinish(actStage, route);
+  const ceramic = useOrganSurface('ceramic', isS3A || isS3B ? finish : 'clean');
   const glaze = isS3B ? '#ebd6cf' : isS3A || lensBroken ? '#75645f' : '#d8d1bc';
   return (
     <group scale={1.15}>
       <mesh castShadow receiveShadow>
         <latheGeometry args={[MUG_PROFILE, 12]} />
-        <meshStandardMaterial color={glaze} roughness={0.35} flatShading />
+        <meshStandardMaterial color={ceramic ? "#e3c5bf" : glaze} roughness={ceramic ? 0.77 : 0.35}
+          {...ceramic} bumpScale={0.004} flatShading={!ceramic} />
       </mesh>
       <mesh position={[0, 0.089, 0]}>
         <cylinderGeometry args={[0.04715, 0.047, 0.004, 12, 1, true]} />
@@ -680,14 +685,6 @@ export const WitheredPlantMesh: React.FC<{
         />
       </mesh>
 
-      {/* S3-A Glossy Dark Beetle Perched on Pot Rim */}
-      {isS3A && (
-        <mesh position={[0.056, 0.124, 0.042]} rotation={[0.15, -0.6, 0]} scale={[0.014, 0.008, 0.02]}>
-          <sphereGeometry args={[1, 6, 5]} />
-          <meshStandardMaterial color="#1a1412" roughness={0.22} metalness={0.35} />
-        </mesh>
-      )}
-
       {/* Crooked Stems & Drooping Leaves (S3-A Blackened Skeletal / S3-B Smooth-Shaded Fleshy Orchids) */}
       {stems.map((s, idx) => (
         <group key={idx} position={s.pos} rotation={s.rot}>
@@ -896,6 +893,13 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
   );
   const labelTextures = [labelTex0, labelTex1, labelTex2];
   const enamel = useMemo(() => createMoldedFinishTexture(), []);
+  const finish = organFinish(actStage, route);
+  const changedSteel = finish === 'rot' || finish === 'bloom';
+  const shellMaps = useOrganSurface('steel', finish);
+  const frontUpper = useOrganSurface('steel', changedSteel ? finish : 'clean', 1);
+  const frontMiddle = useOrganSurface('steel', changedSteel ? finish : 'clean', 2);
+  const frontLower = useOrganSurface('steel', changedSteel ? finish : 'clean', 3);
+  const frontMaps = [frontUpper, frontMiddle, frontLower];
   const drawerFrontGeometry = useMemo(() => new RoundedBoxGeometry(0.44, 0.34, 0.028, 1, 0.008), []);
   useEffect(() => () => labelTex0.dispose(), [labelTex0]);
   useEffect(() => () => labelTex1.dispose(), [labelTex1]);
@@ -936,7 +940,7 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
       grp.position.z = slideProgressRef.current[idx] + rattleZ;
       grp.position.x = rattleX;
     });
-  });
+  }, -1);
 
   const handleDrawerClick = (idx: 0 | 1 | 2, e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
@@ -961,34 +965,43 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
       <mesh position={[0, 0.64, 0]} castShadow receiveShadow>
         <boxGeometry args={[0.5, 1.28, 0.56]} />
         <meshStandardMaterial
-          color="#4c5a48"
+          color={changedSteel ? "#e0d3bd" : "#4c5a48"}
           map={enamel}
-          roughness={0.68}
+          roughness={changedSteel ? 1 : 0.68}
+          {...shellMaps}
+          bumpScale={0.013}
           metalness={0.22}
           flatShading
         />
       </mesh>
       <mesh position={[0, 1.273, 0.002]} receiveShadow>
         <boxGeometry args={[0.502, 0.013, 0.562]} />
-        <meshStandardMaterial color="#60725b" map={enamel} metalness={0.2} roughness={0.6} />
+        <meshStandardMaterial color={changedSteel ? "#e5c9ae" : "#60725b"} map={enamel} metalness={0.2} roughness={changedSteel ? 0.88 : 0.6} {...shellMaps} bumpScale={0.013} />
       </mesh>
 
       {/* Slightly Darker Recessed Front Cavity Shadow Frame */}
       <mesh position={[0, 0.64, 0.275]}>
         <boxGeometry args={[0.45, 1.2, 0.016]} />
-        <meshStandardMaterial color="#232d23" roughness={0.85} flatShading />
+        <meshStandardMaterial color={finish === 'rot' ? '#6a3e34' : finish === 'bloom' ? '#a47779' : '#232d23'}
+          {...(changedSteel ? shellMaps : undefined)} bumpScale={0.006}
+          roughness={finish === 'rot' ? 0.75 : 0.85} flatShading />
       </mesh>
 
       {/* Recessed Steel Plinth Base */}
       <mesh position={[0, 0.025, 0]} receiveShadow>
         <boxGeometry args={[0.48, 0.05, 0.54]} />
         <meshStandardMaterial
-          color="#263026"
+          color={changedSteel ? "#947666" : "#263026"}
           roughness={0.75}
+          {...shellMaps}
+          bumpScale={0.01}
           metalness={0.25}
           flatShading
         />
       </mesh>
+
+      {finish === 'rot' && <DrawerSeamSinew drawers={drawerRefs} />}
+      {finish === 'bloom' && <CabinetRootGrowth />}
 
       {/* Three Filing Drawers */}
       {drawerYPositions.map((dy, i) => {
@@ -1010,16 +1023,19 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
               {/* Bottom */}
               <mesh position={[0, -0.11, 0]} receiveShadow>
                 <boxGeometry args={[0.41, 0.015, 0.42]} />
-                <meshStandardMaterial color="#2e392e" roughness={0.7} flatShading />
+                <meshStandardMaterial color={changedSteel ? '#8a7a6d' : '#2e392e'} roughness={0.7}
+                    {...(changedSteel ? shellMaps : undefined)} bumpScale={0.004} flatShading />
               </mesh>
               {/* Low-Profile Left & Right Rails + Back Wall (100% unobstructed 85° top-down view) */}
               <mesh position={[-0.2, -0.06, 0]}>
                 <boxGeometry args={[0.015, 0.1, 0.42]} />
-                <meshStandardMaterial color="#344234" roughness={0.65} flatShading />
+                <meshStandardMaterial color={changedSteel ? '#8a7a6d' : '#344234'} roughness={0.65}
+                    {...(changedSteel ? shellMaps : undefined)} bumpScale={0.004} flatShading />
               </mesh>
               <mesh position={[0.2, -0.06, 0]}>
                 <boxGeometry args={[0.015, 0.1, 0.42]} />
-                <meshStandardMaterial color="#344234" roughness={0.65} flatShading />
+                <meshStandardMaterial color={changedSteel ? '#8a7a6d' : '#344234'} roughness={0.65}
+                    {...(changedSteel ? shellMaps : undefined)} bumpScale={0.004} flatShading />
               </mesh>
               <mesh position={[0, -0.06, -0.2]}>
                 <boxGeometry args={[0.41, 0.1, 0.015]} />
@@ -1167,9 +1183,12 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
             >
               <mesh geometry={drawerFrontGeometry} castShadow receiveShadow>
                 <meshStandardMaterial
-                  color={isHovered && isDeskIdle ? '#657a5f' : '#586950'}
+                  color={changedSteel ? (isHovered && isDeskIdle ? '#fff0de' : '#dfcdb8')
+                    : (isHovered && isDeskIdle ? '#657a5f' : '#586950')}
                   map={enamel}
-                  roughness={0.7}
+                  roughness={changedSteel ? 1 : 0.7}
+                  {...frontMaps[idx]}
+                  bumpScale={0.011}
                   metalness={0.16}
                   flatShading
                 />
@@ -1716,19 +1735,7 @@ export const VintageDeskLampMesh: React.FC<VintageDeskLampMeshProps> = ({
         </mesh>
       ))}
 
-      {/* S3-B Living Organic Tendrils Wrapping Articulated Arm Joints */}
-      {isS3B && (
-        <group>
-          <mesh position={[-0.056, 0.396, -0.126]} rotation={[0.4, 0.2, 0.6]}>
-            <torusGeometry args={[0.026, 0.0085, 8, 12]} />
-            <meshStandardMaterial color="#d98c88" roughness={0.34} />
-          </mesh>
-          <mesh position={[0.082, 0.533, 0.186]} rotation={[-0.3, 0.5, 0.4]}>
-            <torusGeometry args={[0.025, 0.008, 8, 12]} />
-            <meshStandardMaterial color="#e6a69d" roughness={0.32} />
-          </mesh>
-        </group>
-      )}
+      {isS3B && <LampRootGrowth />}
 
       {/* Faceted Metal Lamp Shade & Bulb Mouth */}
       <group ref={headGroupRef} position={[0.105, 0.495, 0.22]} rotation={[-0.38, 0, 0.27]}>

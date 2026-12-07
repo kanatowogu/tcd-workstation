@@ -1,9 +1,20 @@
 import * as THREE from 'three';
+import type { OrganFinish } from './canvasTextures';
+
+export const DESK_TOP_Y = 0.768;
+export type DeskPaperSampler = (x: number, z: number) => number;
+
+export function crtShellRidge(x: number, height: number, localZ: number, bloom: boolean) {
+  const depthMask = THREE.MathUtils.smoothstep(localZ, -0.39, -0.26)
+    * (1 - THREE.MathUtils.smoothstep(localZ, 0.10, 0.142));
+  return depthMask * (0.005 + (bloom ? 0.015 : 0.020)
+    * Math.pow(0.5 + 0.5 * Math.sin(height * 78 + x * 11 + localZ * 57), 3));
+}
 
 type Point3 = [number, number, number];
 
 /** Octagonal ABS casing around the rectangular live CRT projection. */
-export function createCrtHousingGeometry(screenWidth: number, screenHeight: number, screenY: number) {
+export function createCrtHousingGeometry(screenWidth: number, screenHeight: number, screenY: number, finish: OrganFinish = 'clean') {
   const outerW = screenWidth + 0.105;
   const frontW = outerW - 0.024;
   const bottom = Math.max(0.115, screenY - screenHeight / 2 - 0.085);
@@ -39,11 +50,44 @@ export function createCrtHousingGeometry(screenWidth: number, screenHeight: numb
     const shade = section === rings.length - 1 ? 0.13 : section < 3 ? 0.78 : 1;
     for (let side = 0; side < 8; side++) {
       const end = next(side);
-      positions.push(...rear[side], ...rear[end], ...front[end], ...rear[side], ...front[end], ...front[side]);
-      const faceWidth = Math.hypot(rear[end][0] - rear[side][0], rear[end][1] - rear[side][1]);
+      const mutate = (finish === 'rot' || finish === 'bloom') && section <= 5;
+      const steps = mutate ? 18 : 1;
+      const layers = mutate ? 5 : 1;
+      const dimensions = Math.hypot(rear[end][0] - rear[side][0], rear[end][1] - rear[side][1]);
       const strip = Math.max(0.065, sections[section].z - sections[section - 1].z);
-      uvs.push(0, 0, faceWidth, 0, faceWidth, strip, 0, 0, faceWidth, strip, 0, strip);
-      for (let vertex = 0; vertex < 6; vertex++) colors.push(shade, shade, shade);
+      const emit = (u: number, v: number) => {
+        const x = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rear[side][0], rear[end][0], u),
+          THREE.MathUtils.lerp(front[side][0], front[end][0], u), v);
+        const y = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rear[side][1], rear[end][1], u),
+          THREE.MathUtils.lerp(front[side][1], front[end][1], u), v);
+        const z = THREE.MathUtils.lerp(rear[side][2], front[side][2], v);
+        const height = (y - bottom) / heightSpan;
+        const depth = (z + 0.39) / 0.558;
+        let displacedX = x;
+        let displacedY = y;
+        if (mutate) {
+          // Bell-shaped ridges dissipate behind the face. The inner rings retain the screen's exact aperture.
+          const ridge = crtShellRidge(x, height, z, finish === 'bloom');
+          const lateral = Math.sign(x) * THREE.MathUtils.smoothstep(Math.abs(x), 0.36, 0.52);
+          const vertical = Math.sign(height - 0.5) * THREE.MathUtils.smoothstep(Math.abs(height - 0.5), 0.34, 0.5);
+          displacedX += lateral * ridge;
+          displacedY += vertical * ridge * 0.6;
+        }
+        positions.push(displacedX, displacedY, z);
+        if (finish === 'clean') uvs.push(u * dimensions, v * strip);
+        else if (section >= 6) uvs.push(x / outerW + 0.5, height);
+        else if (side === 0 || side === 4) uvs.push(x / outerW + 0.5, depth);
+        else uvs.push(depth, height);
+        colors.push(shade, shade, shade);
+      };
+      for (let row = 0; row < layers; row++) {
+        for (let col = 0; col < steps; col++) {
+          const u = col / steps, nextU = (col + 1) / steps;
+          const v = row / layers, nextV = (row + 1) / layers;
+          emit(u, v); emit(nextU, v); emit(nextU, nextV);
+          emit(u, v); emit(nextU, nextV); emit(u, nextV);
+        }
+      }
     }
   }
   const rear = rings[0];
