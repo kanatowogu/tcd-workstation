@@ -2010,3 +2010,14 @@ export const STAGE3_FORK_FEEDBACK = CAMPAIGN_SCRIPT_EN.stage3ForkFeedback;
 export const BRANCH_A_SCRIPT = CAMPAIGN_SCRIPT_EN.branchA;
 export const BRANCH_B_SCRIPT = CAMPAIGN_SCRIPT_EN.branchB;
 export const V4_SCRIPT = CAMPAIGN_SCRIPT_EN.v4;
+export { V5_SCRIPTS, getV5Script } from './v5EndingsAndSetpieces';
+export type {
+  V5ScriptBundle,
+  V5PrimerTask,
+  V5CurdleBeat,
+  V5DreadCard,
+  V5SelfErasureBeat,
+  V5CalibrationChannel,
+  V5DarkroomLayer,
+  V5PolyStep,
+} from './v5EndingsAndSetpieces';

@@ -544,9 +544,20 @@ const OfficeAndDiscoLighting: React.FC<{
     <>
       <ambientLight
         intensity={isOverheadDocs ? 0.50 : isS3A ? 0.30 : 0.36}
-        color={warmFluorescent ? '#ffd9a8' : isS3A ? '#a8bfa2' : '#cfd8cc'}
+        color={warmFluorescent ? '#ffd9a8' : isS3A ? '#7f9ea6' : '#cfd8cc'}
       />
-      <hemisphereLight color={isS3A ? '#a4ba9e' : '#c6d2c4'} groundColor="#2a221b" intensity={isOverheadDocs ? 0.22 : 0.26} />
+      <hemisphereLight
+        color={isS3A ? '#1f3a40' : '#c6d2c4'}
+        groundColor={isS3A ? '#2a1a14' : '#2a221b'}
+        intensity={isS3A ? 0.28 : isOverheadDocs ? 0.22 : 0.26}
+      />
+      {isS3A && (
+        <>
+          <pointLight position={[0.1, 2, -1.5]} color="#2a4a52" intensity={0.9} distance={4} decay={1.6} />
+          <pointLight position={[-1.7, 1.4, 0.2]} color="#c98a3c" intensity={0.7} distance={3.2} />
+          <pointLight position={[0.3, 0.15, 0.4]} color="#6a1f2c" intensity={0.55} distance={2.2} />
+        </>
+      )}
       <pointLight
         position={[0.21, 1.77, 1.18]}
         color="#d4e0d0"
@@ -1096,14 +1107,16 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         <RetroDeskRenderer
           cacheIdleShadows={actStage >= 3 && isDeskIdle}
           mode={isOverheadDocs || focusTarget === 'monitor' ? 'reading' : isDeskIdle ? 'rest' : 'detail'}
+          stage={actStage}
+          routeTone={effectiveRoute}
         />
         <color
           attach="background"
           args={[
             actStage >= 3 && effectiveRoute === 'B'
-              ? '#26181f'
+              ? '#1c1013'
               : actStage >= 3 && effectiveRoute === 'A'
-              ? '#141213'
+              ? '#0b1115'
               : '#151816',
           ]}
         />
@@ -1111,11 +1124,13 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           attach="fog"
           args={[
             actStage >= 3 && effectiveRoute === 'B'
-              ? '#26181f'
+              ? '#2a1620'
               : actStage >= 3 && effectiveRoute === 'A'
-              ? '#141213'
+              ? '#0b1115'
               : '#151816',
-            actStage >= 3 ? 0.095 : 0.085,
+            actStage >= 3 && effectiveRoute === 'A' ? 0.07
+              : actStage >= 3 && effectiveRoute === 'B' ? 0.06
+              : actStage >= 3 ? 0.095 : 0.085,
           ]}
         />
 

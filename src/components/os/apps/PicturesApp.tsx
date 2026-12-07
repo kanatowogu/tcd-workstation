@@ -11,11 +11,13 @@ import {
 import { ActStage, Language, RouteChoiceKey } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
 import { getCampaignScript } from '../../../data/campaignScript';
+import { getV5Script } from '../../../data/v5EndingsAndSetpieces';
 import { inkSpread } from '../../../utils/campaignDesk';
 
 interface PicturesAppProps {
   lang: Language;
   actStage: ActStage;
+  lockedRoute?: 'A' | 'B' | null;
   routeDecisions?: Partial<Record<RouteChoiceKey, 'A' | 'B'>>;
   onRecordRouteChoice?: (key: RouteChoiceKey, side: 'A' | 'B', weight: number, feedback: string) => void;
   onDiscoverAnomaly: (key: string, subtitle?: string) => void;
@@ -23,6 +25,236 @@ interface PicturesAppProps {
 
 const CANVAS_W = 720;
 const CANVAS_H = 540;
+const PEEL_TILE = 36;
+const PEEL_RADIUS = 49;
+const PEEL_COVERAGE = 86;
+
+const COMPOSITE_EDGE = [
+  [0.34, 0.015], [0.46, 0.005], [0.51, 0.08], [0.49, 0.19],
+  [0.47, 0.26], [0.49, 0.36], [0.51, 0.49], [0.49, 0.58],
+  [0.43, 0.59], [0.39, 0.66], [0.38, 0.78], [0.43, 0.88],
+  [0.37, 0.95], [0.34, 1], [0.24, 1], [0.24, 0.89],
+  [0.19, 0.83], [0.14, 0.67], [0.13, 0.49], [0.17, 0.38],
+  [0.23, 0.31], [0.33, 0.26], [0.35, 0.20], [0.33, 0.11],
+] as const;
+
+function drawDarkroomPlate(canvas: HTMLCanvasElement, photo: HTMLImageElement, layer: number, route: 'A' | 'B' | null) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.filter = layer === 3 && route === 'A' ? 'saturate(0.65) brightness(0.81)'
+    : layer === 3 ? 'saturate(1.22) brightness(1.15) sepia(0.16)' : 'sepia(0.12)';
+  ctx.drawImage(photo, 0, 0, CANVAS_W, CANVAS_H);
+  ctx.filter = 'none';
+
+  if (layer === 2 || (layer === 3 && route === 'B')) {
+    ctx.beginPath();
+    COMPOSITE_EDGE.forEach(([x, y], index) => {
+      if (index === 0) ctx.moveTo(x * CANVAS_W, y * CANVAS_H);
+      else ctx.lineTo(x * CANVAS_W, y * CANVAS_H);
+    });
+    ctx.closePath();
+    if (layer === 2) {
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#bb392e';
+      ctx.setLineDash([12, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      ctx.save();
+      ctx.clip();
+      // Reuse the print's wood grain to fill the excised composite silhouette.
+      ctx.drawImage(photo, photo.naturalWidth * 0.11, 0, photo.naturalWidth * 0.057,
+        photo.naturalHeight * 0.59, 85, 0, 290, CANVAS_H);
+      const light = ctx.createRadialGradient(245, 220, 5, 245, 220, 245);
+      light.addColorStop(0, '#ffe1a7b0');
+      light.addColorStop(1, '#c78b3538');
+      ctx.fillStyle = light;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffe0a4c9';
+      ctx.shadowColor = '#ffc66f';
+      ctx.shadowBlur = 12;
+      for (let i = 0; i < 7; i++) {
+        ctx.beginPath();
+        ctx.moveTo(270, CANVAS_H);
+        ctx.bezierCurveTo(88 + i * 37, 410, 260 - i * 18, 218, 138 + i * 31, 112 - i * 8);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  if (layer === 3 && route === 'A') {
+    ctx.save();
+    ctx.fillStyle = '#0f090bbd';
+    ctx.shadowBlur = 13;
+    ctx.shadowColor = '#0b0508';
+    ctx.beginPath();
+    ctx.ellipse(555, 129, 16, 28, 0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(556, 207, 39, 58, 0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function DarkroomPeel({ lang, photo, lockedRoute }: {
+  lang: Language;
+  photo: VintagePhotoConfig;
+  lockedRoute: 'A' | 'B' | null;
+}) {
+  const script = getV5Script(lang).setpieces.s2DarkroomPeel;
+  const finalLayer = lockedRoute === 'A' ? script.routeALayer3 : lockedRoute === 'B' ? script.routeBLayer3 : null;
+  const layers = [...script.sharedLayers, finalLayer];
+  const [removed, setRemoved] = useState(0);
+  const [coated, setCoated] = useState(true);
+  const [image, setImage] = useState<HTMLImageElement | null>(null);
+  const plateRef = useRef<HTMLCanvasElement>(null);
+  const filmRef = useRef<HTMLCanvasElement>(null);
+  const wipedTiles = useRef(new Set<number>());
+  const keyboardPass = useRef(0);
+  const stroke = useRef<{ id: number; x: number; y: number } | null>(null);
+  const revealing = coated ? layers[removed] : null;
+  const revealed = layers[removed - 1];
+  const displayed = revealing ?? revealed;
+
+  useEffect(() => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => setImage(img);
+    img.src = withBase(photo.src);
+    return () => { img.onload = null; };
+  }, [photo.src]);
+
+  React.useLayoutEffect(() => {
+    if (plateRef.current && image && displayed) {
+      drawDarkroomPlate(plateRef.current, image, displayed.layerIndex, lockedRoute);
+    }
+  }, [displayed, image, lockedRoute]);
+
+  React.useLayoutEffect(() => {
+    const ctx = filmRef.current?.getContext('2d');
+    if (!ctx || !revealing) return;
+    wipedTiles.current.clear();
+    keyboardPass.current = 0;
+    stroke.current = null;
+    ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+    const film = ctx.createLinearGradient(0, 0, CANVAS_W, CANVAS_H);
+    film.addColorStop(0, revealing.layerIndex === 1 ? '#48332a' : '#423a39');
+    film.addColorStop(0.52, '#817367');
+    film.addColorStop(1, '#282123');
+    ctx.fillStyle = film;
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.fillStyle = '#e0d2b328';
+    for (let y = 2; y < CANVAS_H; y += 8) {
+      ctx.fillRect((y * 71) % CANVAS_W, y, 100 + (y * 11) % 140, 1);
+    }
+  }, [revealing?.layerIndex]);
+
+  const canvasPoint = (event: React.PointerEvent<HTMLCanvasElement>) => ({
+    x: event.nativeEvent.offsetX * CANVAS_W / event.currentTarget.clientWidth,
+    y: event.nativeEvent.offsetY * CANVAS_H / event.currentTarget.clientHeight,
+  });
+
+  const wipe = (ctx: CanvasRenderingContext2D, from: { x: number; y: number }, to: { x: number; y: number }) => {
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.lineWidth = PEEL_RADIUS * 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x + 0.01, to.y);
+    ctx.stroke();
+    ctx.restore();
+
+    const segments = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / (PEEL_TILE / 2));
+    const columns = CANVAS_W / PEEL_TILE;
+    const rows = CANVAS_H / PEEL_TILE;
+    for (let i = 0; i <= segments; i++) {
+      const t = i / Math.max(1, segments);
+      const x = from.x + (to.x - from.x) * t;
+      const y = from.y + (to.y - from.y) * t;
+      const col = Math.floor(x / PEEL_TILE);
+      const row = Math.floor(y / PEEL_TILE);
+      for (let cy = Math.max(0, row - 2); cy <= Math.min(rows - 1, row + 2); cy++) {
+        for (let cx = Math.max(0, col - 2); cx <= Math.min(columns - 1, col + 2); cx++) {
+          if (Math.hypot((cx + 0.5) * PEEL_TILE - x, (cy + 0.5) * PEEL_TILE - y) <= PEEL_RADIUS) {
+            wipedTiles.current.add(cy * columns + cx);
+          }
+        }
+      }
+    }
+  };
+
+  const revealLayer = () => {
+    soundEngine.playPaperRustle();
+    setRemoved(removed + 1);
+    setCoated(false);
+  };
+
+  return (
+    <section className="os-v5-darkroom" data-testid="v5-darkroom-peel" data-layer={displayed?.layerIndex} data-revealed={removed}>
+      <header><strong>{script.appTitle}</strong><p>{script.subtitle}</p></header>
+      <div className="os-photo-canvas-frame os-v5-plate">
+        <canvas ref={plateRef} width={CANVAS_W} height={CANVAS_H} className="os-photo-canvas" data-testid="album-photo-canvas" />
+        {displayed?.stampedOverlayText && (
+          <strong className="os-v5-photo-stamp" data-route={displayed.layerIndex === 3 ? lockedRoute : undefined}>
+            {displayed.stampedOverlayText}
+          </strong>
+        )}
+        {revealing && (
+          <canvas ref={filmRef} width={CANVAS_W} height={CANVAS_H}
+            className="os-v5-emulsion" data-testid="v5-emulsion-film"
+            tabIndex={0} aria-label={revealing.wipePrompt}
+            onKeyDown={event => {
+              if (!image || (event.key !== 'Enter' && event.key !== ' ')) return;
+              event.preventDefault();
+              if (event.repeat) return;
+              const ctx = event.currentTarget.getContext('2d');
+              if (!ctx) return;
+              const y = PEEL_RADIUS + keyboardPass.current * PEEL_RADIUS * 2;
+              keyboardPass.current++;
+              wipe(ctx, { x: 0, y }, { x: CANVAS_W, y });
+              if (wipedTiles.current.size >= PEEL_COVERAGE) revealLayer();
+            }}
+            onPointerDown={event => {
+              if (!image || event.button !== 0 || stroke.current) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              stroke.current = { id: event.pointerId, ...canvasPoint(event) };
+            }}
+            onPointerMove={event => {
+              const previous = stroke.current;
+              if (previous?.id !== event.pointerId) return;
+              const ctx = event.currentTarget.getContext('2d');
+              if (!ctx) return;
+              const point = canvasPoint(event);
+              wipe(ctx, previous, point);
+              stroke.current = { id: event.pointerId, ...point };
+            }}
+            onPointerUp={event => {
+              if (stroke.current?.id !== event.pointerId) return;
+              stroke.current = null;
+              if (wipedTiles.current.size >= PEEL_COVERAGE) revealLayer();
+            }}
+            onLostPointerCapture={event => {
+              if (stroke.current?.id === event.pointerId) stroke.current = null;
+            }}
+          />
+        )}
+      </div>
+      <div className="os-v5-plate-caption" aria-live="polite">
+        <strong>{displayed?.title}</strong>
+        <p>{revealing ? revealing.wipePrompt : revealed?.revealCaption}</p>
+      </div>
+      {!coated && layers[removed] && (
+        <button type="button" className="os-retro-btn" onClick={() => setCoated(true)}>
+          {layers[removed]?.wipePrompt}
+        </button>
+      )}
+    </section>
+  );
+}
 
 interface BlurLayers {
   soft: HTMLCanvasElement;
@@ -154,15 +386,20 @@ interface FaceRuntimeState {
 export const PicturesApp: React.FC<PicturesAppProps> = ({
   lang,
   actStage,
+  lockedRoute = null,
   routeDecisions,
   onRecordRouteChoice,
   onDiscoverAnomaly,
 }) => {
   const photoChoice = actStage === 2 ? getCampaignScript(lang).v4.pcChoices.pc_choice_photo_s2 : null;
   const pickedPhotoChoice = routeDecisions?.pc_choice_photo_s2;
-  const [selectedId, setSelectedId] = useState<AlbumPhotoId>(
-    VINTAGE_PHOTO_ORDER[0]
+  const [selectedId, setSelectedId] = useState<AlbumPhotoId>(() =>
+    actStage >= 2 ? 'family_2582' : VINTAGE_PHOTO_ORDER[0]
   );
+
+  useEffect(() => {
+    if (actStage >= 2) setSelectedId('family_2582');
+  }, [actStage]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadFailed, setLoadFailed] = useState<boolean>(false);
 
@@ -184,12 +421,13 @@ export const PicturesApp: React.FC<PicturesAppProps> = ({
   });
 
   const photo: VintagePhotoConfig = VINTAGE_PHOTOS[selectedId];
+  const showDarkroom = actStage >= 2 && selectedId === 'family_2582';
 
   const handleSelect = (id: AlbumPhotoId) => {
     soundEngine.playKeyClick();
     setSelectedId(id);
     if (id === 'family_2582' && actStage >= 2) {
-      onDiscoverAnomaly('album_family_2582', getCampaignScript(lang).stage2SyncAnomalies.photoContradictionSubtitle);
+      onDiscoverAnomaly('album_family_2582');
     }
   };
 
@@ -445,7 +683,7 @@ export const PicturesApp: React.FC<PicturesAppProps> = ({
       cancelled = true;
       window.cancelAnimationFrame(rafId);
     };
-  }, [actStage, photo]);
+  }, [actStage, photo, showDarkroom]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -502,8 +740,9 @@ export const PicturesApp: React.FC<PicturesAppProps> = ({
         </div>
       </aside>
 
-      <div className="os-pic-viewer" data-testid="album-viewer">
+      <div className={`os-pic-viewer${showDarkroom ? ' os-pic-viewer-darkroom' : ''}`} data-testid="album-viewer">
         <div className="os-photo-stage">
+          {showDarkroom ? <DarkroomPeel lang={lang} photo={photo} lockedRoute={lockedRoute} /> : <>
           <div className="os-photo-canvas-frame">
             <canvas
               ref={canvasRef}
@@ -544,6 +783,7 @@ export const PicturesApp: React.FC<PicturesAppProps> = ({
               )}
             </div>
           </div>
+          </>}
           {photoChoice && onRecordRouteChoice && selectedId === 'family_2582' && (
             <div className="os-v4-choice-box" data-testid="pc-choice-photo-s2">
               <strong>{photoChoice.promptTitle}</strong>

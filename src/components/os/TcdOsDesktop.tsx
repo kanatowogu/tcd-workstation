@@ -1,6 +1,7 @@
 import { horrorEventEngine } from '../../utils/horrorEventEngine';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getCampaignScript } from '../../data/campaignScript';
+import { getV5Script } from '../../data/v5EndingsAndSetpieces';
 import {
   ActStage,
   ActiveChuteOp,
@@ -269,6 +270,98 @@ function createInitialWindows(): Record<OsAppId, OsWindowState> {
   };
 }
 
+function PolyIntervention({ lang, route, canShow }: {
+  lang: Language;
+  route: 'A' | 'B';
+  canShow: boolean;
+}) {
+  const script = getV5Script(lang).setpieces.s3PolyIntervention;
+  const branch = route === 'A' ? script.routeA : script.routeB;
+  const [open, setOpen] = useState(true);
+  const [stepIndex, setStepIndex] = useState(0);
+  const [responding, setResponding] = useState(false);
+  const step = branch.steps[stepIndex];
+  const visible = open && canShow;
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const trayRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    const collapse = (event: PointerEvent) => {
+      if (event.target instanceof Node && !anchorRef.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', collapse, true);
+    return () => document.removeEventListener('pointerdown', collapse, true);
+  }, [visible]);
+
+  const dismiss = () => {
+    soundEngine.playKeyClick();
+    setOpen(false);
+    trayRef.current?.focus();
+  };
+
+  const advance = () => {
+    soundEngine.playKeyClick();
+    setResponding(false);
+    setStepIndex(stepIndex + 1);
+  };
+
+  return (
+    <div className="os-v5-poly-tray" ref={anchorRef}>
+      <button ref={trayRef} type="button" className="tcd-tray-btn" aria-expanded={visible}
+        aria-controls={visible ? 'v5-poly-popup' : undefined} onClick={() => {
+          soundEngine.playKeyClick();
+          setOpen(!open);
+        }}>
+        {script.assistantName}
+      </button>
+      {visible && (
+        <section id="v5-poly-popup" className="os-v5-poly" aria-labelledby="v5-poly-title"
+          data-testid="v5-poly-intervention" data-route={route} data-step={stepIndex + 1}>
+          <header>
+            <strong id="v5-poly-title">{branch.windowTitle}</strong>
+            <button type="button" className="os-retro-btn" onClick={dismiss}>×</button>
+          </header>
+          <div className="os-v5-poly-content">
+            <span className="os-v5-poly-icon" aria-hidden="true">
+              {route === 'B' && <span className="os-v5-poly-petals" />}
+              <span className="os-v5-poly-face"><i /><i />
+                {route === 'B' && stepIndex >= 1 && <><i /><i /></>}
+              </span>
+            </span>
+            <div aria-live="polite">
+              {step ? (
+                responding ? <p>{step.responseText}</p> : <>
+                  <strong>{step.greeting}</strong>
+                  <p>{step.question}</p>
+                </>
+              ) : <p>{branch.closingToast}</p>}
+            </div>
+          </div>
+          {step && (
+            <footer>
+              <button type="button" className="os-retro-btn" onClick={() => {
+                if (responding) {
+                  advance();
+                } else {
+                  soundEngine.playKeyClick();
+                  setResponding(true);
+                }
+              }}>{responding ? '→' : step.buttonText}</button>
+              {!responding && (
+                <button type="button" className="os-retro-btn" onClick={() => {
+                  if (stepIndex === branch.steps.length - 1) dismiss();
+                  else advance();
+                }}>⊘</button>
+              )}
+            </footer>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
 export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   lang,
   actStage,
@@ -513,7 +606,6 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   const isClinical = actStage === 3 && route === 'A';
   const [helper, setHelper] = useState(false);
   const [noDodged, setNoDodged] = useState(false);
-  const [toast, setToast] = useState(false);
   const [pendingDiscrepancy, setPendingDiscrepancy] = useState(false);
   const [sync, setSync] = useState<{ text: string; id: number } | null>(null);
   const [hauntedIcon, setHauntedIcon] = useState<{ id: OsAppId; label?: string } | null>(null);
@@ -541,13 +633,6 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
     return () => { window.clearTimeout(timer); setSync(null); };
   }, [pendingDiscrepancy, isScreenVisible, actStage, lang]);
 
-  useEffect(() => {
-    if (!isCheerfulAct3) return;
-    setToast(true);
-    const timer = window.setTimeout(() => setToast(false), 9000);
-    return () => window.clearTimeout(timer);
-  }, [isCheerfulAct3]);
-
   useEffect(() => () => window.clearTimeout(iconTimer.current), []);
   const disturbIcon = (id: OsAppId) => {
     const now = performance.now();
@@ -559,7 +644,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
     iconTimer.current = window.setTimeout(() => setHauntedIcon(null), 650);
   };
   const windowAnomaly = () => {
-    if (isMonitorFocused && actStage <= 3 && !helper) horrorEventEngine.trigger('hijack', actStage, { chance: .24 });
+    if (isMonitorFocused && actStage === 2 && !helper) horrorEventEngine.trigger('hijack', actStage, { chance: .24 });
   };
   const isAct4DarkMode = isEffectiveLensBroken && actStage >= 4;
   const showCorruptedBadge =
@@ -872,6 +957,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               <PicturesApp
                 lang={lang}
                 actStage={actStage}
+                lockedRoute={lockedRoute}
                 routeDecisions={routeDecisions}
                 onRecordRouteChoice={onRecordRouteChoice}
                 onDiscoverAnomaly={onDiscoverAnomaly}
@@ -900,6 +986,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 complianceScore={complianceScore}
                 awarenessScore={awarenessScore}
                 drawerLocks={drawerLocks}
+                calibrationAudible={isMonitorFocused && isScreenVisible && activeApp === 'sysmon'}
                 onDiscoverAnomaly={onDiscoverAnomaly}
               />
             )}
@@ -955,21 +1042,13 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
           </div>
         )}
 
-        {isCheerfulAct3 && toast && <aside className="os-friendly-toast">
-          <strong>{lang === 'zh' ? '☺ 友善部门 · Poly' : '☺ Friendly Department · Poly'}</strong>
-          <div>{lang === 'zh' ? '一切都整整齐齐！留下来陪我们吧，302-47！' : 'Everything is tidy! Stay with us, 302-47!'}</div>
-        </aside>}
-        {helper && peelStage === 0 && <section className="os-horror-helper" role="dialog" aria-labelledby="horror-helper-title"
+        {actStage === 2 && helper && peelStage === 0 && <section className="os-horror-helper" role="dialog" aria-labelledby="horror-helper-title"
           onClick={event => event.stopPropagation()}>
           <header>
-            <strong id="horror-helper-title">{isCheerfulAct3
-              ? lang === 'zh' ? '☺ Poly 的友善助手' : "☺ Poly's Friendly Helper"
-              : lang === 'zh' ? '一致性已恢复' : 'Consistency Restored'}</strong>
+            <strong id="horror-helper-title">{lang === 'zh' ? '一致性已恢复' : 'Consistency Restored'}</strong>
             <button type="button" aria-label={lang === 'zh' ? '关闭' : 'Close'} onClick={() => setHelper(false)}>×</button>
           </header>
-          <p>{isCheerfulAct3
-            ? lang === 'zh' ? '你确定不再帮忙了吗？' : 'Are you sure you want to stop helping?'
-            : lang === 'zh' ? '请勿离开 302 号座椅。' : 'Please do not leave Chair #302.'}</p>
+          <p>{lang === 'zh' ? '请勿离开 302 号座椅。' : 'Please do not leave Chair #302.'}</p>
           <footer>
             <button type="button" className="os-retro-btn" onClick={() => setHelper(false)}>{lang === 'zh' ? '确定' : 'OK'}</button>
             <button type="button" className={`os-retro-btn ${noDodged ? 'helper-dodged' : ''}`}
@@ -1016,6 +1095,10 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
           </div>
 
           <div className="tcd-task-tray">
+            {actStage >= 3 && (
+              <PolyIntervention key={route ?? 'A'} lang={lang} route={route ?? 'A'}
+                canShow={isMonitorFocused && isScreenVisible && !startMenuOpen && activeApp !== 'audit' && peelStage < 2} />
+            )}
             <span
               className="os-corrupted-id"
               title={lang === 'zh' ? '当前操作员' : 'Active Operator'}

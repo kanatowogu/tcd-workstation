@@ -1,6 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import type { ActStage } from '../types';
 
 const fragmentShader = /* glsl */ `
   #include <packing>
@@ -8,7 +9,10 @@ const fragmentShader = /* glsl */ `
   uniform sampler2D sceneDepth;
   uniform vec2 texel;
   uniform vec2 clipPlanes;
+  uniform int uGrade;
+  uniform float uTime;
   varying vec2 screenUV;
+  const vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722);
 
   float viewDistance(vec2 uv) {
     return -perspectiveDepthToViewZ(texture2D(sceneDepth, uv).x, clipPlanes.x, clipPlanes.y);
@@ -31,20 +35,47 @@ const fragmentShader = /* glsl */ `
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 
-    // A small ordered offset keeps the shadow bands stable in the scene's pixel grid.
-    vec2 cell = mod(floor(screenUV / texel), 2.0);
-    float luminance = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    bool clinic = uGrade == 1;
+    bool dream = uGrade == 2;
+    vec3 shadowTint = clinic ? vec3(0.043, 0.067, 0.082)
+      : dream ? vec3(0.110, 0.063, 0.075) : vec3(0.0);
+    vec3 minimumColor = clinic ? vec3(9.0, 14.0, 18.0) / 255.0
+      : dream ? shadowTint * 0.65 : vec3(1.0 / 255.0);
+    vec3 color = gl_FragColor.rgb;
+    float sourceLuma = dot(color, lumaWeights);
+    float toe = 1.0 - smoothstep(0.0, 0.14, sourceLuma);
+    color = max(color, shadowTint * (0.55 + 0.45 * toe)) + shadowTint * (0.35 * toe);
+    vec3 highlights = clinic ? vec3(1.04, 0.97, 0.82)
+      : dream ? vec3(1.05, 0.98, 0.93) : vec3(1.0);
+    color *= mix(vec3(1.0), highlights, smoothstep(0.45, 0.9, sourceLuma));
+    if (clinic) color = mix(vec3(dot(color, lumaWeights)), color, 0.82);
+    if (dream) color += smoothstep(0.7, 1.0, sourceLuma) * vec3(1.0, 0.82, 0.7) * 0.06;
+
+    // Keep the retro bands in the midtones and let the toe retain continuous contrast.
+    vec2 pixel = floor(screenUV / texel);
+    vec2 cell = mod(pixel, 2.0);
+    float luminance = dot(color, lumaWeights);
     float dither = (2.0 * cell.x + 3.0 * cell.y - 4.0 * cell.x * cell.y - 1.5)
-      * 0.14 * smoothstep(0.05, 0.23, luminance);
-    float band = floor(luminance * 18.0 + 0.5 + dither) / 18.0;
-    gl_FragColor.rgb = clamp(gl_FragColor.rgb + (band - luminance) * 0.78, 0.0, 1.0);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, min(gl_FragColor.rgb, vec3(0.051, 0.059, 0.055)), outline);
+      * mix(0.10, 0.14, smoothstep(0.0, 0.23, luminance));
+    float band = max(floor(luminance * 18.0 + 0.5 + dither) / 18.0, shadowTint.g * 0.9);
+    color += (band - luminance) * 0.78 * smoothstep(0.0, 0.14, luminance);
+    vec3 ink = uGrade == 0 ? vec3(0.051, 0.059, 0.055) : shadowTint * 1.6;
+    color = mix(color, min(color, ink), outline);
+    if (uGrade != 0) {
+      float tick = mod(floor(uTime * 8.0), 256.0);
+      vec3 hash = fract(vec3(pixel, tick) * 0.1031);
+      hash += dot(hash, hash.yzx + 33.33);
+      color += (fract((hash.x + hash.y) * hash.z) - 0.5) * 0.024;
+    }
+    gl_FragColor.rgb = clamp(color, minimumColor, vec3(1.0));
   }
 `;
 
-export function RetroDeskRenderer({ mode, cacheIdleShadows }: {
+export function RetroDeskRenderer({ mode, cacheIdleShadows, stage, routeTone }: {
   mode: 'rest' | 'detail' | 'reading';
   cacheIdleShadows?: boolean;
+  stage: ActStage;
+  routeTone: 'neutral' | 'A' | 'B';
 }) {
   const gl = useThree((state) => state.gl);
   const width = useThree((state) => state.size.width);
@@ -67,6 +98,8 @@ export function RetroDeskRenderer({ mode, cacheIdleShadows }: {
         sceneDepth: { value: target.depthTexture },
         texel: { value: new THREE.Vector2(1, 1) },
         clipPlanes: { value: new THREE.Vector2() },
+        uGrade: { value: 0 },
+        uTime: { value: 0 },
       },
       depthTest: false,
       depthWrite: false,
@@ -127,6 +160,8 @@ export function RetroDeskRenderer({ mode, cacheIdleShadows }: {
     gl.info.autoReset = false;
     const previousTarget = gl.getRenderTarget();
     pass.material.uniforms.clipPlanes.value.set(camera.near, camera.far);
+    pass.material.uniforms.uGrade.value = stage < 3 ? 0 : routeTone === 'A' ? 1 : routeTone === 'B' ? 2 : 0;
+    pass.material.uniforms.uTime.value = clock.elapsedTime;
     try {
       gl.setRenderTarget(pass.target);
       gl.render(scene, camera);

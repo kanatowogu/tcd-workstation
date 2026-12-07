@@ -1,10 +1,11 @@
 import type { HorrorEvent } from '../utils/horrorEventEngine';
 import { useEffect, useRef } from 'react';
 import type { ActStage, FocusTarget, OsAppId } from '../types';
-import type { EndingBJumpTarget } from './CampaignEnding';
+import type { EndingAJumpTarget, EndingBJumpTarget } from './CampaignEnding';
 import './devMenu.css';
 
 export type DevPresetId = 'S1' | 'S2' | 'S3-A' | 'S3-B' | 'S4-A' | 'S4-B';
+export type DevSetpieceId = 'stg' | 's2_calibration' | 's2_darkroom' | 's3b_poly';
 
 const stagePresets: { id: DevPresetId; label: string }[] = [
   { id: 'S1', label: 'S1 (Cab 1)' },
@@ -15,14 +16,24 @@ const stagePresets: { id: DevPresetId; label: string }[] = [
   { id: 'S4-B', label: 'S4-B (End B)' },
 ];
 
-const branchBScenes: { label: string; target: Omit<EndingBJumpTarget, 'nonce'> }[] = [
-  { label: 'Ending B (Intro)', target: { phase: 'opening' } },
-  { label: 'B: Lesson 1', target: { phase: 'rpg', sceneIndex: 0 } },
-  { label: 'B: Lesson 2', target: { phase: 'rpg', sceneIndex: 1 } },
-  { label: 'B: Lesson 3', target: { phase: 'rpg', sceneIndex: 2 } },
-  { label: 'B: Gold Star', target: { phase: 'summary' } },
-  { label: 'B: Tear', target: { phase: 'tear', sceneIndex: 0 } },
-  { label: 'B: Reverse Reveal', target: { phase: 'reveal', sceneIndex: 0 } },
+const branchAScenes: { id: string; label: string; target: Omit<EndingAJumpTarget, 'nonce'> }[] = [
+  { id: 'a-erasure', label: 'A: 1 Erasure', target: { phase: 'phase1_erasure', sceneIndex: 0 } },
+  { id: 'a-crimson', label: 'A: 2 Crimson CG', target: { phase: 'phase2_crimson', sceneIndex: 0 } },
+  { id: 'a-loop', label: 'A: 3 Loop 23:00', target: { phase: 'phase3_loop', sceneIndex: 0 } },
+];
+
+const branchBScenes: { id: string; label: string; target: Omit<EndingBJumpTarget, 'nonce'> }[] = [
+  { id: 'b-primer', label: 'B: 1 Primer', target: { phase: 'act1_primer', sceneIndex: 0 } },
+  { id: 'b-curdle', label: 'B: 2 Curdle', target: { phase: 'act2_curdle', sceneIndex: 0 } },
+  { id: 'b-dread', label: 'B: 3 1-Bit Dread', target: { phase: 'act3_dread', sceneIndex: 0 } },
+  { id: 'b-reveal', label: 'B: 4 Reverse CG', target: { phase: 'act4_reveal', sceneIndex: 0 } },
+];
+
+const setpieceButtons: { id: DevSetpieceId; label: string }[] = [
+  { id: 'stg', label: 'Launch STG (CRT)' },
+  { id: 's2_calibration', label: 'S2 Calibration' },
+  { id: 's2_darkroom', label: 'S2 Darkroom Peel' },
+  { id: 's3b_poly', label: 'S3-B Poly OS' },
 ];
 
 const cameraTargets = [
@@ -43,10 +54,11 @@ interface DevMenuProps {
   onToggle: () => void;
   onClose: () => void;
   onJumpPreset: (preset: DevPresetId) => void;
-  onLaunchStg: () => void;
+  onLaunchSetpiece: (setpiece: DevSetpieceId) => void;
   onHorrorEvent: (event: HorrorEvent) => void;
   onOpenHorrorApp: (app: OsAppId) => void;
-  onEnding: (target: Omit<EndingBJumpTarget, 'nonce'> | null) => void;
+  onEndingA: (target: Omit<EndingAJumpTarget, 'nonce'>) => void;
+  onEndingB: (target: Omit<EndingBJumpTarget, 'nonce'>) => void;
   onUnlock: (drawer: 1 | 2) => void;
   onGrantMagnifier: () => void;
   onGrantTape: () => void;
@@ -64,10 +76,11 @@ export function DevMenu({
   onToggle,
   onClose,
   onJumpPreset,
-  onLaunchStg,
+  onLaunchSetpiece,
   onHorrorEvent,
   onOpenHorrorApp,
-  onEnding,
+  onEndingA,
+  onEndingB,
   onUnlock,
   onGrantMagnifier,
   onGrantTape,
@@ -102,7 +115,7 @@ export function DevMenu({
       {open && (
         <aside className="dev-menu-panel" id="dev-menu-panel" aria-labelledby="dev-menu-title">
           <header>
-            <h2 id="dev-menu-title">TCD v4.0 DEBUG <kbd>[F9]</kbd></h2>
+            <h2 id="dev-menu-title">TCD v5.0 DEBUG <kbd>[F9]</kbd></h2>
             <button
               ref={closeRef}
               type="button"
@@ -132,14 +145,45 @@ export function DevMenu({
             </div>
           </section>
           <section>
-            <h3>STG &amp; Key Events</h3>
+            <h3>v5.0 Setpieces &amp; STG</h3>
             <div className="dev-menu-grid">
-              <button type="button" data-testid="dev-launch-stg" onClick={onLaunchStg}>
-                Launch STG (Full CRT)
-              </button>
-              <button type="button" onClick={() => onEnding(null)}>Ending A (Direct)</button>
-              {branchBScenes.map(({ label, target }) => (
-                <button key={label} type="button" onClick={() => onEnding(target)}>
+              {setpieceButtons.map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`dev-setpiece-${id}`}
+                  onClick={() => onLaunchSetpiece(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </section>
+          <section>
+            <h3>Ending A (Sentence of Ink)</h3>
+            <div className="dev-menu-grid">
+              {branchAScenes.map(({ id, label, target }) => (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`dev-${id}`}
+                  onClick={() => onEndingA(target)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </section>
+          <section>
+            <h3>Ending B (Blooming Desk)</h3>
+            <div className="dev-menu-grid">
+              {branchBScenes.map(({ id, label, target }) => (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`dev-${id}`}
+                  onClick={() => onEndingB(target)}
+                >
                   {label}
                 </button>
               ))}

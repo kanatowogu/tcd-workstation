@@ -3,8 +3,8 @@ import { horrorEventEngine } from './utils/horrorEventEngine';
 import type { HorrorEvent } from './utils/horrorEventEngine';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ConsumeOverlay } from './components/ConsumeOverlay';
-import { EndingA, EndingB, type EndingBJumpTarget } from './components/CampaignEnding';
-import { DevMenu, type DevPresetId } from './components/DevMenu';
+import { EndingA, EndingB, type EndingAJumpTarget, type EndingBJumpTarget } from './components/CampaignEnding';
+import { DevMenu, type DevPresetId, type DevSetpieceId } from './components/DevMenu';
 import { DeskScene } from './components/DeskScene';
 import { EmployeeManualDrawer } from './components/EmployeeManualDrawer';
 import { PocketBar, PocketContextAction } from './components/PocketBar';
@@ -210,6 +210,7 @@ export const App: React.FC = () => {
     setDevMenuOpen(open);
   }, []);
   const [launchAppRequest, setLaunchAppRequest] = useState<{ appId: OsAppId; nonce: number } | null>(null);
+  const [endingAJump, setEndingAJump] = useState<EndingAJumpTarget | null>(null);
   const [endingBJump, setEndingBJump] = useState<EndingBJumpTarget | null>(null);
   const [guiltLineIndex, setGuiltLineIndex] = useState<number | null>(null);
   const stageAnomaliesRef = useRef({ inkSpread: false, magnifierEvade: false });
@@ -403,6 +404,7 @@ export const App: React.FC = () => {
     clearBlink();
     stageAnomaliesRef.current = { inkSpread: false, magnifierEvade: false };
     setGuiltLineIndex(null);
+    setEndingAJump(null);
     setEndingBJump(null);
     soundEngine.stopCassetteAudio();
     setShiftRevision((revision) => revision + 1);
@@ -2105,6 +2107,66 @@ export const App: React.FC = () => {
     setLaunchAppRequest({ appId, nonce: ++devJumpNonceRef.current });
   };
 
+  const handleDevEndingA = useCallback((target: Omit<EndingAJumpTarget, 'nonce'>) => {
+    resetShiftView(4);
+    devJumpNonceRef.current += 1;
+    setEndingAJump({ ...target, nonce: devJumpNonceRef.current });
+    setGameState((prev) => ({
+      ...prev,
+      actStage: 4,
+      lockedRoute: 'A',
+      endingChoice: 'A',
+      lensBroken: false,
+      drawerLocks: [false, false, false],
+      unlockedDrawers: [0, 1, 2],
+    }));
+    setFocusTarget('none');
+    setIsDeskLampOn(true);
+  }, [resetShiftView]);
+
+  const handleDevEndingB = useCallback((target: Omit<EndingBJumpTarget, 'nonce'>) => {
+    resetShiftView(4);
+    devJumpNonceRef.current += 1;
+    setEndingBJump({ ...target, nonce: devJumpNonceRef.current });
+    setGameState((prev) => ({
+      ...prev,
+      actStage: 4,
+      lockedRoute: 'B',
+      endingChoice: 'B',
+      lensBroken: true,
+      drawerLocks: [false, false, false],
+      unlockedDrawers: [0, 1, 2],
+    }));
+    setFocusTarget('monitor');
+  }, [resetShiftView]);
+
+  const handleDevLaunchSetpiece = useCallback((setpiece: DevSetpieceId) => {
+    if (setpiece === 'stg') {
+      handleDevLaunchStg();
+      return;
+    }
+    if (setpiece === 's2_calibration') {
+      resetShiftView(2);
+      setFocusTarget('monitor');
+      devJumpNonceRef.current += 1;
+      setLaunchAppRequest({ appId: 'sysmon', nonce: devJumpNonceRef.current });
+      return;
+    }
+    if (setpiece === 's2_darkroom') {
+      resetShiftView(2);
+      setFocusTarget('monitor');
+      devJumpNonceRef.current += 1;
+      setLaunchAppRequest({ appId: 'pictures', nonce: devJumpNonceRef.current });
+      return;
+    }
+    if (setpiece === 's3b_poly') {
+      handleDevJumpPreset('S3-B');
+      setFocusTarget('monitor');
+      devJumpNonceRef.current += 1;
+      setLaunchAppRequest({ appId: 'pictures', nonce: devJumpNonceRef.current });
+    }
+  }, [handleDevJumpPreset, handleDevLaunchStg, resetShiftView]);
+
   const handleResetGame = useCallback(() => resetShiftView(1), [resetShiftView]);
 
   const handleDevEnding = (target: Omit<EndingBJumpTarget, 'nonce'> | null) => {
@@ -2392,10 +2454,11 @@ export const App: React.FC = () => {
           onToggle={() => setDevMenuVisibility(!devMenuOpenRef.current)}
           onClose={() => setDevMenuVisibility(false)}
           onJumpPreset={handleDevJumpPreset}
-          onLaunchStg={handleDevLaunchStg}
+          onLaunchSetpiece={handleDevLaunchSetpiece}
           onHorrorEvent={handleDevHorror}
           onOpenHorrorApp={handleDevOpenHorrorApp}
-          onEnding={handleDevEnding}
+          onEndingA={handleDevEndingA}
+          onEndingB={handleDevEndingB}
           onUnlock={handleDevUnlock}
           onGrantMagnifier={handleDevGrantMagnifier}
           onGrantTape={handleDevGrantTape}
@@ -2418,7 +2481,7 @@ export const App: React.FC = () => {
       {blinkCut && <div className="blink-cut-veil" aria-hidden="true" />}
       {seating && <div className="seating-blackout" aria-hidden="true" />}
       {gameState.actStage === 4 && gameState.endingChoice === 'A' && (
-        <EndingA key={`ending-a-${shiftRevision}`} script={campaign.branchA} lang={lang} onReplay={handleResetGame} />
+        <EndingA key={`ending-a-${shiftRevision}`} initialJump={endingAJump} script={campaign.branchA} lang={lang} onReplay={handleResetGame} />
       )}
       {gameState.actStage === 4 && gameState.endingChoice === 'B' && (
         <EndingB key={`ending-b-${shiftRevision}`} initialJump={endingBJump} script={campaign.branchB} lang={lang} openingLine={campaign.stage3ForkFeedback.onRefuseBranchBTransition} onReveal={handlePerspectiveReveal} onReplay={handleResetGame} />

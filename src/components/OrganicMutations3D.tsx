@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { ActStage } from '../types';
 import { crtShellRidge, DESK_TOP_Y } from '../utils/deskGeometry';
 import type { DeskPaperSampler } from '../utils/deskGeometry';
+import { horrorEventEngine } from '../utils/horrorEventEngine';
 
 type Route = 'neutral' | 'A' | 'B';
 type Position = [number, number, number];
@@ -1561,14 +1562,678 @@ function EnvironmentalGrowth({ bloom, deskLampOn }: { bloom: boolean; deskLampOn
   </>;
 }
 
+const ignorePeripheryRaycast = () => null;
+
+type PeripheryRuntime = {
+  dim: { value: number };
+  time: { value: number };
+  ray: THREE.Ray;
+  pointerActive: boolean;
+  lastApparition: number;
+  lastEyeSpawn: number;
+};
+
+function peripheryMaterial<T extends THREE.MeshStandardMaterial>(
+  material: T, runtime: PeripheryRuntime, travellingVeins = false,
+): T {
+  material.onBeforeCompile = shader => {
+    shader.uniforms.peripheryDim = runtime.dim;
+    shader.uniforms.peripheryTime = runtime.time;
+    shader.vertexShader = 'varying vec4 peripheryClip;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>', '#include <project_vertex>\nperipheryClip = gl_Position;',
+    );
+    shader.fragmentShader = `
+      varying vec4 peripheryClip;
+      uniform float peripheryDim;
+      uniform float peripheryTime;
+    ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
+      if (peripheryClip.y / peripheryClip.w < -0.78) discard;
+      outgoingLight *= peripheryDim;
+      #include <opaque_fragment>
+    `);
+    if (travellingVeins) {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+        #include <emissivemap_fragment>
+        totalEmissiveRadiance *= 0.68 + 0.32 * sin(6.2831853 * (peripheryTime * 0.3 - vEmissiveMapUv.x));
+      `);
+    }
+  };
+  material.customProgramCacheKey = () => travellingVeins ? 'periphery-veins' : 'periphery';
+  return material;
+}
+
+function paintMembrane(ctx: CanvasRenderingContext2D, bloom: boolean) {
+  const wash = ctx.createLinearGradient(0, 0, 0, 128);
+  wash.addColorStop(0, bloom ? '#fff7e9' : '#d59793');
+  wash.addColorStop(0.55, bloom ? '#f6c9bc' : '#9e5e65');
+  wash.addColorStop(1, bloom ? '#c77b86' : '#532c3e');
+  ctx.fillStyle = wash;
+  ctx.fillRect(0, 0, 128, 128);
+  paintVeins(ctx, bloom ? '#9a405d79' : '#ffd3ba88', 63, 126);
+  paintGrain(ctx, 128);
+}
+
+const paintFasciaCurtain = (ctx: CanvasRenderingContext2D) => paintMembrane(ctx, false);
+const paintCanopy = (ctx: CanvasRenderingContext2D) => paintMembrane(ctx, true);
+const paintGiantWing = (ctx: CanvasRenderingContext2D) => paintWing(ctx, true);
+
+type PeripheryBatch = {
+  geometry: THREE.BufferGeometry;
+  material: THREE.MeshStandardMaterial;
+  count: number;
+  pose: (object: THREE.Object3D, i: number, time: number) => void;
+  behindGlass?: boolean;
+};
+
+function PeripheryInstances({ batch }: { batch: PeripheryBatch }) {
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  const object = useMemo(() => new THREE.Object3D(), []);
+  useFrame(({ clock, frameloop }) => {
+    if (frameloop === 'demand') return;
+    const instances = mesh.current;
+    if (!instances) return;
+    for (let i = 0; i < batch.count; i++) {
+      batch.pose(object, i, clock.elapsedTime);
+      object.updateMatrix();
+      instances.setMatrixAt(i, object.matrix);
+    }
+    instances.instanceMatrix.needsUpdate = true;
+  });
+  return <instancedMesh ref={mesh} args={[batch.geometry, batch.material, batch.count]}
+    instanceMatrix-usage={THREE.DynamicDrawUsage} frustumCulled={false}
+    renderOrder={batch.behindGlass ? -1 : 0} raycast={ignorePeripheryRaycast} castShadow={false} />;
+}
+
+function lowPolyTube(points: Position[], start: number, end: number, sides = 6, segments = 12) {
+  const path = new THREE.CatmullRomCurve3(points.map(point => new THREE.Vector3(...point)));
+  const tube = new THREE.TubeGeometry(path, segments, 1, sides, false);
+  const position = tube.attributes.position;
+  const normal = tube.attributes.normal;
+  const center = new THREE.Vector3();
+  for (let ring = 0; ring <= segments; ring++) {
+    const u = ring / segments;
+    path.getPointAt(u, center);
+    for (let spoke = 0; spoke <= sides; spoke++) {
+      const i = ring * (sides + 1) + spoke;
+      const radius = THREE.MathUtils.lerp(start, end, u) * (1 + .09 * Math.cos(spoke * 2 + u * 20));
+      position.setXYZ(i, center.x + normal.getX(i) * radius, center.y + normal.getY(i) * radius,
+        center.z + normal.getZ(i) * radius);
+    }
+  }
+  tube.computeVertexNormals();
+  return tube;
+}
+
+function makeRotPeriphery(runtime: PeripheryRuntime, map: THREE.Texture): PeripheryBatch[] {
+  const standard = (parameters: THREE.MeshStandardMaterialParameters) =>
+    peripheryMaterial(new THREE.MeshStandardMaterial({ flatShading: false, ...parameters }), runtime);
+  const rib = new THREE.TorusGeometry(1.1, .14, 8, 10, Math.PI);
+  const ribPosition = rib.attributes.position;
+  const ribUV = rib.attributes.uv;
+  const ribColors = new Float32Array(ribPosition.count * 3);
+  const ivory = new THREE.Color('#b8a98a');
+  const groove = new THREE.Color('#632b31');
+  for (let i = 0; i < ribPosition.count; i++) {
+    const u = ribUV.getX(i);
+    const angle = u * Math.PI;
+    const cx = 1.1 * Math.cos(angle), cy = 1.1 * Math.sin(angle);
+    const taper = .5 + .5 * Math.sin(angle);
+    ribPosition.setXYZ(i, (cx + (ribPosition.getX(i) - cx) * taper) * .62,
+      (cy + (ribPosition.getY(i) - cy) * taper) * 1.92,
+      ribPosition.getZ(i) * taper * .48);
+    (ribUV.getY(i) === .375 ? groove : ivory).toArray(ribColors, i * 3);
+  }
+  rib.setAttribute('color', new THREE.BufferAttribute(ribColors, 3));
+  rib.computeVertexNormals();
+
+  const curtain = new THREE.PlaneGeometry(1, 1, 6, 12);
+  const folds = curtain.attributes.position;
+  const foldUV = curtain.attributes.uv;
+  for (let i = 0; i < folds.count; i++) {
+    const u = foldUV.getX(i), v = foldUV.getY(i);
+    folds.setXYZ(i, (u - .5) * (.8 + v * .27) - .14 * (1 - v),
+      v - 1 + (1 - v) ** 3 * (.09 + .1 * Math.sin(u * 14)),
+      Math.sin(u * 21 + v * 4) * (.05 + .075 * (1 - v)) + .14 * Math.sin(v * Math.PI));
+  }
+  curtain.computeVertexNormals();
+
+  const lobe = new THREE.SphereGeometry(1, 8, 6);
+  const lobePosition = lobe.attributes.position;
+  for (let i = 0; i < lobePosition.count; i++) {
+    const x = lobePosition.getX(i), y = lobePosition.getY(i), z = lobePosition.getZ(i);
+    const swell = 1 + .19 * Math.sin(x * 7 + y * 6) * Math.cos(z * 6);
+    lobePosition.setXYZ(i, x * swell, y, z * swell);
+  }
+  lobe.computeVertexNormals();
+
+  const sinew = lowPolyTube([[0, 0, 0], [.07, -.22, -.04], [.12, -.48, .05], [.06, -.7, .09]], .028, .006);
+  const wet = standard({ color: '#622b37', roughness: .26, emissive: '#471621', emissiveIntensity: .32 });
+  return [
+    { geometry: rib, material: standard({ vertexColors: true, roughness: .9 }), count: 5,
+      pose: (o, i, t) => {
+        o.position.set((i - 2) * .9, .40, -1.70 + (i % 2) * .042);
+        o.rotation.set(0, 0, .08 * (i - 2));
+        o.scale.set(1, 1 + .004 * Math.sin(t * .72 + i * 1.4), 1);
+      } },
+    { geometry: curtain, material: standard({ map, color: '#4a1822', side: THREE.DoubleSide,
+      roughness: .38, emissive: '#4a1822', emissiveIntensity: .36 }), count: 2,
+      pose: (o, i, t) => {
+        o.position.set(i ? 1.9 : -1.9, 2.6, -.60);
+        o.rotation.set(.18, i ? -.24 : .24, .052 * Math.sin(TAU * t / (7 + i) + i * 2));
+      } },
+    { geometry: new THREE.SphereGeometry(1, 8, 6), material: standard({ color: '#7a1f2c',
+      emissive: '#3a0a10', emissiveIntensity: 1.2, map, roughness: .21, transparent: true,
+      opacity: .85, depthWrite: false }), count: 4, behindGlass: true,
+      pose: (o, i, t) => {
+        const pulse = 1 + .075 * Math.sin(t * TAU * (.50 + i * .13) + i * 1.8);
+        o.position.set(-.74 + i * .49, 1.45 + (i % 2) * .31, -1.10 + (i === 1 ? .04 * Math.sin(t * .73) : 0));
+        o.rotation.set(.09, i * .10, (i - 1.5) * .31);
+        o.scale.set((.19 + i % 2 * .04) * pulse, (.30 + i % 2 * .06) / Math.sqrt(pulse), .13 * pulse);
+      } },
+    { geometry: lobe, material: wet, count: 9,
+      pose: (o, i, t) => {
+        const colony = Math.floor(i / 3);
+        const lobeIndex = i % 3;
+        const pulse = Math.sin(t * 1.4 - lobeIndex * 1.1 + colony);
+        o.position.set((colony === 0 ? -1.62 : 1.21 + (colony - 1) * .38) + lobeIndex * .075,
+          .20 + lobeIndex * .085, .33 + lobeIndex * .045);
+        o.rotation.set(0, .7 * i, -.36 + lobeIndex * .4);
+        o.scale.set(.105 + .013 * pulse, .13 - .019 * pulse, .081);
+      } },
+    { geometry: sinew, material: wet, count: 6,
+      pose: (o, i, t) => {
+        o.position.set((i < 3 ? -1 : 1) * (.43 + i % 3 * .65), 2.9, -.65 - i % 3 * .22);
+        o.rotation.y = i * 1.9;
+        o.scale.y = 1 + .1 * Math.sin(t * 1.08 + i * 1.3);
+      } },
+    { geometry: new THREE.SphereGeometry(1, 6, 4), material: wet, count: 1,
+      pose: (o, _i, t) => {
+        const falling = t % 11;
+        const sag = 1 + .1 * Math.sin(t * 1.08 + 5 * 1.3);
+        o.position.set(1.70, 2.9 - .7 * sag - .90 * falling * falling, -1.09);
+        const size = falling < .70 ? .024 : 0;
+        o.scale.set(size * .59, size * (1 + falling), size * .59);
+      } },
+  ];
+}
+
+function makeBloomPeriphery(runtime: PeripheryRuntime, map: THREE.Texture, wingMap: THREE.Texture): PeripheryBatch[] {
+  const standard = (parameters: THREE.MeshStandardMaterialParameters, travellingVeins = false) =>
+    peripheryMaterial(new THREE.MeshStandardMaterial({ flatShading: false, ...parameters }), runtime, travellingVeins);
+  const canopy = new THREE.PlaneGeometry(1, 1, 8, 6);
+  const vertices = canopy.attributes.position;
+  const uv = canopy.attributes.uv;
+  for (let i = 0; i < vertices.count; i++) {
+    const u = uv.getX(i) * 2 - 1, v = uv.getY(i);
+    const spread = Math.sin(Math.PI * v ** .77) * .71 + .04 * v;
+    vertices.setXYZ(i, u * spread, -.91 * v + .28 * Math.sin(Math.PI * v) +
+      .15 * u * u * v + .06 * Math.sin(u * 13) * v, .14 + v * .59 - u * u * spread * .23);
+  }
+  canopy.computeVertexNormals();
+
+  const points: Position[] = [[-.49, 0, 0], [-.43, .85, 0], [-.31, 1.5, .025],
+    [0, 2.08, .04], [.32, 1.47, .02], [.44, .86, 0], [.49, 0, 0]];
+  const glow = new THREE.Shape();
+  points.forEach(([x, y], i) => {
+    if (i === 0) glow.moveTo(x, y);
+    else glow.lineTo(x, y);
+  });
+  glow.closePath();
+  const rootPoints: Position[] = [[.04, 0, 0], [-.06, .5, .08], [.10, 1.1, -.035],
+    [-.06, 1.65, -.065], [.09, 2.22, .07], [-.045, 2.86, 0]];
+  const veins = new THREE.CatmullRomCurve3(rootPoints.map(point => new THREE.Vector3(...point)));
+  const veinPoints: Position[] = Array.from({ length: 19 }, (_, i) => {
+    const u = i / 18;
+    const center = veins.getPointAt(u);
+    const radius = THREE.MathUtils.lerp(.235, .126, u);
+    return [center.x + radius * Math.cos(u * TAU * 2.1), center.y, center.z + radius * Math.sin(u * TAU * 2.1)];
+  });
+  const vein = lowPolyTube(veinPoints, .022, .015, 5, 26);
+  const wingShape = new THREE.Shape();
+  wingShape.moveTo(0, 0);
+  wingShape.bezierCurveTo(.30, .48, 1.12, .77, .97, .17);
+  wingShape.quadraticCurveTo(.91, -.11, .67, -.16);
+  wingShape.quadraticCurveTo(.91, -.49, .54, -.44);
+  wingShape.quadraticCurveTo(.25, -.37, 0, 0);
+  const wing = new THREE.ShapeGeometry(wingShape, 5);
+  const wingUV = wing.attributes.uv;
+  for (let i = 0; i < wingUV.count; i++) wingUV.setY(i, (wingUV.getY(i) + .50) / .99);
+  wing.rotateX(Math.PI / 2);
+  const body = new THREE.SphereGeometry(1, 8, 6);
+  const poseRoot = (o: THREE.Object3D, i: number, t: number) => {
+    const side = i < 2 ? -1 : 1;
+    o.position.set(side * (i % 2 === 0 ? 1.75 : 1.35), 0, i % 2 === 0 ? -.59 : -1.26);
+    o.rotation.set(0, (i % 2 ? .10 : -.04) + .08 * Math.sin(t * .68 + i * 1.7), side * .018);
+    const breath = 1 + .015 * Math.sin(t * .94 + i * 1.3);
+    o.scale.set(breath, 1, breath);
+  };
+  const poseArch = (o: THREE.Object3D, i: number) => {
+    o.position.set((i - 1.5) * .88, .46 + i % 2 * .09, -1.70 + i % 2 * .03);
+    o.scale.set(1, .93 + i % 2 * .13, 1);
+  };
+  const archGlow = standard({ color: '#ffcf9a', emissive: '#ffcf9a', transparent: true,
+    opacity: .21, depthWrite: false, roughness: .9 });
+  const moth = new THREE.Object3D();
+  const flight = (o: THREE.Object3D, i: number, t: number) => {
+    const orbit = t * TAU / 25 + i * TAU / 3;
+    const span = 1.6 + i * .4;
+    // Compress the depth axis to fly inside the gap between the pane and the rear wall.
+    o.position.set(Math.sin(orbit) * span, 1.88 + Math.cos(orbit) * .24 + .06 * Math.sin(t * 1.4 + i),
+      -1.24 + .08 * Math.cos(orbit + i));
+    o.rotation.set(.31 + .12 * Math.sin(orbit), .89 * Math.cos(orbit), -.18 * Math.cos(orbit), 'YXZ');
+    o.scale.setScalar(.27 + i * .075);
+  };
+  return [
+    { geometry: canopy, material: standard({ map, color: '#f2c9b8', emissive: '#ffb39a',
+      emissiveIntensity: .35, transparent: true, opacity: .55, depthWrite: false,
+      side: THREE.DoubleSide, forceSinglePass: true, roughness: .28 }), count: 5, behindGlass: true,
+      pose: (o, i, t) => {
+        o.position.set((i - 2) * .62, 2.70 + i % 2 * .13, -1.68 + .09 * (i % 2));
+        o.rotation.set(.17 + .14 * Math.sin(t * TAU / 12 + i * 1.5), (i - 2) * .30, (i - 2) * .19);
+      } },
+    { geometry: lowPolyTube(points, .059, .034), material: standard({ color: '#f5e6d3',
+      emissive: '#f6b58f', emissiveIntensity: .31, roughness: .39 }), count: 4, pose: poseArch },
+    { geometry: new THREE.ShapeGeometry(glow), material: archGlow, count: 4, behindGlass: true,
+      pose: (o, i, t) => {
+        poseArch(o, i);
+        o.position.z -= .016;
+        archGlow.emissiveIntensity = .40 + .26 * Math.pow(.5 + .5 * Math.cos(t * TAU), 4);
+      } },
+    { geometry: lowPolyTube(rootPoints, .245, .125), material: standard({ color: '#8f5b52',
+      map, roughness: .53, emissive: '#733c3c', emissiveIntensity: .19 }), count: 4, pose: poseRoot },
+    { geometry: vein, material: standard({ color: '#ffddae', emissive: '#ffd3a3', emissiveMap: map,
+      emissiveIntensity: .4, roughness: .28 }, true), count: 4, pose: poseRoot },
+    { geometry: body, material: standard({ color: '#87505a', emissive: '#aa6952',
+      emissiveIntensity: .22, roughness: .7 }), count: 3,
+      pose: (o, i, t) => {
+        flight(o, i, t);
+        o.scale.multiplyScalar(.28);
+        o.scale.x *= .63;
+        o.scale.z *= 1.6;
+      } },
+    { geometry: wing, material: standard({ color: '#f5d3c0', map: wingMap, emissive: '#d3856d',
+      emissiveMap: wingMap, emissiveIntensity: .42, roughness: .62,
+      side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: .77, depthWrite: false }),
+      count: 6, behindGlass: true, pose: (o, i, t) => {
+        const insect = Math.floor(i / 2);
+        flight(moth, insect, t);
+        o.position.copy(moth.position);
+        o.quaternion.copy(moth.quaternion);
+        o.scale.copy(moth.scale);
+        const flap = .16 + .72 * Math.sin(t * TAU * .7 + insect * 2.4);
+        if (i % 2) o.rotateY(Math.PI);
+        o.rotateZ(flap);
+      } },
+  ];
+}
+
+function LargePeriphery({ bloom, runtime }: { bloom: boolean; runtime: PeripheryRuntime }) {
+  const map = useCanvasTexture(128, bloom ? paintCanopy : paintFasciaCurtain);
+  const wingMap = useCanvasTexture(64, paintGiantWing);
+  const batches = useMemo(() => bloom ? makeBloomPeriphery(runtime, map, wingMap) : makeRotPeriphery(runtime, map),
+    [bloom, runtime, map, wingMap]);
+  useEffect(() => () => {
+    for (const geometry of new Set(batches.map(batch => batch.geometry))) geometry.dispose();
+    for (const material of new Set(batches.map(batch => batch.material))) material.dispose();
+  }, [batches]);
+  return <>{batches.map((batch, i) => <PeripheryInstances key={i} batch={batch} />)}</>;
+}
+
+type EyeSocket = { position: Position; alternate: Position; radius: number };
+
+const eyeSockets: EyeSocket[] = [
+  { position: [-.69, 1.67, -1.11], alternate: [-.69, 1.82, -1.22], radius: .088 },
+  { position: [.05, 1.81, -1.38], alternate: [.26, 1.75, -1.37], radius: .080 },
+  { position: [.86, 1.58, -1.18], alternate: [.57, 1.60, -1.19], radius: .094 },
+  { position: [-1.04, 1.96, -1.56], alternate: [-1.22, 1.94, -1.48], radius: .111 },
+  { position: [1.06, 1.99, -1.55], alternate: [.92, 1.92, -1.55], radius: .105 },
+  { position: [-1.37, 1.38, -.92], alternate: [-1.56, 1.70, -.89], radius: .131 },
+  { position: [1.40, 1.58, -.89], alternate: [1.55, 1.44, -.85], radius: .120 },
+  { position: [-1.54, .40, .33], alternate: [-1.47, .43, .34], radius: .067 },
+  { position: [1.34, .43, .39], alternate: [1.43, .40, .34], radius: .071 },
+];
+const earlyEyeSockets: EyeSocket[] = [
+  { position: [-.85, 1.68, -1.46], alternate: [-.73, 1.81, -1.44], radius: .055 },
+  { position: [.94, 1.55, -1.50], alternate: [.84, 1.72, -1.47], radius: .050 },
+];
+
+function paintSclera(ctx: CanvasRenderingContext2D, bloom: boolean) {
+  ctx.save();
+  ctx.scale(.5, .5);
+  ctx.fillStyle = bloom ? '#f3e9dc' : '#d9c9b4';
+  ctx.fillRect(0, 0, 128, 128);
+  paintVeins(ctx, bloom ? '#b76a6588' : '#980e32b9', 52, 125);
+  ctx.translate(128, 128);
+  ctx.rotate(Math.PI);
+  paintVeins(ctx, bloom ? '#ce9067a8' : '#a82442a6', 62, 122);
+  ctx.restore();
+  paintGrain(ctx, 64);
+}
+
+const paintClinicalSclera = (ctx: CanvasRenderingContext2D) => paintSclera(ctx, false);
+const paintPearlSclera = (ctx: CanvasRenderingContext2D) => paintSclera(ctx, true);
+function paintIris(ctx: CanvasRenderingContext2D, bloom: boolean) {
+  const gradient = ctx.createRadialGradient(32, 32, 1, 32, 32, 32);
+  gradient.addColorStop(0, bloom ? '#9f4e40' : '#30151d');
+  gradient.addColorStop(.59, bloom ? '#ffd77d' : '#6b4a2a');
+  gradient.addColorStop(.82, bloom ? '#ffb347' : '#955d43');
+  gradient.addColorStop(1, bloom ? '#963d53' : '#5a1529');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 64, 64);
+  for (let i = 0; i < 42; i++) {
+    const angle = i * TAU / 42;
+    ctx.strokeStyle = i % 3 ? '#ffe9b446' : '#62273c86';
+    ctx.lineWidth = .8;
+    ctx.beginPath();
+    ctx.moveTo(32 + Math.cos(angle) * 14, 32 + Math.sin(angle) * 14);
+    ctx.lineTo(32 + Math.cos(angle + .025) * 29, 32 + Math.sin(angle + .025) * 29);
+    ctx.stroke();
+  }
+  if (bloom) {
+    for (const [radius, points, color] of [[17, 8, '#ffe9bd'], [23, 12, '#ad4f4e'], [28, 12, '#ffe7ad']] as const) {
+      ctx.beginPath();
+      for (let i = 0; i <= 72; i++) {
+        const theta = i * TAU / 72;
+        const r = radius + 1.4 * Math.sin(theta * points);
+        ctx.lineTo(32 + Math.cos(theta) * r, 32 + Math.sin(theta) * r);
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.7;
+      ctx.stroke();
+    }
+  }
+}
+const paintClinicalIris = (ctx: CanvasRenderingContext2D) => paintIris(ctx, false);
+const paintAmberIris = (ctx: CanvasRenderingContext2D) => paintIris(ctx, true);
+
+function makeEyeParts(runtime: PeripheryRuntime, bloom: boolean, early: boolean, scleraMap: THREE.Texture, irisMap: THREE.Texture) {
+  const lidColor = bloom ? '#a25164' : early ? '#413035' : '#691f33';
+  const standard = (parameters: THREE.MeshStandardMaterialParameters) =>
+    peripheryMaterial(new THREE.MeshStandardMaterial({ flatShading: false, ...parameters }), runtime);
+  const moist = (parameters: THREE.MeshPhysicalMaterialParameters) =>
+    peripheryMaterial(new THREE.MeshPhysicalMaterial({
+      flatShading: false, roughness: .11, clearcoat: .85, clearcoatRoughness: .10, ...parameters,
+    }), runtime);
+  const ring = new THREE.TorusGeometry(1.02, .235, 8, bloom ? 24 : 12);
+  const rim = ring.attributes.position;
+  const rimUV = ring.attributes.uv;
+  const colors = new Float32Array(rim.count * 3);
+  const outside = new THREE.Color(bloom ? '#e6a396' : early ? '#594447' : '#a08c75');
+  const inside = new THREE.Color(lidColor);
+  for (let i = 0; i < rim.count; i++) {
+    const theta = rimUV.getX(i) * TAU;
+    const calyx = bloom ? Math.cos(theta * 6) * .14 : .042 * Math.sin(theta * 5);
+    const x = rim.getX(i), y = rim.getY(i), z = rim.getZ(i);
+    rim.setXYZ(i, x * (1 + calyx), y * (.81 + calyx), z + calyx * .56);
+    (rimUV.getY(i) >= .25 && rimUV.getY(i) <= .625 ? inside : outside).toArray(colors, i * 3);
+  }
+  ring.computeVertexNormals();
+  ring.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const lid = new THREE.SphereGeometry(1.05, 10, 4, 0, TAU, 0, Math.PI / 2);
+  const lowerLid = lid.clone().rotateZ(Math.PI);
+  return {
+    socket: { geometry: ring, material: standard({ vertexColors: true, roughness: .29,
+      emissive: lidColor, emissiveIntensity: early ? 0 : .19 }) },
+    sclera: { geometry: new THREE.SphereGeometry(1, 10, 8), material: moist({
+      map: scleraMap, color: early ? '#6b5651' : '#ffffff',
+    }) },
+    iris: { geometry: new THREE.CircleGeometry(1, 20), material: moist({
+      map: irisMap, color: early ? '#514247' : '#ffffff',
+      emissive: bloom ? '#ffb347' : '#000000', emissiveMap: bloom ? irisMap : null, emissiveIntensity: bloom ? .6 : 0,
+    }) },
+    pupil: { geometry: new THREE.CircleGeometry(1, 12), material: moist({ color: bloom ? '#361924' : '#10090c' }) },
+    upper: { geometry: lid, material: standard({ color: lidColor, roughness: .24 }) },
+    lower: { geometry: lowerLid, material: standard({ color: lidColor, roughness: .24 }) },
+  };
+}
+
+type EyePart = keyof ReturnType<typeof makeEyeParts>;
+type EyeMeshes = Record<EyePart, THREE.InstancedMesh | null>;
+
+const eyeForward = new THREE.Vector3(0, 0, 1);
+const maxEyeTurn = THREE.MathUtils.degToRad(18);
+const stareCone = Math.cos(THREE.MathUtils.degToRad(12));
+const nextBlink = () => 3 + Math.random() * 6;
+
+function WatchingEye({ socket, index, count, bloom, runtime, meshes, scratch }: {
+  socket: EyeSocket; index: number; count: number; bloom: boolean; runtime: PeripheryRuntime; meshes: EyeMeshes;
+  scratch: { pose: THREE.Object3D; aim: THREE.Vector3; center: THREE.Vector3; projected: THREE.Vector3;
+    heading: THREE.Vector3; rotation: THREE.Quaternion; offset: THREE.Vector3 };
+}) {
+  const motion = useMemo(() => ({
+    entered: false, blinkAt: nextBlink(), stared: 0, vanishAt: -Infinity, returnAt: -Infinity, alternate: false,
+    gaze: new THREE.Quaternion(), dilation: .55,
+  }), []);
+  useFrame(({ clock, camera, frameloop }, delta) => {
+    if (frameloop === 'demand') return;
+    const t = clock.elapsedTime;
+    const { pose, aim, center, projected, heading, rotation, offset } = scratch;
+    const now = performance.now();
+    if (!motion.entered && now - runtime.lastApparition >= 6000) {
+      motion.entered = true;
+      motion.blinkAt = t + nextBlink();
+      runtime.lastEyeSpawn = now;
+    }
+    if (motion.returnAt !== -Infinity && t >= motion.returnAt &&
+      now - runtime.lastApparition >= 6000) {
+      motion.alternate = !motion.alternate;
+      motion.returnAt = motion.vanishAt = -Infinity;
+      motion.blinkAt = t + nextBlink();
+      motion.gaze.identity();
+      runtime.lastEyeSpawn = now;
+    }
+    const vanishingFor = Number.isFinite(motion.vanishAt) ? t - motion.vanishAt : 0;
+    const retraction = motion.entered ? THREE.MathUtils.smoothstep(vanishingFor, 0, .5) : 1;
+    center.set(...(motion.alternate ? socket.alternate : socket.position));
+    heading.copy(center).sub(runtime.ray.origin).normalize();
+    const alignment = heading.dot(runtime.ray.direction);
+    projected.copy(center).project(camera);
+    const onScreen = projected.z < 1 && projected.z > -1 && Math.abs(projected.x) < 1 &&
+      projected.y < 1 && projected.y > -.78;
+    const watching = runtime.pointerActive && onScreen && retraction === 0;
+    const staredAt = watching && alignment >= stareCone;
+    motion.stared = staredAt ? motion.stared + Math.min(delta, .05) : 0;
+    if (motion.stared >= .6) {
+      motion.stared = 0;
+      motion.vanishAt = t;
+      motion.returnAt = t + .5 + 20 + Math.random() * 20;
+    }
+
+    aim.copy(eyeForward);
+    if (watching) {
+      const distance = (center.z - runtime.ray.origin.z) / runtime.ray.direction.z;
+      if (distance > 0 && Number.isFinite(distance)) {
+        runtime.ray.at(distance, aim).sub(center);
+        const lateral = Math.hypot(aim.x, aim.y);
+        const angle = Math.min(maxEyeTurn, Math.atan2(lateral, .46));
+        aim.set(aim.x, aim.y, 0).multiplyScalar(Math.sin(angle) / Math.max(lateral, 1e-6));
+        aim.z = Math.cos(angle);
+      }
+    }
+    const lag = 1 - Math.exp(-delta / .18);
+    motion.gaze.slerp(rotation.setFromUnitVectors(eyeForward, aim), lag);
+    const approach = watching ? THREE.MathUtils.smoothstep(alignment, stareCone, 1) : 0;
+    motion.dilation = THREE.MathUtils.lerp(motion.dilation, .55 + .20 * approach, lag);
+
+    const openingTime = bloom ? .28 : .22;
+    const blinkTime = t - motion.blinkAt;
+    if (blinkTime > .14 + openingTime) motion.blinkAt = t + nextBlink();
+    const blink = blinkTime < .14 ? THREE.MathUtils.smoothstep(blinkTime, 0, .14)
+      : 1 - THREE.MathUtils.smoothstep(blinkTime, .14, .14 + openingTime);
+    const closed = Math.max(blink, THREE.MathUtils.smoothstep(vanishingFor, 0, .14));
+    const radius = socket.radius;
+    const flesh = radius * (1 - retraction);
+    const eye = flesh * (1 - .14 * approach);
+    const slit = Math.max(0, 1 - closed);
+    center.z -= radius * (.25 * approach + retraction);
+
+    pose.position.copy(center);
+    pose.rotation.set(0, 0, 0);
+    pose.scale.setScalar(flesh);
+    pose.updateMatrix();
+    meshes.socket?.setMatrixAt(index, pose.matrix);
+    pose.scale.set(eye, eye * .78 * (1 - .68 * closed), eye * .68);
+    pose.updateMatrix();
+    meshes.sclera?.setMatrixAt(index, pose.matrix);
+
+    pose.scale.set(flesh, flesh * .81, flesh * .78);
+    pose.rotation.x = -.99 + 2.18 * closed;
+    pose.updateMatrix();
+    meshes.upper?.setMatrixAt(index, pose.matrix);
+    pose.rotation.x = .99 - 2.18 * closed;
+    pose.updateMatrix();
+    meshes.lower?.setMatrixAt(index, pose.matrix);
+
+    pose.quaternion.copy(motion.gaze);
+    const iris = eye * (bloom ? .59 : .54);
+    const double = bloom && index % 4 === 2;
+    offset.set(0, 0, eye * .67).applyQuaternion(motion.gaze);
+    pose.position.copy(center).add(offset);
+    pose.scale.set(iris, iris * slit, iris);
+    pose.updateMatrix();
+    meshes.iris?.setMatrixAt(index, pose.matrix);
+
+    const pupil = iris * motion.dilation * (double ? .61 : 1);
+    for (let i = 0; i < 2; i++) {
+      offset.set(double ? iris * (i ? .38 : -.38) : 0, double ? iris * (i ? -.09 : .09) : 0, eye * .683)
+        .applyQuaternion(motion.gaze);
+      pose.position.copy(center).add(offset);
+      const size = i === 0 || double ? pupil : 0;
+      pose.scale.set(size, size * slit * (bloom ? .88 : 1), size);
+      pose.updateMatrix();
+      meshes.pupil?.setMatrixAt(index * 2 + i, pose.matrix);
+    }
+    if (index === count - 1) {
+      for (const key in meshes) {
+        const mesh = meshes[key as EyePart];
+        if (mesh) mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+  });
+  return null;
+}
+
+function WatchingEyes({ bloom, early, runtime }: { bloom: boolean; early: boolean; runtime: PeripheryRuntime }) {
+  const scleraMap = useCanvasTexture(64, bloom ? paintPearlSclera : paintClinicalSclera);
+  const irisMap = useCanvasTexture(64, bloom ? paintAmberIris : paintClinicalIris);
+  const parts = useMemo(() => makeEyeParts(runtime, bloom, early, scleraMap, irisMap),
+    [runtime, bloom, early, scleraMap, irisMap]);
+  const sockets = early ? earlyEyeSockets : eyeSockets;
+  const meshes = useMemo<EyeMeshes>(() => ({
+    socket: null, sclera: null, iris: null, pupil: null, upper: null, lower: null,
+  }), []);
+  const scratch = useMemo(() => ({
+    pose: new THREE.Object3D(), aim: new THREE.Vector3(), center: new THREE.Vector3(), projected: new THREE.Vector3(),
+    heading: new THREE.Vector3(), rotation: new THREE.Quaternion(), offset: new THREE.Vector3(),
+  }), []);
+  useEffect(() => () => {
+    for (const part of Object.values(parts)) {
+      part.geometry.dispose();
+      part.material.dispose();
+    }
+  }, [parts]);
+  return <>
+    {(Object.keys(parts) as EyePart[]).map(key => (
+      <instancedMesh key={key} ref={mesh => { meshes[key] = mesh; }}
+        args={[parts[key].geometry, parts[key].material, sockets.length * (key === 'pupil' ? 2 : 1)]}
+        instanceMatrix-usage={THREE.DynamicDrawUsage} frustumCulled={false}
+        castShadow={false} raycast={ignorePeripheryRaycast} />
+    ))}
+    {sockets.map((socket, index) => (
+      <WatchingEye key={index} socket={socket} index={index} count={sockets.length} bloom={bloom} meshes={meshes}
+        runtime={runtime} scratch={scratch} />
+    ))}
+  </>;
+}
+
+function usePeripheryGlass(early: boolean) {
+  const scene = useThree(state => state.scene);
+  useEffect(() => {
+    // The ribbed pane is an opaque plane in DeskScene. Preserve its texture, frame, and input handlers.
+    const partition = scene.children.find(object => object.position.x === .08 &&
+      object.position.y === 1.56 && object.position.z === -.82);
+    const pane = partition?.children.find(object => object instanceof THREE.Mesh &&
+      object.geometry instanceof THREE.PlaneGeometry &&
+      object.geometry.parameters.width === 2.12);
+    if (!(pane instanceof THREE.Mesh) || !(pane.material instanceof THREE.MeshStandardMaterial)) return;
+    const material = pane.material;
+    const { opacity, transparent, depthWrite } = material;
+    material.transparent = true;
+    material.depthWrite = false;
+    material.opacity = early ? .83 : .61;
+    material.needsUpdate = true;
+    return () => {
+      material.opacity = opacity;
+      material.transparent = transparent;
+      material.depthWrite = depthWrite;
+      material.needsUpdate = true;
+    };
+  }, [scene, early]);
+}
+
+function SpatialPeriphery({ bloom, early, pointerEnabled }: {
+  bloom: boolean; early: boolean; pointerEnabled: boolean;
+}) {
+  const paused = useThree(state => state.frameloop === 'demand');
+  const runtime = useMemo<PeripheryRuntime>(() => ({
+    dim: { value: 1 }, time: { value: 0 }, ray: new THREE.Ray(), pointerActive: false,
+    lastApparition: -Infinity, lastEyeSpawn: -Infinity,
+  }), []);
+  const raycaster = useMemo(() => new THREE.Raycaster(), []);
+  const monitorFocused = useRef(false);
+  usePeripheryGlass(early);
+  useEffect(() => {
+    // The CRT exposes its focus state on the OS root, including transitions from other close-ups.
+    const screen = document.querySelector('.crt-overlay-portal .tcd-os-crt-screen');
+    const update = () => { monitorFocused.current = screen?.classList.contains('crt-reading-focus') ?? false; };
+    update();
+    if (!screen) return;
+    const observer = new MutationObserver(update);
+    observer.observe(screen, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, [pointerEnabled]);
+  useEffect(() => {
+    // The engine supplies apparition timestamps through its subscription. Gate the other direction
+    // at the same trigger so a just-returned eye cannot immediately be followed by a DOM sighting.
+    const unsubscribe = horrorEventEngine.subscribe(event => {
+      if (event === 'eye') runtime.lastApparition = performance.now();
+    });
+    const trigger = horrorEventEngine.trigger;
+    const reserveEyeWindow: typeof trigger = (event, stage, options) =>
+      event === 'eye' && performance.now() - runtime.lastEyeSpawn < 6000 ? false : trigger(event, stage, options);
+    horrorEventEngine.trigger = reserveEyeWindow;
+    return () => {
+      unsubscribe();
+      if (horrorEventEngine.trigger === reserveEyeWindow) horrorEventEngine.trigger = trigger;
+    };
+  }, [runtime]);
+  useFrame(({ clock, camera, pointer }) => {
+    if (paused) return;
+    runtime.time.value = clock.elapsedTime;
+    runtime.dim.value = monitorFocused.current ? .65 : 1;
+    runtime.pointerActive = pointerEnabled;
+    camera.updateMatrixWorld();
+    raycaster.setFromCamera(pointer, camera);
+    runtime.ray.copy(raycaster.ray);
+  }, -.5);
+  return <group visible={!paused}>
+    {!early && <LargePeriphery bloom={bloom} runtime={runtime} />}
+    <WatchingEyes key={early ? 'early' : bloom ? 'bloom' : 'rot'} bloom={bloom} early={early} runtime={runtime} />
+  </group>;
+}
+
 export function OrganicMutations3D({ actStage, route, deskLampOn, paper, pointerEnabled }: StageProps & {
   deskLampOn: boolean; paper: PaperSamplerRef; pointerEnabled: boolean;
 }) {
   if (actStage === 1) return null;
-  if (actStage === 2) return <SeepageRings />;
+  if (actStage === 2) return <>
+    <SeepageRings />
+    <SpatialPeriphery early bloom={false} pointerEnabled={pointerEnabled} />
+  </>;
   if (route === 'neutral') return null;
   return <>
     <EnvironmentalGrowth bloom={route === 'B'} deskLampOn={deskLampOn} />
+    <SpatialPeriphery early={false} bloom={route === 'B'} pointerEnabled={pointerEnabled} />
     {route === 'A' && <>
       <Crawlers paper={paper} active={pointerEnabled} />
       <Maggots paper={paper} />

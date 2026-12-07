@@ -1,9 +1,97 @@
 ﻿.perceptual-layer { position: fixed; inset: 0; z-index: 34; pointer-events: none; overflow: hidden; }
-.perceptual-veins { position: absolute; inset: 0 auto auto 0; color: #a3373c; opacity: 0; transition: opacity 1.4s; }
-.perceptual-veins.opposite { inset: auto 0 0 auto; transform: rotate(180deg); }
-.perceptual-layer[data-tone="A"] .perceptual-veins { opacity: .55; }
-.perceptual-layer[data-tone="A"][data-eased] .perceptual-veins { opacity: .07; }
-.perceptual-layer[data-tone="B"] { background: radial-gradient(ellipse at top left, #e5af6340, transparent 21%), radial-gradient(ellipse at bottom right, #ffd98d38, transparent 25%); }
+
+@property --capillary-length {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+.perceptual-capillaries {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  --capillary-reach: min(7.5vw, 9.9vh);
+  --capillary-length: 1;
+  --capillary-radius: calc(var(--capillary-reach) * var(--capillary-length));
+  /* Soften the ends as the four masks retract toward their respective corners. */
+  mask-image:
+    radial-gradient(circle var(--capillary-radius) at top left, #fff 72%, transparent),
+    radial-gradient(circle var(--capillary-radius) at top right, #fff 72%, transparent),
+    radial-gradient(circle var(--capillary-radius) at bottom left, #fff 72%, transparent),
+    radial-gradient(circle var(--capillary-radius) at bottom right, #fff 72%, transparent);
+  opacity: .55;
+  animation: perceptual-capillary-breath 5.5s ease-in-out infinite;
+  transition: --capillary-length 30s ease-in-out;
+}
+.perceptual-layer[data-tone] .perceptual-capillaries { --capillary-reach: min(25vw, 33vh); }
+.perceptual-layer[data-eased] .perceptual-capillaries {
+  --capillary-length: .4;
+  transition-duration: 1.2s;
+}
+
+.perceptual-haze,
+.perceptual-floater-field,
+.perceptual-floater-track { position: absolute; inset: 0; }
+.perceptual-haze {
+  --haze: rgba(201, 138, 60, .10);
+  background:
+    radial-gradient(ellipse at top left, var(--haze), transparent 31%),
+    radial-gradient(ellipse at top right, var(--haze), transparent 27%),
+    radial-gradient(ellipse at bottom left, var(--haze), transparent 34%),
+    radial-gradient(ellipse at bottom right, var(--haze), transparent 37%);
+}
+.perceptual-layer[data-tone="B"] .perceptual-haze {
+  --haze: rgba(255, 190, 150, .12);
+  animation: perceptual-dream-breath 7s ease-in-out infinite;
+}
+.perceptual-pollen {
+  position: absolute;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffe3a6 6%, #ffad9f9c 42%, transparent 72%);
+  opacity: var(--bokeh-alpha);
+  animation: perceptual-pollen-drift var(--drift-time) linear var(--drift-delay) infinite;
+}
+
+.perceptual-floater-field { color: #b88471; transition: opacity 30s ease-in-out; }
+.perceptual-layer[data-tone="B"] .perceptual-floater-field { color: #ffd1b1; }
+.perceptual-layer[data-eased] .perceptual-floater-field { opacity: 0; transition-duration: 1.2s; }
+.perceptual-floater {
+  position: absolute;
+  box-sizing: border-box;
+  aspect-ratio: 1.3;
+  border: 1px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 46% 61% 47% 54%;
+  opacity: .18;
+  transform: rotate(var(--tilt));
+  animation: perceptual-floater-drift var(--drift-time) ease-in-out var(--drift-delay) infinite alternate;
+}
+.perceptual-floater:nth-child(even) {
+  aspect-ratio: 1.8;
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+}
+
+@keyframes perceptual-capillary-breath {
+  0%, 100% { opacity: .55; }
+  50% { opacity: .8; }
+}
+@keyframes perceptual-dream-breath {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.012); }
+}
+@keyframes perceptual-pollen-drift {
+  0% { opacity: 0; transform: translate3d(0, 18px, 0); }
+  20%, 75% { opacity: var(--bokeh-alpha); }
+  50% { transform: translate3d(var(--sway), -11px, 0); }
+  100% { opacity: 0; transform: translate3d(0, -46px, 0); }
+}
+@keyframes perceptual-floater-drift {
+  from { transform: translate3d(-12px, 9px, 0) rotate(var(--tilt)); }
+  to { transform: translate3d(13px, -13px, 0) rotate(var(--tilt)); }
+}
 .perceptual-apparition { position: absolute; transform: translate(-50%, -50%); display: flex; gap: 10px; opacity: 0; transition: opacity 75ms; }
 .perceptual-apparition[data-visible] { opacity: .85; transition-duration: 780ms; }
 .perceptual-apparition i { width: 8px; height: 4px; background: radial-gradient(ellipse, #171612 19%, #c5c4a2 40%, #777a62 65%, transparent 76%); box-shadow: 0 0 13px #92907644; }

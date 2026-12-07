@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import type { V5CurdleBeat, V5PrimerTask } from '../data/v5EndingsAndSetpieces';
 
 const WIDTH = 480;
 const HEIGHT = 270;
@@ -152,7 +153,7 @@ export function loadBranchBManifest() {
         scenes, stagePresets: stagePresets(config), reveal: {
           asset: isAsset(revealAsset) ? revealAsset : undefined,
           eyeBar: rectangle(reveal.eyeBar),
-          pinpoints: [reveal.eyeBar?.leftPinpoint, reveal.eyeBar?.rightPinpoint].filter(point),
+          pinpoints: [reveal.eyeBar?.leftPinpoint ?? reveal.leftPinpoint, reveal.eyeBar?.rightPinpoint ?? reveal.rightPinpoint].filter(point),
           gazeLimit: point(gazeLimit) ? gazeLimit : undefined,
           mouthBar: rectangle(mouth),
           slit: rectangle(mouth && { x: mouth.slitXStart, y: mouth.slitY, width: mouth.slitXEnd - mouth.slitXStart + 1, height: 1 }),
@@ -305,7 +306,167 @@ function drawSheetActor(ctx: CanvasRenderingContext2D, actor: Sprite, image: Spr
   return true;
 }
 
-export function PixelTheatre({ sceneId, step, backdrop, state, interference = 0, previewArt, speaking = false }: {
+type PrimerTarget = RevealRect & { id: string; accepts?: string };
+
+export const PRIMER_TARGETS: Record<V5PrimerTask['id'], PrimerTarget[]> = {
+  stamp_stars: [
+    { id: 'stamp', x: 32, y: 135, width: 70, height: 49 },
+    { id: 'ledger-1', accepts: 'stamp', x: 135, y: 49, width: 54, height: 48 },
+    { id: 'ledger-2', accepts: 'stamp', x: 209, y: 49, width: 54, height: 48 },
+    { id: 'ledger-3', accepts: 'stamp', x: 283, y: 49, width: 54, height: 48 },
+  ],
+  set_table: [
+    { id: 'cup', x: 99, y: 181, width: 58, height: 48 },
+    { id: 'ribbon', x: 322, y: 181, width: 58, height: 48 },
+    { id: 'cup-place', accepts: 'cup', x: 174, y: 117, width: 38, height: 34 },
+    { id: 'ribbon-place', accepts: 'ribbon', x: 268, y: 117, width: 38, height: 34 },
+  ],
+  tuck_imp: [
+    { id: 'helper', x: 137, y: 140, width: 84, height: 95 },
+    { id: 'brass-tray', accepts: 'helper', x: 253, y: 178, width: 92, height: 48 },
+  ],
+};
+
+type PrimerArt = { task: V5PrimerTask['id']; placed: string[]; selected: string | null; wink: boolean };
+type Mutation = V5CurdleBeat['visualCue'];
+const PRIMER_ROOMS = ['classroom', 'livingroom', 'award_stage'];
+
+function star(ctx: CanvasRenderingContext2D, x: number, y: number, shade: string) {
+  ctx.fillStyle = '#a9573e';
+  ctx.fillRect(x - 3, y - 11, 6, 21);
+  ctx.fillRect(x - 11, y - 4, 22, 7);
+  ctx.fillRect(x - 7, y + 5, 14, 4);
+  ctx.fillStyle = shade;
+  ctx.fillRect(x - 2, y - 9, 4, 16);
+  ctx.fillRect(x - 9, y - 3, 18, 4);
+  ctx.fillRect(x - 5, y + 1, 10, 5);
+}
+
+function drawPrimer(ctx: CanvasRenderingContext2D, primer: PrimerArt, since: number, tick: number) {
+  const { task, placed, selected, wink } = primer;
+  for (const target of PRIMER_TARGETS[task]) {
+    const { id, x, y, width, height, accepts } = target;
+    const filled = placed.includes(id);
+    if (!accepts && PRIMER_TARGETS[task].some((slot) => slot.accepts === id && placed.includes(slot.id))) continue;
+    const cx = Math.round(x + width / 2);
+    const cy = Math.round(y + height / 2);
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (id === placed[placed.length - 1] && since < 180) {
+      const squash = 1 - Math.sin(since / 180 * Math.PI) * .12;
+      ctx.scale(1 / squash, squash);
+    }
+    if (id.startsWith('ledger')) {
+      ctx.fillStyle = '#493048';
+      ctx.fillRect(-21, -16, 46, 36);
+      ctx.fillStyle = '#fff7dc';
+      ctx.fillRect(-23, -19, 45, 36);
+      ctx.fillStyle = '#dfb88e';
+      for (let line = -10; line < 12; line += 7) ctx.fillRect(-18, line, 33, 2);
+      if (filled) star(ctx, 0, 1, '#ffcf48');
+    } else if (id === 'stamp') {
+      ctx.fillStyle = '#512e48';
+      ctx.fillRect(-18, 9, 36, 8);
+      ctx.fillStyle = '#cc694b';
+      ctx.fillRect(-8, -10, 16, 20);
+      ctx.fillStyle = '#ffd180';
+      ctx.fillRect(-12, -13, 24, 9);
+      star(ctx, 0, 13, '#ffdd73');
+    } else if (id === 'brass-tray') {
+      ctx.fillStyle = '#6c3b36';
+      ctx.fillRect(-42, -8, 84, 25);
+      ctx.fillStyle = '#d99a46';
+      ctx.fillRect(-40, -12, 80, 24);
+      ctx.fillStyle = '#f4c16a';
+      ctx.fillRect(-34, -8, 68, 15);
+      if (filled) {
+        ctx.fillStyle = '#e29486';
+        ctx.fillRect(-28, -4, 56, 15);
+        ctx.fillStyle = '#ffcfab';
+        ctx.fillRect(-25, -5, 52, 4);
+        if (wink && tick % 12 < 6) star(ctx, 34, -17, '#ffdd73');
+      }
+    } else if (id !== 'helper') {
+      if (accepts && !filled) {
+        ctx.fillStyle = '#fff0ab88';
+        ctx.fillRect(-14, 5, 28, 6);
+      } else if ((accepts ?? id) === 'cup') {
+        ctx.fillStyle = '#743e57';
+        ctx.fillRect(-12, -6, 24, 15);
+        ctx.fillRect(9, -4, 8, 8);
+        ctx.fillStyle = '#fa9d78';
+        ctx.fillRect(-11, -5, 21, 11);
+        ctx.fillStyle = '#fff4cf';
+        ctx.fillRect(-11, -6, 21, 3);
+      } else {
+        ctx.fillStyle = '#f7e5c3';
+        ctx.fillRect(-15, -6, 12, 11);
+        ctx.fillRect(3, -6, 12, 11);
+        ctx.fillRect(-5, -2, 10, 6);
+        ctx.fillRect(-5, 5, 3, 6);
+        ctx.fillRect(3, 5, 3, 6);
+      }
+    }
+    if (id === selected) {
+      ctx.strokeStyle = '#ffe16b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-width / 2 + 2, -height / 2 + 2, width - 4, height - 4);
+    }
+    ctx.restore();
+  }
+}
+
+function drawCurdlingWall(ctx: CanvasRenderingContext2D, mutation: Mutation, elapsed: number, cursor: Point) {
+  const level = mutation === 'extra_joints' ? 0 : mutation === 'wallpaper_meat' ? 1 : 2;
+  ctx.fillStyle = ['#f393811c', '#b7495945', '#8c253c72'][level];
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  if (!level) return;
+  for (let row = 0; row < 7; row++) {
+    for (let column = 0; column < 12; column++) {
+      const x = WIDTH - (column + 1) * 16;
+      const y = row * 16;
+      const proximity = Math.max(0, 90 - Math.hypot((cursor.x + 1) * WIDTH / 2 - x,
+        (cursor.y + 1) * HEIGHT / 2 - y));
+      if (column + row * 1.6 > elapsed / 460 + proximity / 18 + (level - 1) * 10) continue;
+      const tile = (row * 5 + column * 7) % 3;
+      ctx.fillStyle = ['#8c1d35', '#a23849', '#b75261'][tile];
+      ctx.fillRect(x, y, 16, 16);
+      ctx.fillStyle = '#e78580';
+      ctx.fillRect(x + 2 + tile, y + 2, 8, 2);
+      ctx.fillRect(x + 7, y + 4, 6, 2);
+      ctx.fillStyle = '#611a32';
+      ctx.fillRect(x + 10, y + 6, 2, 5);
+      ctx.fillRect(x + 6, y + 11, 5, 2);
+    }
+  }
+}
+
+function drawMutation(ctx: CanvasRenderingContext2D, actor: Sprite, mutation: Mutation, tick: number, offset: number) {
+  ctx.save();
+  ctx.translate(actor.x, Math.round(actor.y + offset));
+  if (actor.sheet.includes('imp')) {
+    for (let i = 0; i < 9; i++) {
+      ctx.fillStyle = i % 2 ? '#c86d77' : '#652640';
+      ctx.fillRect(14 + i, -26 - i + tick % 3, 5, 4 + i);
+    }
+  }
+  if (mutation === 'blooming_eyes') {
+    const eyeY = actor.sheet.includes('cherub') ? -46 : -24;
+    for (const x of [-12, 0, 12]) {
+      ctx.fillStyle = '#cf647b';
+      ctx.fillRect(x - 5, eyeY - 4, 11, 8);
+      ctx.fillRect(x - 2, eyeY - 7, 5, 14);
+      ctx.fillStyle = '#ffddbe';
+      ctx.fillRect(x - 4, eyeY - 2, 9, 5);
+      ctx.fillStyle = '#561633';
+      ctx.fillRect(x - 1 + tick % 3, eyeY - 1, 2, 3);
+    }
+  }
+  ctx.restore();
+}
+
+export function PixelTheatre({ sceneId, step, backdrop, state, interference = 0, previewArt, speaking = false,
+  primer, mutation, children }: {
   sceneId: string;
   step: number;
   backdrop: string;
@@ -313,11 +474,16 @@ export function PixelTheatre({ sceneId, step, backdrop, state, interference = 0,
   interference?: number;
   previewArt?: SceneArt;
   speaking?: boolean;
+  primer?: PrimerArt;
+  mutation?: Mutation;
+  children?: ReactNode;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const reaction = useRef(state);
   const input = useRef(interference);
   const dialogue = useRef(speaking);
+  const primerCue = useRef(primer);
+  useEffect(() => { primerCue.current = primer; }, [primer]);
   const pointer = useRef<Point>({ x: 0, y: 0 });
   useEffect(() => { reaction.current = state; }, [state]);
   useEffect(() => { input.current = interference; }, [interference]);
@@ -332,6 +498,8 @@ export function PixelTheatre({ sceneId, step, backdrop, state, interference = 0,
     const start = performance.now();
     let phaseChangedAt = start;
     let previousState = reaction.current;
+    let lastPlacement = 0;
+    let placedCount = 0;
     let previousInterference = input.current;
     let spring = 0;
     let velocity = 0;
@@ -361,9 +529,14 @@ export function PixelTheatre({ sceneId, step, backdrop, state, interference = 0,
     };
     const draw = (time: number) => {
       const current = reaction.current;
+      const lesson = primerCue.current;
+      if (lesson && placedCount !== lesson.placed.length) {
+        placedCount = lesson.placed.length;
+        lastPlacement = time;
+      }
       const hover = input.current;
       const delta = Math.min(1 / 30, (time - lastTime) / 1000);
-      const tick = reduced ? 0 : Math.floor((time - start) / 170);
+      const tick = reduced ? 0 : Math.floor((time - start) / (lesson ? 250 : 170));
       lastTime = time;
       if (current !== previousState || hover !== previousInterference) {
         phaseChangedAt = time;
@@ -379,16 +552,17 @@ export function PixelTheatre({ sceneId, step, backdrop, state, interference = 0,
       const stretch = reduced ? 1 : Math.max(.85, Math.min(1.16, 1 - spring * .07));
       const offset = reduced ? 0 : spring * 2 + (freeze ? 0 : Math.sin(tick * .7) * 1.5);
       ctx.imageSmoothingEnabled = false;
-      ctx.fillStyle = '#27203d';
+      ctx.fillStyle = lesson ? '#fff8e2' : '#27203d';
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
       const alternate = backdrop ? imageAt(backdrop) : undefined;
       const room = (art.backdrop && imageAt(art.backdrop)) || alternate;
       if (room) ctx.drawImage(room, 0, 0, WIDTH, HEIGHT);
+      if (mutation) drawCurdlingWall(ctx, mutation, reduced ? 9000 : time - start, pointer.current);
       if (room && !freeze && !reduced && tick % 3 !== 0) {
         ctx.fillStyle = '#fff3a4';
         for (const candle of art.candles ?? []) ctx.fillRect(candle.x, candle.y - 2 - tick % 2, 1, 3);
       }
-      if (step >= 2 && (hover || current === 'refuse' || current === 'collapse')) {
+      if (!lesson && !mutation && step >= 2 && (hover || current === 'refuse' || current === 'collapse')) {
         ctx.fillStyle = '#0c0a10';
         const bars = Math.min(3, hover + Number(current === 'refuse' || current === 'collapse'));
         const redactions = [[70, 56, 111], [294, 76, 110], [213, 59, 57]];
@@ -407,6 +581,7 @@ export function PixelTheatre({ sceneId, step, backdrop, state, interference = 0,
       if (!visibleActors?.some(Boolean) && art.actors?.length !== 0) {
         drawActor(ctx, step, 251, 231, tick, current);
       }
+      if (lesson) drawPrimer(ctx, lesson, reduced ? Infinity : time - lastPlacement, tick);
       if (current === 'collapse') {
         const elapsed = time - phaseChangedAt;
         if (elapsed < 450 && !reduced) {
@@ -426,17 +601,112 @@ export function PixelTheatre({ sceneId, step, backdrop, state, interference = 0,
     };
     if (!previewArt) {
       loadBranchBManifest().then(({ scenes, stagePresets }) => {
-        if (active) art = { ...stagePresets?.[step], ...scenes[sceneId] };
+        if (!active) return;
+        const staged = primerCue.current || mutation;
+        art = { ...stagePresets?.[step], ...scenes[staged ? `rpg_${step + 1}` : sceneId] };
+        if (staged) {
+          if (sceneId === 'curdle' && mutation === 'blooming_eyes') {
+            const nora = scenes.rpg_2?.actors?.find((actor) => actor.sheet.includes('nora'));
+            const cherub = scenes.rpg_3?.actors?.find((actor) => actor.sheet.includes('cherub'));
+            art.actors = [...(art.actors ?? []),
+              ...(nora ? [{ ...nora, x: 302, y: 236 }] : []),
+              ...(cherub ? [{ ...cherub, x: 421, y: 153 }] : []),
+            ];
+          }
+          art.backdrop ??= `${ASSET_DIR}tcd_primer_${PRIMER_ROOMS[step]}.png`;
+          if (primerCue.current?.task === 'tuck_imp') {
+            const helper = art.actors?.find((actor) => actor.sheet.includes('imp'));
+            if (helper) art.actors = [{ ...helper, x: 178, y: 225 }];
+          }
+        }
       });
     }
     frameId = window.requestAnimationFrame(draw);
     return () => { active = false; window.cancelAnimationFrame(frameId); };
-  }, [sceneId, step, backdrop, previewArt]);
+  }, [sceneId, step, backdrop, previewArt, mutation]);
 
-  return <canvas className="rpg-stage" ref={ref} width={WIDTH} height={HEIGHT} aria-hidden="true" data-testid="pixel-theatre"
+  const stage = <canvas className="rpg-stage" ref={ref} width={WIDTH} height={HEIGHT} aria-hidden="true" data-testid="pixel-theatre"
     onPointerMove={(event) => {
       const box = event.currentTarget.getBoundingClientRect();
       pointer.current = { x: (event.clientX - box.left) / box.width * 2 - 1, y: (event.clientY - box.top) / box.height * 2 - 1 };
     }}
     onPointerLeave={() => { pointer.current = { x: 0, y: 0 }; }} />;
+  return children ? <div className="primer-stage">{stage}{children}</div> : stage;
+}
+
+// The low-resolution interlude reuses the reverse plate's hand as a cropped silhouette.
+const BAYER_8 = [
+  0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26,
+  12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
+  3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25,
+  15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21,
+];
+
+export function DreadPlate({ variant, index }: { variant: 'A' | 'B'; index: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const gaze = useRef({ x: 0, y: 0 });
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext('2d', { willReadFrequently: true });
+    if (!canvas || !ctx) return;
+    const { width, height } = canvas;
+    const light = variant === 'A' ? [196, 30, 58] : [232, 220, 192];
+    const dark = variant === 'A' ? [11, 2, 4] : [5, 5, 5];
+    const image = new Image();
+    image.src = endingAsset(`${ASSET_DIR}tcd_reveal_reverse_302.png`);
+    ctx.imageSmoothingEnabled = false;
+    const start = performance.now();
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let cached: ImageData | undefined;
+    const chair = variant === 'B' && index >= 2;
+    const draw = () => {
+      const elapsed = performance.now() - start;
+      if (!cached && image.naturalWidth) {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, width, height);
+        if (chair) {
+          ctx.drawImage(image, 365, 22, 96, 235, 0, 0, width, height);
+          ctx.fillStyle = '#282828';
+          ctx.fillRect(66, 34, 60, 80);
+          ctx.fillStyle = '#525252';
+          ctx.fillRect(64, 40, 4, 67);
+          ctx.fillRect(70, 31, 52, 3);
+          ctx.fillRect(124, 41, 4, 66);
+          ctx.fillRect(62, 111, 68, 9);
+          ctx.fillRect(94, 120, 4, 18);
+          ctx.fillRect(72, 137, 48, 3);
+        } else {
+          const crop = index === 0 ? [301, 198, 151, 126] : index === 1 ? [190, 192, 128, 107] : [107, 18, 333, 245];
+          ctx.drawImage(image, crop[0], crop[1], crop[2], crop[3], 0, 0, width, height);
+        }
+        cached = ctx.getImageData(0, 0, width, height);
+        const pixels = cached.data;
+        for (let y = 0; y < height; y++) {
+          for (let x = 0; x < width; x++) {
+            const offset = (y * width + x) * 4;
+            const tone = pixels[offset] * .67 - 14;
+            const rgb = tone > BAYER_8[y % 8 * 8 + x % 8] * 3.3 ? light : dark;
+            pixels.set(rgb, offset);
+          }
+        }
+      }
+      ctx.fillStyle = `rgb(${dark.join(',')})`;
+      ctx.fillRect(0, 0, width, height);
+      if (cached) ctx.putImageData(cached, !reduced && index === 0 && elapsed >= 3000 ? 1 : 0, 0);
+      if (chair && (reduced || elapsed % 2000 < 1730)) {
+        ctx.fillStyle = '#e8dcc0';
+        ctx.fillRect(89 + gaze.current.x, 57 + gaze.current.y, 1, 1);
+        ctx.fillRect(101 + gaze.current.x, 57 + gaze.current.y, 1, 1);
+      }
+    };
+    draw();
+    const timer = window.setInterval(draw, 125);
+    return () => window.clearInterval(timer);
+  }, [index, variant]);
+  return <canvas className="dread-plate" ref={ref} width={variant === 'A' ? 320 : 192} height={variant === 'A' ? 180 : 160}
+    aria-hidden="true" onPointerMove={(event) => {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      gaze.current = { x: Math.round(4 * (event.clientX - bounds.left) / bounds.width - 2),
+        y: Math.round(4 * (event.clientY - bounds.top) / bounds.height - 2) };
+    }} onPointerLeave={() => { gaze.current = { x: 0, y: 0 }; }} />;
 }
