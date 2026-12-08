@@ -49,8 +49,8 @@ interface InteractablePropProps {
   children: React.ReactNode;
 }
 
-const INSPECT_CAM_ORIGIN = new THREE.Vector3(0, 1.48, 2.12);
-const INSPECT_VIEW_DIR = new THREE.Vector3(0, 1.05 - 1.48, -0.15 - 2.12).normalize();
+const INSPECT_CAM_ORIGIN = new THREE.Vector3(0, 1.50, 2.34);
+const INSPECT_VIEW_DIR = new THREE.Vector3(-0.12, 0.90 - 1.50, -0.15 - 2.34).normalize();
 const WORLD_UP_AXIS = new THREE.Vector3(0, 1, 0);
 const WORLD_RIGHT_AXIS = new THREE.Vector3(1, 0, 0);
 
@@ -421,30 +421,69 @@ function useSupplyLabel(kind: 'mint' | 'coffee' | 'biscuit') {
     canvas.width = 128;
     canvas.height = 64;
     const ctx = canvas.getContext('2d')!;
-    const [base, ink, title, line] = {
-      mint: ['#286966', '#e2edcf', 'SEA BREEZE', 'POCKET MINTS'],
-      coffee: ['#683426', '#ffe2ab', 'CAT BRAND', 'COFFEE'],
-      biscuit: ['#b58d53', '#39281c', 'LITTLE REED', 'WAFER BISCUITS'],
+    const [base, band, ink, accent, title, line] = {
+      mint: ['#215753', '#163d3a', '#dde8cb', '#7fb8a8', 'SEA BREEZE', 'POCKET MINTS'],
+      coffee: ['#592c20', '#3d1d15', '#f2d39c', '#c78b4b', 'CAT BRAND', 'DARK ROAST'],
+      biscuit: ['#a67e49', '#7d5b32', '#2e1f15', '#dfc08a', 'LITTLE REED', 'WAFER BISCUITS'],
     }[kind];
+
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, 128, 64);
-    ctx.fillStyle = ink;
-    ctx.fillRect(0, 6, 128, 2);
-    ctx.fillRect(0, 55, 128, 2);
+
+    // Recessed archival header/footer trim bands
+    ctx.fillStyle = band;
+    ctx.fillRect(0, 0, 128, 10);
+    ctx.fillRect(0, 53, 128, 11);
+
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 10, 128, 2);
+    ctx.fillRect(0, 51, 128, 2);
+
+    if (kind === 'mint') {
+      // Subtle sea-wave border rule & embossed corner ticks
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(4, 14, 120, 34);
+      ctx.fillStyle = '#a9d4c4';
+      for (let wx = 12; wx < 116; wx += 10) {
+        ctx.fillRect(wx, 44, 5, 1);
+        ctx.fillRect(wx + 5, 45, 5, 1);
+      }
+    } else if (kind === 'biscuit') {
+      // Warm kraft paper frame + tiny reed emblem ticks
+      ctx.fillStyle = accent;
+      ctx.fillRect(5, 14, 118, 34);
+      ctx.fillStyle = base;
+      ctx.fillRect(7, 16, 114, 30);
+    }
+
     ctx.textAlign = 'center';
     for (const x of kind === 'coffee' ? [32, 96] : [64]) {
-      ctx.font = kind === 'coffee' ? 'bold 9px serif' : 'bold 15px serif';
-      if (kind === 'mint') {
-        ctx.fillStyle = '#153d39';
-        ctx.fillText(title, x + 1, 32);
+      if (kind === 'coffee') {
+        // Minimalist retro cat-head emblem above title
         ctx.fillStyle = ink;
+        ctx.fillRect(x - 4, 15, 8, 5);
+        ctx.fillRect(x - 4, 13, 2, 2);
+        ctx.fillRect(x + 2, 13, 2, 2);
       }
-      ctx.fillText(title, x, 30);
-      ctx.font = 'bold 8px monospace';
-      ctx.fillText(line, x, 45);
+      ctx.font = kind === 'coffee' ? 'bold 9px serif' : 'bold 14px serif';
+      if (kind === 'mint') {
+        ctx.fillStyle = '#0f2b28';
+        ctx.fillText(title, x + 1, 31);
+      }
+      ctx.fillStyle = ink;
+      ctx.fillText(title, x, kind === 'coffee' ? 32 : 30);
+      ctx.font = 'bold 7px monospace';
+      ctx.fillStyle = kind === 'biscuit' ? '#362317' : accent;
+      ctx.fillText(line, x, kind === 'coffee' ? 43 : 41);
     }
-    ctx.fillStyle = '#ffffff18';
-    for (let i = 0; i < 190; i++) ctx.fillRect((i * 53) % 128, (i * 19 + Math.floor(i / 3)) % 64, 2, 1);
+
+    // Subtle vintage paper/tin scuffing & dither grain
+    ctx.fillStyle = '#ffffff14';
+    for (let i = 0; i < 160; i++) ctx.fillRect((i * 53) % 128, (i * 19 + Math.floor(i / 3)) % 64, 2, 1);
+    ctx.fillStyle = '#00000018';
+    for (let i = 0; i < 95; i++) ctx.fillRect((i * 37 + 11) % 128, (i * 29 + 5) % 64, 1, 1);
+
     const result = new THREE.CanvasTexture(canvas);
     result.colorSpace = THREE.SRGBColorSpace;
     result.magFilter = result.minFilter = THREE.NearestFilter;
@@ -455,103 +494,368 @@ function useSupplyLabel(kind: 'mint' | 'coffee' | 'biscuit') {
 }
 
 export function ReedWaferMesh({ bites = 0 }: { bites?: number }) {
+  const remainingSections = [0, 1, 2].slice(bites);
   return <group>
-    {[0, 1, 2].slice(bites).map((section) => (
-      <group key={section} position={[0, 0, (section - 1) * 0.033]}>
-        {[0, 1, 2].map((layer) => (
-          <mesh key={layer} position={[0, layer * 0.003, 0]}>
-            <boxGeometry args={[0.064, 0.003, 0.033]} />
-            <meshStandardMaterial color={layer === 1 ? '#6e4529' : '#d6a351'} flatShading />
+    {remainingSections.map((section, idx) => (
+      <group key={section} position={[0, 0, (section - 1) * 0.032]}>
+        {/* Alternating crisp baked wafer sheets & recessed dark cocoa cream filling */}
+        {[
+          { y: 0.0, h: 0.0026, w: 0.062, d: 0.032, color: '#c4934d', rough: 0.88 },
+          { y: 0.0024, h: 0.0022, w: 0.059, d: 0.0308, color: '#472a19', rough: 0.78 },
+          { y: 0.0046, h: 0.0024, w: 0.062, d: 0.032, color: '#cfa058', rough: 0.86 },
+          { y: 0.0068, h: 0.0022, w: 0.059, d: 0.0308, color: '#4f301d', rough: 0.78 },
+          { y: 0.0091, h: 0.0026, w: 0.062, d: 0.032, color: '#d4a65e', rough: 0.85 },
+        ].map((layer, li) => (
+          <mesh key={li} position={[0, layer.y, 0]} castShadow receiveShadow>
+            <boxGeometry args={[layer.w, layer.h, layer.d]} />
+            <meshStandardMaterial color={layer.color} roughness={layer.rough} flatShading />
           </mesh>
         ))}
-        {Array.from({ length: 7 }, (_, ridge) => (
-          <mesh key={ridge} position={[(ridge - 3) * 0.008, 0.008, 0]} rotation={[0, 0, Math.PI / 4]}>
-            <boxGeometry args={[0.003, 0.003, 0.032]} />
-            <meshStandardMaterial color="#edc474" flatShading />
+
+        {/* Longitudinal waffle grid ribs */}
+        {Array.from({ length: 6 }, (_, ridge) => (
+          <mesh key={`lr-${ridge}`} position={[(ridge - 2.5) * 0.01, 0.0106, 0]}>
+            <boxGeometry args={[0.0018, 0.0012, 0.031]} />
+            <meshStandardMaterial color="#e0b872" roughness={0.86} flatShading />
           </mesh>
         ))}
+        {/* Transverse waffle grid ribs */}
+        {[-0.01, 0, 0.01].map((rz, rIdx) => (
+          <mesh key={`tr-${rIdx}`} position={[0, 0.0106, rz]}>
+            <boxGeometry args={[0.06, 0.0011, 0.0016]} />
+            <meshStandardMaterial color="#dfb66f" roughness={0.86} flatShading />
+          </mesh>
+        ))}
+
+        {/* Exposed jagged bite-edge with cocoa cream smear & fractured crumbs */}
+        {bites > 0 && idx === 0 && (
+          <group position={[0, 0.0048, -0.0165]}>
+            {[-0.022, -0.011, 0.002, 0.013, 0.023].map((cx, ci) => (
+              <mesh
+                key={ci}
+                position={[cx, (ci % 2 === 0 ? 0.0016 : -0.0012), -0.0018 - (ci % 3) * 0.0008]}
+                rotation={[0.25, ci * 0.65, 0.18]}
+              >
+                <boxGeometry args={[0.0065, 0.0032, 0.0038]} />
+                <meshStandardMaterial
+                  color={ci % 2 === 0 ? '#dfb36a' : '#52321e'}
+                  roughness={0.86}
+                  flatShading
+                />
+              </mesh>
+            ))}
+          </group>
+        )}
       </group>
     ))}
   </group>;
 }
 
-export function ReedBiscuitPackMesh({ highlighted = false }: { highlighted?: boolean }) {
+const WAFER_CRUMBS: Array<[number, number, number]> = [
+  [-0.02, 0.0105, 0.034], [0.015, 0.0105, 0.022], [-0.006, 0.0105, 0.047],
+  [0.022, 0.0105, 0.041], [-0.024, 0.0105, 0.014], [0.005, 0.0105, 0.006],
+  [-0.012, 0.0105, -0.004], [0.017, 0.0105, -0.01],
+];
+
+export function ReedBiscuitPackMesh({
+  highlighted = false,
+  remaining = 6,
+  peelOpen = false,
+}: {
+  highlighted?: boolean;
+  remaining?: number;
+  peelOpen?: boolean;
+}) {
   const map = useSupplyLabel('biscuit');
+  const visibleWafers = Math.max(0, Math.min(remaining, 6));
+  const empty = visibleWafers === 0;
+  const stackTiers = Math.ceil(visibleWafers / 2);
+  const sleeveH = empty ? 0.013 : 0.024 + stackTiers * 0.0082;
+  const sleeveZ = empty ? -0.03 : peelOpen ? -0.036 : -0.024;
   return <group rotation={[0, Math.PI / 2, 0]}>
-    <mesh position={[0, 0.002, 0]}>
-      <boxGeometry args={[0.076, 0.012, 0.132]} />
-      <meshStandardMaterial color="#ad8354" flatShading />
+    {/* Outer kraft/foil tray base */}
+    <mesh position={[0, 0.0035, 0]} castShadow={!empty} receiveShadow>
+      <boxGeometry args={[0.082, empty ? 0.005 : 0.008, 0.136]} />
+      <meshStandardMaterial color={empty ? '#7f6e59' : '#967249'} roughness={0.72} metalness={0.18} flatShading />
     </mesh>
-    <group position={[0, 0.013, 0.013]}><ReedWaferMesh /></group>
-    <mesh position={[0, 0.026, -0.024]}>
-      <boxGeometry args={[0.078, 0.004, 0.084]} />
-      <meshStandardMaterial color="#c7a170" flatShading />
+    {/* Inner brushed silver-foil trough floor */}
+    <mesh position={[0, empty ? 0.0064 : 0.0082, 0.008]} receiveShadow>
+      <boxGeometry args={[0.074, 0.002, 0.118]} />
+      <meshStandardMaterial color="#aba390" metalness={0.58} roughness={0.46} flatShading />
     </mesh>
-    <mesh position={[0, 0.029, -0.024]} rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[0.077, 0.083]} />
-      <meshStandardMaterial map={map} emissive="#bc924b" emissiveIntensity={highlighted ? 0.28 : 0} />
-    </mesh>
+    {/* Raised foil tray side walls so wafers visibly nest inside */}
     {[-1, 1].map((side) => (
-      <mesh key={side} position={[side * 0.037, 0.013, 0.028]} rotation={[0.2, side * 0.12, side * 0.46]}>
-        <boxGeometry args={[0.017, 0.002, 0.072]} />
-        <meshStandardMaterial color="#d2c6ac" metalness={0.72} roughness={0.37} flatShading />
+      <mesh
+        key={`wall-${side}`}
+        position={[side * 0.038, empty ? 0.0095 : 0.0155, 0.008]}
+        rotation={[0, 0, side * (empty ? 0.35 : 0.08)]}
+        receiveShadow
+      >
+        <boxGeometry args={[0.003, empty ? 0.007 : 0.015, 0.118]} />
+        <meshStandardMaterial color="#b4ac99" metalness={0.56} roughness={0.48} flatShading />
       </mesh>
     ))}
+    {/* Front lip of foil tray */}
+    <mesh position={[0, empty ? 0.0085 : 0.013, 0.066]} rotation={[empty ? 0.42 : 0.15, 0, 0]}>
+      <boxGeometry args={[0.076, empty ? 0.006 : 0.011, 0.003]} />
+      <meshStandardMaterial color="#b7af9c" metalness={0.55} roughness={0.48} flatShading />
+    </mesh>
+
+    {/* Actual remaining wafers stacked inside the pack (100% diegetic depletion) */}
+    {visibleWafers > 0 && Array.from({ length: visibleWafers }, (_, idx) => {
+      const col = idx % 2;
+      const tier = Math.floor(idx / 2);
+      const zOff = col === 0 ? 0.017 : -0.007;
+      const yOff = 0.0096 + tier * 0.0102;
+      return (
+        <group
+          key={idx}
+          position={[(col - 0.5) * 0.0025, yOff, zOff]}
+          rotation={[0, (idx % 2 === 0 ? 0.018 : -0.015), 0]}
+          scale={[0.92, 0.86, 0.86]}
+        >
+          <ReedWaferMesh />
+        </group>
+      );
+    })}
+
+    {/* Crumb residue inside the foil tray (more visible as pack empties) */}
+    {WAFER_CRUMBS.slice(0, empty ? WAFER_CRUMBS.length : Math.max(2, 7 - visibleWafers)).map(([cx, cy, cz], ci) => (
+      <mesh key={ci} position={[cx, empty ? 0.0084 : cy, cz]} rotation={[0.2, ci * 0.9, 0.15]}>
+        <boxGeometry args={[0.0052, 0.0022, 0.0042]} />
+        <meshStandardMaterial color={ci % 2 ? '#b8853e' : '#d6ac62'} roughness={0.88} flatShading />
+      </mesh>
+    ))}
+
+    {/* Wrap-around Paper Sleeve (top + side skirts, collapses & crinkles when empty) */}
+    <group
+      position={[0, 0, sleeveZ]}
+      rotation={[empty ? 0.06 : peelOpen ? -0.14 : 0, 0, empty ? 0.04 : 0]}
+    >
+      {/* Top sleeve panel */}
+      <mesh position={[0, sleeveH, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.084, 0.0035, 0.08]} />
+        <meshStandardMaterial color="#b38e60" roughness={0.78} flatShading />
+      </mesh>
+      {/* Printed Little Reed archival label */}
+      <mesh position={[0, sleeveH + 0.0022, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.08, 0.076]} />
+        <meshStandardMaterial
+          map={map}
+          roughness={0.76}
+          emissive="#bc924b"
+          emissiveIntensity={highlighted ? 0.34 : 0}
+        />
+      </mesh>
+      {/* Side skirts wrapping down to the tray */}
+      {[-1, 1].map((side) => (
+        <mesh key={`skirt-${side}`} position={[side * 0.0415, sleeveH * 0.54, 0]} castShadow>
+          <boxGeometry args={[0.003, sleeveH * 0.92, 0.08]} />
+          <meshStandardMaterial color="#9e7a4e" roughness={0.8} flatShading />
+        </mesh>
+      ))}
+    </group>
+
+    {/* Torn/peeled foil side flaps */}
+    {[-1, 1].map((side) => (
+      <mesh key={side} position={[side * 0.04, empty ? 0.0085 : 0.016, 0.029]}
+        rotation={[empty ? 0.42 : 0.16, side * 0.16, side * (empty ? 0.88 : 0.52)]}>
+        <boxGeometry args={[0.017, 0.0018, 0.07]} />
+        <meshStandardMaterial color="#c0b69f" metalness={0.62} roughness={0.44} flatShading />
+      </mesh>
+    ))}
+    {/* Crimped foil tear collar at sleeve opening */}
     {Array.from({ length: 6 }, (_, fold) => (
-      <mesh key={fold} position={[(fold - 2.5) * 0.012, 0.03, 0.018 + (fold % 2) * 0.003]}
-        rotation={[-0.5, 0, (fold % 2 - 0.5) * 0.25]}>
-        <boxGeometry args={[0.014, 0.002, 0.016]} />
-        <meshStandardMaterial color={fold % 2 ? '#a89983' : '#e4d9bb'} metalness={0.65} roughness={0.34} />
+      <mesh key={fold} position={[(fold - 2.5) * 0.012, empty ? 0.014 : sleeveH + 0.002, 0.012 + (fold % 2) * 0.003]}
+        rotation={[peelOpen ? -0.82 : -0.45, 0, (fold % 2 - 0.5) * 0.28]}>
+        <boxGeometry args={[0.013, 0.0018, 0.014]} />
+        <meshStandardMaterial color={fold % 2 ? '#9c907c' : '#cfc5ac'} metalness={0.58} roughness={0.42} flatShading />
       </mesh>
     ))}
   </group>;
 }
 
-const TIN_MINTS = [[-1, -1], [0, -1], [1, -1], [-1, 1], [0, 1], [1, 1]];
-export function SeaBreezeTinMesh({ actStage, route, mintUseCount, open = false, taken = false, empty = false }: {
-  actStage: ActStage; route: 'neutral' | 'A' | 'B'; mintUseCount: number; open?: boolean; taken?: boolean; empty?: boolean;
+const TIN_MINTS: Array<[number, number]> = [
+  [-1, -1], [0, -1], [1, -1],
+  [-1, 1], [0, 1], [1, 1],
+];
+const TIN_DUST: Array<[number, number]> = [
+  [-0.029, -0.015], [0.001, -0.014], [0.03, -0.015],
+  [-0.029, 0.015], [0.001, 0.016], [0.03, 0.015],
+];
+
+export function SeaBreezeTinMesh({
+  actStage,
+  route,
+  mintUseCount,
+  remaining = 6,
+  open = false,
+  lifting = false,
+  taken = false,
+  empty = false,
+  highlighted = false,
+}: {
+  actStage: ActStage;
+  route: 'neutral' | 'A' | 'B';
+  mintUseCount: number;
+  remaining?: number;
+  open?: boolean;
+  lifting?: boolean;
+  taken?: boolean;
+  empty?: boolean;
+  highlighted?: boolean;
 }) {
   const label = useSupplyLabel('mint');
   const lid = useRef<THREE.Group>(null);
+  const liftedMintRef = useRef<THREE.Group>(null);
+  const liftProgressRef = useRef(0);
   const variant = actStage >= 3 && route !== 'neutral' ? route : actStage >= 2 && mintUseCount > 0 ? 'veined' : 'clean';
-  const color = { A: '#9c5263', B: '#f9cfbd', veined: '#99d8c1', clean: '#e2edcd' }[variant];
+  const color = { A: '#9c5263', B: '#f4c7b4', veined: '#92cfba', clean: '#dce7c8' }[variant];
+  const clampedCount = empty ? 0 : Math.max(0, Math.min(TIN_MINTS.length, remaining));
+  // Indices [0 .. clampedCount-1] are present before take; the top-most one (clampedCount - 1) lifts when taking
+  const activeTakeIndex = clampedCount - 1;
+  const visibleSlots = TIN_MINTS.slice(0, clampedCount);
+
   useFrame((_, dt) => {
-    if (lid.current) lid.current.rotation.x = THREE.MathUtils.damp(lid.current.rotation.x, (open || empty) ? -1.94 : 0, 15, dt);
+    const targetLidRot = open ? -1.86 : empty ? -0.58 : 0;
+    if (lid.current) lid.current.rotation.x = THREE.MathUtils.damp(lid.current.rotation.x, targetLidRot, 14, dt);
+    if (!lifting && !taken) {
+      liftProgressRef.current = 0;
+    }
+    if (liftedMintRef.current && activeTakeIndex >= 0) {
+      const targetLift = taken ? 1 : lifting ? 0.52 : 0;
+      liftProgressRef.current = THREE.MathUtils.damp(liftProgressRef.current, targetLift, 10.5, dt);
+      const p = liftProgressRef.current;
+      const [sx, sz] = TIN_MINTS[activeTakeIndex];
+      liftedMintRef.current.position.x = sx * 0.03 * (1 - p * 0.35);
+      liftedMintRef.current.position.y = 0.0235 + p * 0.068;
+      liftedMintRef.current.position.z = sz * 0.016 + p * 0.034;
+      liftedMintRef.current.rotation.x = p * 0.85;
+      liftedMintRef.current.rotation.z = p * 0.25;
+      liftedMintRef.current.scale.setScalar(taken ? Math.max(0.01, 1 - Math.max(0, (p - 0.62) / 0.38)) : 1);
+      liftedMintRef.current.visible = !(taken && p > 0.95);
+    }
   });
+
   return <group>
-    <mesh position={[0, 0.01, 0]}>
+    {/* Brushed enamel tin base */}
+    <mesh position={[0, 0.01, 0]} castShadow receiveShadow>
       <primitive object={tinBaseGeometry} attach="geometry" />
-      <meshStandardMaterial color="#7c9890" metalness={0.65} roughness={0.31} flatShading />
+      <meshStandardMaterial color="#6e8981" metalness={0.56} roughness={0.42} flatShading />
     </mesh>
-    <mesh position={[0, 0.02, 0]}>
-      <boxGeometry args={[0.108, 0.003, 0.064]} />
-      <meshStandardMaterial color="#253e37" metalness={0.3} roughness={0.55} />
+    {/* Rolled inner metallic lip around base opening */}
+    <mesh position={[0, 0.0195, 0]}>
+      <boxGeometry args={[0.114, 0.0025, 0.072]} />
+      <meshStandardMaterial color="#8fa59d" metalness={0.64} roughness={0.38} flatShading />
     </mesh>
-    {TIN_MINTS.slice(empty ? TIN_MINTS.length : taken ? 1 : 0).map(([x, z]) => (
-      <group key={x + ':' + z} position={[x * 0.03, 0.024, z * 0.016]}>
-        <mesh scale={[1, variant === 'clean' ? 0.42 : 0.68, 0.85]}>
-          <icosahedronGeometry args={[0.011, variant === 'clean' ? 1 : 0]} />
-          <meshStandardMaterial color={color} roughness={variant === 'B' ? 0.18 : 0.44}
-            metalness={variant === 'B' ? 0.36 : 0} transparent={variant === 'veined'} opacity={variant === 'veined' ? 0.76 : 1} flatShading />
+    {/* Front thumb-clasp bead */}
+    <mesh position={[0, 0.016, 0.038]}>
+      <boxGeometry args={[0.024, 0.005, 0.004]} />
+      <meshStandardMaterial color="#9bb0a8" metalness={0.68} roughness={0.35} flatShading />
+    </mesh>
+
+    {/* Inner dark-teal molded tray */}
+    <mesh position={[0, 0.0206, 0]} receiveShadow>
+      <boxGeometry args={[0.107, 0.0024, 0.063]} />
+      <meshStandardMaterial color="#1d332d" metalness={0.22} roughness={0.64} flatShading />
+    </mesh>
+    {/* 6 Recessed molded wells with subtle rim collars so empty wells read unmistakably */}
+    {TIN_MINTS.map(([x, z], slotIdx) => (
+      <group key={`well-${slotIdx}`} position={[x * 0.03, 0.0221, z * 0.016]}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[0.0112, 10]} />
+          <meshStandardMaterial color="#0f1d19" roughness={0.9} />
         </mesh>
-        {(variant === 'A' || variant === 'veined') && <mesh position={[0, 0.005, 0]} rotation={[0, 0.38, 0.16]}>
-          <boxGeometry args={[0.015, 0.001, 0.0016]} />
-          <meshStandardMaterial color={variant === 'A' ? '#4e222d' : '#5c8a76'} />
-        </mesh>}
+        <mesh position={[0, 0.0003, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.0108, 0.0128, 10]} />
+          <meshStandardMaterial color="#2c4941" roughness={0.68} />
+        </mesh>
       </group>
     ))}
-    <mesh position={[0, 0.027, -0.037]} rotation={[0, 0, Math.PI / 2]}>
-      <cylinderGeometry args={[0.0035, 0.0035, 0.103, 8]} />
-      <meshStandardMaterial color="#adc3b7" metalness={0.82} roughness={0.3} />
+
+    {/* Faint mint powder dust left inside emptied wells */}
+    {TIN_DUST.slice(clampedCount).map(([dx, dz], di) => (
+      <group key={`dust-${di}`} position={[dx, 0.0224, dz]}>
+        <mesh position={[0.002, 0, -0.001]} rotation={[0, 0.6, 0]}>
+          <boxGeometry args={[0.0036, 0.0008, 0.003]} />
+          <meshStandardMaterial color="#c4d6c8" roughness={0.92} />
+        </mesh>
+        <mesh position={[-0.003, 0, 0.0025]} rotation={[0, -0.4, 0]}>
+          <boxGeometry args={[0.0022, 0.0007, 0.002]} />
+          <meshStandardMaterial color="#b3c7b8" roughness={0.92} />
+        </mesh>
+      </group>
+    ))}
+
+    {/* Exact remaining mint pastilles */}
+    {visibleSlots.map(([x, z], idx) => {
+      const isActiveTake = idx === activeTakeIndex && (lifting || taken);
+      return (
+        <group
+          key={x + ':' + z}
+          ref={isActiveTake ? liftedMintRef : undefined}
+          position={[x * 0.03, 0.0235, z * 0.016]}
+        >
+          {variant === 'clean' ? (
+            <>
+              <mesh castShadow>
+                <cylinderGeometry args={[0.0098, 0.0104, 0.0062, 10]} />
+                <meshStandardMaterial color={color} roughness={0.56} flatShading />
+              </mesh>
+              {/* Embossed pastille score line */}
+              <mesh position={[0, 0.0033, 0]}>
+                <boxGeometry args={[0.012, 0.0007, 0.0014]} />
+                <meshStandardMaterial color="#b6c6a4" roughness={0.65} />
+              </mesh>
+            </>
+          ) : (
+            <mesh scale={[1, 0.66, 0.86]} castShadow>
+              <icosahedronGeometry args={[0.0108, 0]} />
+              <meshStandardMaterial
+                color={color}
+                roughness={variant === 'B' ? 0.24 : 0.48}
+                metalness={variant === 'B' ? 0.28 : 0}
+                transparent={variant === 'veined'}
+                opacity={variant === 'veined' ? 0.84 : 1}
+                flatShading
+              />
+            </mesh>
+          )}
+          {(variant === 'A' || variant === 'veined') && <mesh position={[0, 0.0046, 0]} rotation={[0, 0.38, 0.16]}>
+            <boxGeometry args={[0.014, 0.001, 0.0016]} />
+            <meshStandardMaterial color={variant === 'A' ? '#4e222d' : '#55826f'} />
+          </mesh>}
+        </group>
+      );
+    })}
+
+    {/* Back tin hinge barrel */}
+    <mesh position={[0, 0.026, -0.0375]} rotation={[0, 0, Math.PI / 2]}>
+      <cylinderGeometry args={[0.0034, 0.0034, 0.098, 8]} />
+      <meshStandardMaterial color="#9eb4a8" metalness={0.72} roughness={0.36} flatShading />
     </mesh>
-    <group ref={lid} position={[0, 0.032, -0.037]}>
-      <mesh position={[0, 0, 0.037]}>
+    {/* Hinged tin lid */}
+    <group ref={lid} position={[0, 0.029, -0.0375]}>
+      <mesh position={[0, 0, 0.0375]} castShadow receiveShadow>
         <primitive object={tinLidGeometry} attach="geometry" />
-        <meshStandardMaterial color="#9aafa6" metalness={0.8} roughness={0.32} />
+        <meshStandardMaterial
+          color="#869d94"
+          emissive="#8fd6c0"
+          emissiveIntensity={highlighted ? 0.28 : 0}
+          metalness={0.64}
+          roughness={0.38}
+          flatShading
+        />
       </mesh>
-      <mesh position={[0, 0.0052, 0.037]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[0.102, 0.061]} />
-        <meshStandardMaterial map={label} roughness={0.47} />
+      {/* Inner bare-tin lid underside (visible when flipped open) */}
+      <mesh position={[0, -0.0048, 0.0375]} rotation={[Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.108, 0.066]} />
+        <meshStandardMaterial color="#8d9992" metalness={0.55} roughness={0.48} />
+      </mesh>
+      {/* Outer printed Sea Breeze label */}
+      <mesh position={[0, 0.0053, 0.0375]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.104, 0.062]} />
+        <meshStandardMaterial map={label} roughness={0.54} />
       </mesh>
     </group>
   </group>;
@@ -562,27 +866,37 @@ const tinLidGeometry = new RoundedBoxGeometry(0.122, 0.01, 0.079, 1, 0.004);
 export function CatCoffeeCanMesh() {
   const label = useSupplyLabel('coffee');
   return <group>
-    <mesh position={[0, 0.051, 0]}>
-      <cylinderGeometry args={[0.032, 0.032, 0.094, 12]} />
-      <meshStandardMaterial map={label} roughness={0.52} flatShading />
+    {/* Main printed tin body */}
+    <mesh position={[0, 0.051, 0]} castShadow receiveShadow>
+      <cylinderGeometry args={[0.032, 0.032, 0.092, 12]} />
+      <meshStandardMaterial map={label} roughness={0.58} metalness={0.18} flatShading />
     </mesh>
-    {[0.005, 0.009, 0.014, 0.091, 0.096, 0.1].map((y) => (
+    {/* Rolled steel top & bottom chimes + structural ribs */}
+    {[0.004, 0.009, 0.014, 0.09, 0.095, 0.099].map((y, idx) => (
       <mesh key={y} position={[0, y, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.031, 0.0019, 4, 12]} />
-        <meshStandardMaterial color="#c2b8a2" metalness={0.85} roughness={0.31} flatShading />
+        <torusGeometry args={[idx === 0 || idx === 5 ? 0.0318 : 0.0312, idx === 0 || idx === 5 ? 0.0022 : 0.0015, 5, 12]} />
+        <meshStandardMaterial color="#b5ac98" metalness={0.74} roughness={0.36} flatShading />
       </mesh>
     ))}
-    <mesh position={[0, 0.1, 0]}>
-      <cylinderGeometry args={[0.031, 0.031, 0.002, 12]} />
-      <meshStandardMaterial color="#a59f91" metalness={0.74} roughness={0.35} flatShading />
+    {/* Recessed crimped lid deck */}
+    <mesh position={[0, 0.097, 0]} receiveShadow>
+      <cylinderGeometry args={[0.0305, 0.0305, 0.002, 12]} />
+      <meshStandardMaterial color="#9c9689" metalness={0.68} roughness={0.4} flatShading />
     </mesh>
-    <mesh position={[0, 0.102, 0.012]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.71, 1, 1]}>
-      <circleGeometry args={[0.012, 8]} />
-      <meshStandardMaterial color="#292425" />
+    {/* Scored drinking aperture */}
+    <mesh position={[0, 0.0985, 0.012]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.72, 1, 1]}>
+      <circleGeometry args={[0.011, 8]} />
+      <meshStandardMaterial color="#231e1f" roughness={0.85} />
     </mesh>
-    <mesh position={[0, 0.104, -0.008]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.71, 1, 1]}>
-      <torusGeometry args={[0.008, 0.002, 5, 8]} />
-      <meshStandardMaterial color="#ddd6c1" metalness={0.7} roughness={0.27} />
+    {/* Center pull-tab rivet */}
+    <mesh position={[0, 0.0992, -0.001]}>
+      <cylinderGeometry args={[0.0026, 0.0028, 0.0018, 6]} />
+      <meshStandardMaterial color="#cfc8b6" metalness={0.78} roughness={0.3} flatShading />
+    </mesh>
+    {/* Angled pull-tab ring */}
+    <mesh position={[0, 0.1008, -0.009]} rotation={[-Math.PI / 2 + 0.12, 0, 0]} scale={[0.72, 1, 1]}>
+      <torusGeometry args={[0.0075, 0.0019, 5, 8]} />
+      <meshStandardMaterial color="#d2cbb8" metalness={0.72} roughness={0.32} flatShading />
     </mesh>
   </group>;
 }
@@ -591,37 +905,88 @@ export const CoffeeMugMesh: React.FC<{
   lensBroken: boolean;
   actStage?: 1 | 2 | 3 | 4;
   route?: 'neutral' | 'A' | 'B';
-}> = ({ lensBroken, actStage = 1, route = 'neutral' }) => {
+  fillLevel?: number;
+}> = ({ lensBroken, actStage = 1, route = 'neutral', fillLevel = 1 }) => {
   const isS3A = actStage >= 3 && route === 'A';
   const isS3B = actStage >= 3 && route === 'B';
   const finish = organFinish(actStage, route);
   const ceramic = useOrganSurface('ceramic', isS3A || isS3B ? finish : 'clean');
-  const glaze = isS3B ? '#ebd6cf' : isS3A || lensBroken ? '#75645f' : '#d8d1bc';
+  const glaze = isS3B ? '#e3cbc4' : isS3A || lensBroken ? '#6e5e59' : '#cec6b1';
+  const clampedFill = Math.max(0, Math.min(1, fillLevel));
+  const liquidY = 0.02 + clampedFill * 0.056;
+  const liquidRadius = 0.0345 + clampedFill * 0.0062;
   return (
     <group scale={1.15}>
       <mesh castShadow receiveShadow>
         <latheGeometry args={[MUG_PROFILE, 12]} />
-        <meshStandardMaterial color={ceramic ? "#e3c5bf" : glaze} roughness={ceramic ? 0.77 : 0.35}
+        <meshStandardMaterial color={ceramic ? "#dfc0b9" : glaze} roughness={ceramic ? 0.78 : 0.46}
           {...ceramic} bumpScale={0.004} flatShading={!ceramic} />
       </mesh>
+      {/* Unglazed matte stoneware foot ring */}
+      <mesh position={[0, 0.0028, 0]}>
+        <cylinderGeometry args={[0.0348, 0.0326, 0.0052, 12]} />
+        <meshStandardMaterial color="#9e927d" roughness={0.88} flatShading />
+      </mesh>
+      {/* Institutional olive-sage ceramic rim band */}
       <mesh position={[0, 0.089, 0]}>
-        <cylinderGeometry args={[0.04715, 0.047, 0.004, 12, 1, true]} />
-        <meshStandardMaterial color={isS3B ? '#c97e88' : isS3A || lensBroken ? '#554344' : '#66735d'} roughness={0.41} flatShading />
+        <cylinderGeometry args={[0.0472, 0.047, 0.0045, 12, 1, true]} />
+        <meshStandardMaterial color={isS3B ? '#c27782' : isS3A || lensBroken ? '#4f3e3f' : '#5d6a54'} roughness={0.48} flatShading />
       </mesh>
 
-      <mesh position={[0, 0.072, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[0.041, 12]} />
-        <meshStandardMaterial
-          color={isS3B ? '#8f3045' : isS3A || lensBroken ? '#38060b' : '#3a271b'}
-          roughness={0.27}
-        />
-      </mesh>
+      {/* Dried coffee tide-mark ring inside upper mug wall when partially drunk */}
+      {clampedFill < 0.92 && (
+        <mesh position={[0, 0.068, 0]}>
+          <cylinderGeometry args={[0.0398, 0.0394, 0.005, 12, 1, true]} />
+          <meshStandardMaterial
+            color={isS3B ? '#9c4c5a' : isS3A || lensBroken ? '#3b1518' : '#573c29'}
+            roughness={0.82}
+            transparent
+            opacity={0.38}
+            side={THREE.BackSide}
+          />
+        </mesh>
+      )}
+      {clampedFill < 0.55 && (
+        <mesh position={[0, 0.046, 0]}>
+          <cylinderGeometry args={[0.0384, 0.0378, 0.0045, 12, 1, true]} />
+          <meshStandardMaterial
+            color={isS3B ? '#944352' : isS3A || lensBroken ? '#381216' : '#523624'}
+            roughness={0.84}
+            transparent
+            opacity={0.42}
+            side={THREE.BackSide}
+          />
+        </mesh>
+      )}
 
-      <mesh position={[0, 0.0725, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[0.037, 0.0405, 12, 1, Math.PI * 0.21, Math.PI * 0.87]} />
-        <meshStandardMaterial color={isS3A ? '#5a2224' : isS3B ? '#d88087' : '#775341'}
-          roughness={0.32} transparent opacity={0.69} />
-      </mesh>
+      {clampedFill > 0.02 ? (
+        <>
+          <mesh position={[0, liquidY, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <circleGeometry args={[liquidRadius, 12]} />
+            <meshStandardMaterial
+              color={isS3B ? '#852b3f' : isS3A || lensBroken ? '#300509' : '#2d1c12'}
+              roughness={0.22}
+            />
+          </mesh>
+          <mesh position={[0, liquidY + 0.0006, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[liquidRadius - 0.0042, liquidRadius - 0.0004, 12, 1, Math.PI * 0.18, Math.PI * 0.92]} />
+            <meshStandardMaterial color={isS3A ? '#572022' : isS3B ? '#cf767e' : '#6e4c38'}
+              roughness={0.36} transparent opacity={0.66} />
+          </mesh>
+        </>
+      ) : (
+        /* Empty mug stained coffee-grounds bottom */
+        <group position={[0, 0.0155, 0]}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <circleGeometry args={[0.029, 12]} />
+            <meshStandardMaterial color="#3c2618" roughness={0.86} transparent opacity={0.42} />
+          </mesh>
+          <mesh position={[0, 0.0004, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.018, 0.0305, 12]} />
+            <meshStandardMaterial color="#4a301f" roughness={0.88} transparent opacity={0.68} />
+          </mesh>
+        </group>
+      )}
 
       {/* S3-A Rim Maggots / Hairline Crack OR S3-B Blooming Fleshy Calyx & Petals */}
       <BloomingMugOverlay actStage={actStage} route={route} />
@@ -640,10 +1005,17 @@ export const CoffeeMugMesh: React.FC<{
         </group>
       )}
 
-      <mesh position={[0.049, 0.049, 0]} rotation={[0, 0, -Math.PI * 0.61]}>
-        <torusGeometry args={[0.024, 0.0065, 6, 9, Math.PI * 1.22]} />
-        <meshStandardMaterial color={glaze} roughness={0.38} flatShading />
+      {/* Ceramic D-handle with thickened attachment joints */}
+      <mesh position={[0.049, 0.049, 0]} rotation={[0, 0, -Math.PI * 0.61]} castShadow>
+        <torusGeometry args={[0.024, 0.0064, 6, 9, Math.PI * 1.22]} />
+        <meshStandardMaterial color={glaze} roughness={0.46} flatShading />
       </mesh>
+      {[0.07, 0.028].map((hy, hIdx) => (
+        <mesh key={hIdx} position={[0.045, hy, 0]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.0072, 0.0082, 0.01, 6]} />
+          <meshStandardMaterial color={glaze} roughness={0.46} flatShading />
+        </mesh>
+      ))}
     </group>
   );
 };

@@ -1,152 +1,918 @@
-﻿.rule-patch {
-  --seal: #f79591;
-  --leak: #91e9b0;
+﻿/* ==========================================================================
+   RULE_PATCH.EXE — 1995 Institutional 5-Line Compliance Macro Patchbay
+   Strictly blocky diegetic CRT hardware UI (0px radius, 2px solid borders)
+   ========================================================================== */
+
+.rule-patch {
+  --rp-bg: #0b1311;
+  --rp-panel: #111d19;
+  --rp-panel-alt: #15241f;
+  --rp-border: #385449;
+  --rp-border-hi: #648c7b;
+  --rp-ink: #e2efe7;
+  --rp-ink-dim: #8aa598;
+  --rp-seal: #f07458;
+  --rp-seal-dim: #54281e;
+  --rp-leak: #56e8cc;
+  --rp-leak-dim: #19473e;
+  --rp-brass: #f0c45c;
+  --rp-brass-dim: #4c3b15;
+  --rp-alert: #ff6b52;
+
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  container-type: size;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px;
   width: 100%;
   height: 100%;
   box-sizing: border-box;
-  padding: 8px 12px 12px;
-  color: #e7eddf;
-  background: radial-gradient(ellipse at 50% 38%, #213328, #101a16 78%);
-  font: 600 15px/1.2 var(--font-mono, monospace);
-}
-
-.rule-patch__board {
-  --signal: var(--seal);
-  position: relative;
-  place-self: center;
-  width: min(100%, calc((100cqh - 54px) * 60 / 37));
-  aspect-ratio: 600 / 370;
+  padding: 10px 12px;
+  overflow: hidden;
+  color: var(--rp-ink);
   background:
-    radial-gradient(circle, #75918042 1px, transparent 1px) center / 12px 12px,
-    linear-gradient(90deg, transparent, #0a151137);
-  box-shadow: inset 0 0 32px #0a130fbc;
-  border: 1px solid #496356;
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.018) 0px,
+      rgba(255, 255, 255, 0.018) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    radial-gradient(ellipse at 50% 35%, #162620 0%, #0b1311 78%);
+  font-family: var(--font-mono, monospace);
+  font-size: 13px;
+  line-height: 1.25;
+  user-select: none;
 }
 
-.rule-patch__board[data-destination="B"] { --signal: var(--leak); }
-.rule-patch__circuit { position: absolute; inset: 0; width: 100%; height: 100%; }
-.rule-patch__circuit path { fill: none; stroke-linejoin: round; }
-.rule-patch__track { stroke-width: 5; opacity: .34; }
-.rule-patch__track--seal { stroke: var(--seal); }
-.rule-patch__track--leak { stroke: var(--leak); }
-.rule-patch__wiring, .rule-patch__bridge-rail { stroke: #627769; stroke-width: 2; }
-.rule-patch__bridge-rail { stroke-dasharray: 2 4; }
-.rule-patch__bridge-rail[data-jump="true"] { stroke: #3d6950; stroke-dasharray: none; }
-.rule-patch__rivets { fill: #c1d4b1; stroke: #1b3226; stroke-width: 2; }
-.rule-patch__socket { fill: #14221d; stroke-width: 2; }
-.rule-patch__socket--seal { stroke: var(--seal); }
-.rule-patch__socket--leak { stroke: var(--leak); }
-
-.rule-patch__preview {
-  stroke: var(--signal);
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-dasharray: 1 9;
-  animation: rule-patch-flow .7s linear infinite;
-}
-
-.rule-patch__board:is([data-running="true"], [data-settled="true"]) .rule-patch__preview {
-  opacity: .62;
-}
-@keyframes rule-patch-flow { to { stroke-dashoffset: -10; } }
-
-.rule-patch__orb {
-  fill: #fcffe8;
-  stroke: var(--signal);
-  stroke-width: 2.5;
-  filter: drop-shadow(0 0 5px var(--signal));
-}
-
-.rule-patch button {
+.rule-patch * {
   box-sizing: border-box;
-  border: 1px solid #7a9381;
   border-radius: 0;
-  background: #192d24;
-  color: #edf5df;
-  box-shadow: inset 1px 1px #ffffff24, 2px 2px #0b130f;
-  cursor: pointer;
-  font: inherit;
 }
 
-.rule-patch button:hover:not(:disabled) { background: #2c4a37; border-color: #b7d9bf; }
-.rule-patch button:active:not(:disabled) { box-shadow: inset 1px 1px 3px #0c1510; }
-.rule-patch button:focus-visible { outline: 2px solid #fff3a5; outline-offset: 3px; }
-.rule-patch button:disabled { cursor: default; }
-
-.rule-patch__packet, .rule-patch__label, .rule-patch__gate, .rule-patch__sticker,
-.rule-patch__jump, .rule-patch__port, .rule-patch__poly {
-  position: absolute;
-  translate: -50% -50%;
-}
-
-.rule-patch__packet { top: 6%; left: 56.5%; color: #fcf1ce; letter-spacing: .07em; }
-.rule-patch__label { left: 14%; color: #afc3b3; }
-.rule-patch .rule-patch__gate { left: 50%; min-width: 48px; height: 34px; font-size: 23px; }
-.rule-patch__label--intake, .rule-patch__gate--intake { top: 13.25%; }
-.rule-patch__label--address, .rule-patch__gate--address { top: 38.4%; }
-
-.rule-patch button.rule-patch__sticker {
-  left: 70%;
-  top: 61%;
-  width: clamp(30px, 8cqh, 43px);
-  aspect-ratio: 1;
-  padding: 3px;
-  transform: rotate(-10deg);
-  transform-origin: 85% 10%;
-  transition: transform 170ms ease, opacity 170ms ease;
-  color: #56361a;
-  background: linear-gradient(135deg, #fff3a2 0 78%, #a3752f 79%, #fff3bf 84%);
-  border-color: #f6cc61;
-}
-
-.rule-patch__sticker svg { display: block; width: 100%; fill: currentColor; }
-.rule-patch button.rule-patch__sticker:hover:not(:disabled) { transform: rotate(-17deg) translateY(-3px); }
-.rule-patch button.rule-patch__sticker[data-peeled="true"] { transform: rotate(32deg) translate(19px, -29px) scale(.8); opacity: .75; }
-.rule-patch__sticker[data-fresh="true"] { animation: rule-patch-slap .27s ease-out; }
-@keyframes rule-patch-slap {
-  from { transform: translate(22px, -14px) rotate(25deg) scale(1.23); }
-  to { transform: rotate(-10deg); }
-}
-
-.rule-patch .rule-patch__jump {
-  left: 88%;
-  top: 61%;
-  display: inline-flex;
+/* --------------------------------------------------------------------------
+   TOP HARDWARE HEADER + PATCH MODULE RACK
+   -------------------------------------------------------------------------- */
+.rp-header {
+  display: flex;
   align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  padding: 3px 6px;
-  font-size: 12px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  background: var(--rp-panel);
+  border: 2px solid var(--rp-border);
+  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.5), 2px 2px 0 #050908;
 }
-.rule-patch__jump[aria-pressed="true"] { color: var(--leak); border-color: var(--leak); background: #264333; }
-.rule-patch__jump svg, .rule-patch__port svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; }
 
-.rule-patch__poly { left: 14%; top: 61%; margin: 0; color: #ffe5a5; font-size: 12px; text-align: center; width: 24%; }
+.rp-header__id {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
 
-.rule-patch__port {
-  top: 91.6%;
+.rp-header__top {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 99px;
-  box-sizing: border-box;
-  padding: 5px 8px;
-  background: #14221d;
-  border: 1px solid #53695c;
+  min-width: 0;
 }
-.rule-patch__port--seal { left: 30%; color: var(--seal); translate: 12px -50%; }
-.rule-patch__port--leak { left: 70%; color: var(--leak); translate: 12px -50%; }
-.rule-patch__port[data-selected="true"] { border-color: currentColor; box-shadow: 0 0 10px color-mix(in srgb, currentColor 30%, transparent); }
 
-.rule-patch__controls { display: flex; gap: 8px; justify-content: center; }
-.rule-patch__reset { min-width: 40px; min-height: 34px; }
-.rule-patch__run { min-width: 130px; min-height: 34px; letter-spacing: .07em; }
-.rule-patch button.rule-patch__run:not(:disabled) { background: #c4e5ba; color: #14281a; border-color: #eff5d3; }
-.rule-patch button.rule-patch__run:hover:not(:disabled) { background: #e2f6c9; }
+.rp-packet-badge {
+  flex: none;
+  padding: 1px 6px;
+  background: var(--rp-brass);
+  color: #161105;
+  border: 2px solid #ffe49c;
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+}
+
+.rp-packet-title {
+  color: var(--rp-ink);
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rp-header__sub {
+  color: var(--rp-ink-dim);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Patch Module Rack */
+.rp-rack {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  background: #0c1512;
+  border: 2px solid #2b4139;
+}
+
+.rp-rack__label {
+  color: var(--rp-ink-dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 0 4px 0 2px;
+}
+
+.rp-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  background: #172722;
+  color: var(--rp-ink);
+  border: 2px solid var(--rp-border);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.14), 2px 2px 0 #050908;
+  font: 700 12px/1 var(--font-mono, monospace);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.rp-tool:hover:not(:disabled) {
+  background: #223831;
+  border-color: var(--rp-border-hi);
+}
+
+.rp-tool:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: inset 1px 1px 2px #050908;
+}
+
+.rp-tool:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.rp-tool .rp-led {
+  width: 7px;
+  height: 7px;
+  background: #273c35;
+  border: 1px solid #4e6c61;
+}
+
+.rp-tool--jump {
+  border-color: #7d642a;
+  color: #f6dca0;
+}
+
+.rp-tool--armed {
+  background: #243e35;
+  border-color: var(--rp-leak);
+  color: #ffffff;
+  box-shadow: 0 0 8px rgba(86, 232, 204, 0.35), inset 1px 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.rp-tool--armed .rp-led {
+  background: var(--rp-leak);
+  border-color: #d6fff7;
+  box-shadow: 0 0 6px var(--rp-leak);
+}
+
+.rp-tool--jump.rp-tool--armed {
+  background: #3b2f12;
+  border-color: var(--rp-brass);
+  color: #fff6dc;
+  box-shadow: 0 0 8px rgba(240, 196, 92, 0.4);
+}
+
+.rp-tool--jump.rp-tool--armed .rp-led {
+  background: var(--rp-brass);
+  border-color: #fff2c4;
+  box-shadow: 0 0 6px var(--rp-brass);
+}
+
+/* --------------------------------------------------------------------------
+   MAIN 5-LINE PATCHBAY BOARD
+   -------------------------------------------------------------------------- */
+.rp-board {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  background:
+    radial-gradient(circle, rgba(114, 152, 134, 0.16) 1px, transparent 1px) center / 14px 14px,
+    #0d1714;
+  border: 2px solid var(--rp-border);
+  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.68);
+  overflow: hidden;
+}
+
+.rp-board__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 372px;
+  align-items: center;
+  padding: 5px 10px;
+  background: #13221d;
+  border-bottom: 2px solid var(--rp-border);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--rp-ink-dim);
+}
+
+.rp-matrix-head {
+  display: grid;
+  grid-template-columns: 58px 1fr 58px;
+  align-items: center;
+  text-align: center;
+}
+
+.rp-rail-title--seal {
+  color: var(--rp-seal);
+}
+
+.rp-rail-title--leak {
+  color: var(--rp-leak);
+}
+
+.rp-rail-title--gate {
+  color: var(--rp-ink-dim);
+}
+
+.rp-rows {
+  display: grid;
+  grid-template-rows: repeat(5, minmax(0, 1fr));
+  min-height: 0;
+}
+
+/* Individual Patchbay Row */
+.rp-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 372px;
+  align-items: stretch;
+  padding: 0 10px;
+  border-bottom: 2px solid #1d3029;
+  background: rgba(14, 24, 21, 0.55);
+  transition: background-color 110ms linear;
+}
+
+.rp-row:last-child {
+  border-bottom: none;
+}
+
+.rp-row--lock {
+  background: rgba(46, 33, 14, 0.34);
+}
+
+.rp-row--exit {
+  background: rgba(11, 19, 17, 0.92);
+  border-top: 2px solid var(--rp-border);
+}
+
+.rp-row--target {
+  background: rgba(34, 64, 54, 0.42);
+  cursor: pointer;
+}
+
+.rp-row--target:hover {
+  background: rgba(46, 86, 72, 0.56);
+}
+
+.rp-row--active {
+  background: rgba(44, 78, 66, 0.52);
+  box-shadow: inset 3px 0 0 var(--rp-brass);
+}
+
+.rp-row--deflected {
+  background: rgba(94, 28, 22, 0.48);
+  box-shadow: inset 3px 0 0 var(--rp-alert);
+}
+
+.rp-row--jumped {
+  background: rgba(24, 68, 59, 0.45);
+  box-shadow: inset 3px 0 0 var(--rp-leak);
+}
+
+/* Left Instruction Column */
+.rp-row__code {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding-right: 10px;
+}
+
+.rp-row__led {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  background: #1b2c26;
+  border: 2px solid #446055;
+}
+
+.rp-row__led--seal {
+  background: var(--rp-seal);
+  border-color: #ffd0c4;
+  box-shadow: 0 0 8px var(--rp-seal);
+}
+
+.rp-row__led--leak {
+  background: var(--rp-leak);
+  border-color: #d6fff7;
+  box-shadow: 0 0 8px var(--rp-leak);
+}
+
+.rp-row__led--alert {
+  background: var(--rp-alert);
+  border-color: #ffe2dc;
+  box-shadow: 0 0 10px var(--rp-alert);
+}
+
+.rp-row__text {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--rp-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rp-row--lock .rp-row__text {
+  color: var(--rp-brass);
+}
+
+.rp-row--exit .rp-row__text {
+  color: #b7cfc2;
+}
+
+.rp-inline-tag {
+  flex: none;
+  padding: 2px 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  border: 2px solid currentColor;
+  background: #0d1714;
+}
+
+.rp-inline-tag--leak {
+  color: var(--rp-leak);
+}
+
+.rp-inline-tag--jump {
+  color: var(--rp-brass);
+  background: #2b210b;
+}
+
+.rp-inline-tag--alert {
+  color: var(--rp-alert);
+  background: #2d110e;
+}
+
+/* --------------------------------------------------------------------------
+   RIGHT SIGNAL MATRIX (LEFT RAIL | GATE BAY | RIGHT RAIL)
+   -------------------------------------------------------------------------- */
+.rp-matrix {
+  display: grid;
+  grid-template-columns: 58px 1fr 58px;
+  align-items: stretch;
+}
+
+/* Vertical Signal Bus Rails */
+.rp-rail {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rp-rail__line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 4px;
+  transform: translateX(-50%);
+}
+
+.rp-rail--seal .rp-rail__line {
+  background: var(--rp-seal-dim);
+}
+
+.rp-rail--leak .rp-rail__line {
+  background: var(--rp-leak-dim);
+}
+
+.rp-rail--seal.rp-rail--lit .rp-rail__line {
+  background: var(--rp-seal);
+  box-shadow: 0 0 10px rgba(240, 116, 88, 0.55);
+}
+
+.rp-rail--leak.rp-rail--lit .rp-rail__line {
+  background: var(--rp-leak);
+  box-shadow: 0 0 10px rgba(86, 232, 204, 0.55);
+}
+
+/* Blocked Right Rail on Row 02 when not jumped */
+.rp-rail--blocked .rp-rail__line {
+  background: repeating-linear-gradient(
+    180deg,
+    #66341e 0px,
+    #66341e 4px,
+    transparent 4px,
+    transparent 8px
+  );
+}
+
+.rp-rail__node {
+  position: relative;
+  z-index: 2;
+  width: 12px;
+  height: 12px;
+  background: #0d1714;
+  border: 2px solid #4a6359;
+}
+
+.rp-rail--seal .rp-rail__node {
+  border-color: var(--rp-seal);
+}
+
+.rp-rail--leak .rp-rail__node {
+  border-color: var(--rp-leak);
+}
+
+.rp-rail--seal.rp-rail--lit .rp-rail__node {
+  background: var(--rp-seal);
+  box-shadow: 0 0 8px var(--rp-seal);
+}
+
+.rp-rail--leak.rp-rail--lit .rp-rail__node {
+  background: var(--rp-leak);
+  box-shadow: 0 0 8px var(--rp-leak);
+}
+
+/* Physical Brass/Cyan ^ JUMP Bridge Bracket on Row 02 Right Rail */
+.rp-bridge-arc {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  left: calc(50% + 2px);
+  width: 18px;
+  z-index: 3;
+  border-top: 3px solid var(--rp-brass);
+  border-right: 3px solid var(--rp-brass);
+  border-bottom: 3px solid var(--rp-brass);
+  background: rgba(240, 196, 92, 0.08);
+  pointer-events: none;
+}
+
+.rp-bridge-arc--lit {
+  border-color: var(--rp-leak);
+  box-shadow: 0 0 10px rgba(86, 232, 204, 0.65);
+  background: rgba(86, 232, 204, 0.16);
+}
+
+/* Live Luminous [80-404] Signal Packet Indicator */
+.rp-packet-dot {
+  position: absolute;
+  z-index: 5;
+  padding: 2px 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  border: 2px solid #ffffff;
+  color: #0b1311;
+  animation: rp-pulse 260ms steps(2) infinite;
+}
+
+.rp-packet-dot--seal {
+  background: var(--rp-seal);
+  box-shadow: 0 0 12px var(--rp-seal);
+}
+
+.rp-packet-dot--leak {
+  background: var(--rp-leak);
+  box-shadow: 0 0 12px var(--rp-leak);
+}
+
+@keyframes rp-pulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.22); }
+}
+
+/* --------------------------------------------------------------------------
+   GATE SWITCHES, LOCK & JUMPER SOCKETS, EXIT PORTS
+   -------------------------------------------------------------------------- */
+.rp-bay {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 0;
+}
+
+.rp-gate-wrap,
+.rp-lock-wrap {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 0;
+}
+
+/* Horizontal Bus Tap Stubs */
+.rp-tap {
+  flex: 1 1 18px;
+  height: 3px;
+  background: #233831;
+}
+
+.rp-tap--left.rp-tap--on {
+  background: var(--rp-seal);
+}
+
+.rp-tap--right.rp-tap--on {
+  background: var(--rp-leak);
+}
+
+.rp-tap--right.rp-tap--jump {
+  background: var(--rp-brass);
+}
+
+/* Chunky Tactile Gate Toggle Switch */
+.rp-switch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 122px;
+  height: 34px;
+  padding: 0 10px;
+  font: 700 13px/1 var(--font-mono, monospace);
+  letter-spacing: 0.05em;
+  border: 2px solid var(--rp-border);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.16), 2px 2px 0 #050908;
+  cursor: pointer;
+}
+
+.rp-switch--left {
+  background: #2a1815;
+  border-color: var(--rp-seal);
+  color: #ffc8bc;
+}
+
+.rp-switch--right {
+  background: #12332d;
+  border-color: var(--rp-leak);
+  color: #c8fff4;
+}
+
+.rp-switch:hover:not(:disabled) {
+  filter: brightness(1.18);
+}
+
+.rp-switch:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: inset 1px 1px 2px #050908;
+}
+
+.rp-switch:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.rp-switch__dir {
+  font-size: 14px;
+}
+
+.rp-switch__lbl {
+  font-size: 11px;
+}
+
+/* Row 02 Compliance Lock + ^ JUMP Socket */
+.rp-lock-btn {
+  flex: none;
+  height: 34px;
+  padding: 0 8px;
+  margin-right: 6px;
+  background: #33240d;
+  color: var(--rp-brass);
+  border: 2px solid var(--rp-brass);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.16), 2px 2px 0 #050908;
+  font: 700 11px/1 var(--font-mono, monospace);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.rp-lock-btn:hover:not(:disabled) {
+  background: #473212;
+}
+
+.rp-lock-btn:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.rp-lock-btn--twitch {
+  background: #1b3830;
+  color: var(--rp-leak);
+  border-color: var(--rp-leak);
+  transform: translateX(4px);
+}
+
+.rp-lock-btn--snap {
+  background: #591c16;
+  color: #ffe3dc;
+  border-color: var(--rp-alert);
+  animation: rp-snap 220ms steps(2);
+}
+
+.rp-lock-btn--bypassed {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
+@keyframes rp-snap {
+  0% { transform: translateX(5px); }
+  50% { transform: translateX(-3px); }
+  100% { transform: translateX(0); }
+}
+
+.rp-jump-socket {
+  flex: none;
+  height: 34px;
+  padding: 0 8px;
+  background: #0d1714;
+  color: #b5c9be;
+  border: 2px dashed #698578;
+  font: 700 11px/1 var(--font-mono, monospace);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.rp-jump-socket:hover:not(:disabled) {
+  border-color: var(--rp-brass);
+  color: var(--rp-brass);
+  background: #211c0f;
+}
+
+.rp-jump-socket--armed {
+  border-style: solid;
+  border-color: var(--rp-brass);
+  color: var(--rp-brass);
+  background: #2b220d;
+  box-shadow: 0 0 8px rgba(240, 196, 92, 0.4);
+}
+
+.rp-jump-socket--installed {
+  border-style: solid;
+  border-color: var(--rp-brass);
+  background: #423310;
+  color: #fff2c4;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.22), 0 0 8px rgba(240, 196, 92, 0.35);
+}
+
+.rp-jump-socket:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+/* Row 04 Exit Terminal Ports */
+.rp-exit-ports {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+  padding: 0 6px;
+}
+
+.rp-port {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 6px;
+  background: #0f1a17;
+  border: 2px solid #2e453d;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.rp-port__led {
+  width: 7px;
+  height: 7px;
+  background: #1b2c26;
+  border: 1px solid #486157;
+}
+
+.rp-port--seal {
+  color: #c28072;
+}
+
+.rp-port--leak {
+  color: #6abaa9;
+}
+
+.rp-port--seal.rp-port--active {
+  background: #331712;
+  border-color: var(--rp-seal);
+  color: #ffd8ce;
+  box-shadow: 0 0 12px rgba(240, 116, 88, 0.45);
+}
+
+.rp-port--seal.rp-port--active .rp-port__led {
+  background: var(--rp-seal);
+  border-color: #ffffff;
+  box-shadow: 0 0 6px var(--rp-seal);
+}
+
+.rp-port--leak.rp-port--active {
+  background: #103831;
+  border-color: var(--rp-leak);
+  color: #dcfff8;
+  box-shadow: 0 0 12px rgba(86, 232, 204, 0.45);
+}
+
+.rp-port--leak.rp-port--active .rp-port__led {
+  background: var(--rp-leak);
+  border-color: #ffffff;
+  box-shadow: 0 0 6px var(--rp-leak);
+}
+
+/* --------------------------------------------------------------------------
+   BOTTOM DEADPAN POLY COMPLIANCE TOAST + CONTROLS
+   -------------------------------------------------------------------------- */
+.rp-footer {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rp-poly-toast {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  background: #101917;
+  border: 2px solid var(--rp-border);
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.45);
+}
+
+.rp-poly-toast--lock {
+  border-color: var(--rp-alert);
+  background: #23110e;
+}
+
+.rp-poly-toast--notice {
+  border-color: var(--rp-brass);
+  background: #1e190c;
+}
+
+.rp-poly-toast--bypass {
+  border-color: var(--rp-leak);
+  background: #0f2420;
+}
+
+.rp-poly-toast__badge {
+  flex: none;
+  padding: 2px 6px;
+  background: #c7d4cc;
+  color: #0e1613;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.rp-poly-toast--lock .rp-poly-toast__badge {
+  background: var(--rp-alert);
+  color: #160705;
+}
+
+.rp-poly-toast--bypass .rp-poly-toast__badge {
+  background: var(--rp-leak);
+  color: #071915;
+}
+
+.rp-poly-toast__msg {
+  color: var(--rp-ink);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Bottom Controls */
+.rp-controls {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.rp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 12px;
+  background: #172722;
+  color: var(--rp-ink);
+  border: 2px solid var(--rp-border-hi);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.16), 2px 2px 0 #050908;
+  font: 700 13px/1 var(--font-mono, monospace);
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.rp-btn:hover:not(:disabled) {
+  background: #243b33;
+  border-color: #9ec4b2;
+}
+
+.rp-btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: inset 1px 1px 2px #050908;
+}
+
+.rp-btn:focus-visible,
+.rp-tool:focus-visible,
+.rp-switch:focus-visible,
+.rp-lock-btn:focus-visible,
+.rp-jump-socket:focus-visible {
+  outline: 2px solid var(--rp-brass);
+  outline-offset: 2px;
+}
+
+.rp-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.rp-btn--seal {
+  background: #331914;
+  border-color: var(--rp-seal);
+  color: #ffd4c9;
+}
+
+.rp-btn--seal:hover:not(:disabled) {
+  background: #47211a;
+}
+
+.rp-btn--run {
+  min-width: 118px;
+  background: #b9e8b8;
+  color: #0c1f12;
+  border-color: #e8ffe6;
+}
+
+.rp-btn--run:hover:not(:disabled) {
+  background: #d7fad6;
+}
+
+.rp-btn--close {
+  background: #d2dcd6;
+  color: #101916;
+  border-color: #ffffff;
+}
+
+/* Compact responsiveness for restored (680px wide) window */
+@media (max-width: 780px) {
+  .rp-board__head,
+  .rp-row {
+    grid-template-columns: minmax(0, 1fr) 316px;
+  }
+
+  .rp-matrix-head,
+  .rp-matrix {
+    grid-template-columns: 46px 1fr 46px;
+  }
+
+  .rp-row__text {
+    font-size: 12px;
+  }
+
+  .rp-switch {
+    min-width: 102px;
+    padding: 0 7px;
+  }
+
+  .rp-rack__label {
+    display: none;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .rule-patch__preview, .rule-patch__sticker { animation: none; transition: none; }
+  .rp-packet-dot,
+  .rp-lock-btn--snap {
+    animation: none;
+  }
 }

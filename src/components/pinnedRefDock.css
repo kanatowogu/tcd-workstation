@@ -1,0 +1,136 @@
+.pinned-ref-dock {
+  position: fixed;
+  left: 14px;
+  top: 14px;
+  z-index: 46;
+  width: min(296px, 28vw);
+  max-height: calc(100vh - 94px);
+  display: flex;
+  flex-direction: column;
+  background: #131915;
+  color: #d6e4cc;
+  border: 2px solid #596c5b;
+  box-shadow: 3px 3px 0 #000;
+  font-family: var(--font-mono, 'Courier New', monospace);
+  pointer-events: auto;
+}
+
+.pinned-ref-dock.is-collapsed {
+  width: auto;
+  min-width: 210px;
+}
+
+.pinned-ref-dock__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 7px;
+  background: #233027;
+  border-bottom: 2px solid #445646;
+}
+
+.pinned-ref-dock__badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #b7e2b5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pinned-ref-dock__actions {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pinned-ref-dock__btn {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  background: #172019;
+  color: #cde2c6;
+  border: 1px solid #637966;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.pinned-ref-dock__btn:hover {
+  background: #2e4033;
+  color: #f3f7e8;
+}
+
+.pinned-ref-dock__btn--close:hover {
+  background: #5a2525;
+  border-color: #a65252;
+}
+
+.pinned-ref-dock__tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  background: #101512;
+  border-bottom: 2px solid #39483b;
+}
+
+.pinned-ref-dock__tab {
+  flex: 1 0 auto;
+  padding: 4px 7px;
+  background: transparent;
+  color: #8fa590;
+  border: 0;
+  border-right: 1px solid #2c382e;
+  font-family: inherit;
+  font-size: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pinned-ref-dock__tab.is-active {
+  background: #1e2a21;
+  color: #e4f3da;
+  font-weight: 700;
+}
+
+.pinned-ref-dock__body {
+  padding: 9px 10px;
+  overflow-y: auto;
+  max-height: calc(100vh - 165px);
+}
+
+.pinned-ref-dock__title {
+  margin: 0 0 7px;
+  font-size: 12px;
+  color: #efe2b3;
+  border-bottom: 1px dashed #3e5041;
+  padding-bottom: 4px;
+}
+
+.pinned-ref-dock__img-wrap {
+  margin-bottom: 8px;
+  border: 2px solid #3c4a3e;
+  background: #0a0d0b;
+}
+
+.pinned-ref-dock__img-wrap img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 140px;
+  object-fit: cover;
+}
+
+.pinned-ref-dock__text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #cde0c6;
+}

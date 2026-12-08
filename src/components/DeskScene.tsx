@@ -61,6 +61,7 @@ export interface DeskSceneProps {
   lockedRoute?: 'A' | 'B' | null;
   mintStock: number;
   coffeeStock: number;
+  coffeeSips: number;
   onDrinkCoffee: () => void;
   mintUseCount?: number;
   onUseMintTin?: () => void;
@@ -339,7 +340,8 @@ const CameraController: React.FC<{
         isLockFocused ||
         isDrawerInspecting ||
         isOverheadDocs ||
-        isTapeDeck;
+        isTapeDeck ||
+        focusTarget === 'partition';
 
       if (hideOverlay) {
         if (lastVisibleRef.current !== false) {
@@ -540,30 +542,35 @@ const OfficeAndDiscoLighting: React.FC<{
   return (
     <>
       <ambientLight
-        intensity={isOverheadDocs ? 0.50 : isS3A ? 0.30 : 0.36}
-        color={warmFluorescent ? '#ffd9a8' : isS3A ? '#7f9ea6' : '#cfd8cc'}
+        intensity={isOverheadDocs ? 0.50 : isS3A ? 0.28 : 0.36}
+        color={warmFluorescent ? '#ffd9a8' : isS3A ? '#6c929e' : '#cfd8cc'}
       />
       <hemisphereLight
-        color={isS3A ? '#1f3a40' : '#c6d2c4'}
-        groundColor={isS3A ? '#2a1a14' : '#2a221b'}
-        intensity={isS3A ? 0.28 : isOverheadDocs ? 0.22 : 0.26}
+        color={isS3A ? '#1e3e48' : '#c6d2c4'}
+        groundColor={isS3A ? '#261414' : '#2a221b'}
+        intensity={isS3A ? 0.34 : isOverheadDocs ? 0.22 : 0.26}
       />
       {isS3A && (
         <>
-          <pointLight position={[0.1, 2, -1.5]} color="#2a4a52" intensity={0.9} distance={4} decay={1.6} />
-          <pointLight position={[-1.7, 1.4, 0.2]} color="#c98a3c" intensity={0.7} distance={3.2} />
-          <pointLight position={[0.3, 0.15, 0.4]} color="#6a1f2c" intensity={0.55} distance={2.2} />
+          {/* Deep cool cyan-slate back-wall rim for atmospheric depth & silhouette separation */}
+          <pointLight position={[0.05, 2.05, -1.52]} color="#3a6e7d" intensity={1.3} distance={5.4} decay={1.5} />
+          {/* Warm amber left-flank edge light raking across filing cabinet & left wall organisms */}
+          <pointLight position={[-1.85, 1.55, 0.15]} color="#df923c" intensity={1.15} distance={4.8} decay={1.5} />
+          {/* Crimson-amber right-flank rim light carving right-wall tendrils & desk silhouette */}
+          <pointLight position={[1.75, 1.42, -0.25]} color="#a62f3e" intensity={1.05} distance={4.6} decay={1.5} />
+          {/* Low crimson under-desk accent */}
+          <pointLight position={[0.3, 0.22, 0.45]} color="#7d2030" intensity={0.62} distance={2.6} decay={1.6} />
         </>
       )}
       <pointLight
         position={[0.21, 1.77, 1.18]}
-        color="#d4e0d0"
-        intensity={isOverheadDocs ? 0.35 : 0.55}
+        color={isS3A ? '#9ebec4' : '#d4e0d0'}
+        intensity={isOverheadDocs ? 0.35 : isS3A ? 0.42 : 0.55}
         distance={4.0}
         decay={1.5}
       />
 
-      {/* Overhead Office Fluorescent (Act 1-2) vs Warm Cozy Glow (Act 3) */}
+      {/* Overhead Office Fluorescent (Act 1-2) vs Clinical Cyan-Amber (S3-A) vs Warm Cozy Glow (S3-B) */}
       <spotLight
         ref={overheadSpotRef}
         position={[0.1, 2.68, 0.32]}
@@ -572,7 +579,7 @@ const OfficeAndDiscoLighting: React.FC<{
         intensity={overheadIntensity}
         decay={1.4}
         distance={7.5}
-        color={warmFluorescent ? '#ffd89c' : isS3A ? '#b8ccb4' : '#d8e4d4'}
+        color={warmFluorescent ? '#ffd89c' : isS3A ? '#b2ced0' : '#d8e4d4'}
         castShadow
         shadow-bias={-0.00015}
         shadow-normalBias={0.004}
@@ -583,37 +590,37 @@ const OfficeAndDiscoLighting: React.FC<{
       {/* Warm Desk Lamp Glow from Adjacent Desk #209 Behind Frosted Partition */}
       <pointLight
         position={[-0.25, 1.65, -1.15]}
-        intensity={isOverheadDocs ? 0.65 : 0.95}
-        distance={3.2}
+        intensity={isOverheadDocs ? 0.65 : isS3A ? 1.1 : 0.95}
+        distance={3.5}
         decay={1.6}
-        color="#f0c982"
+        color={isS3A ? '#e09a52' : '#f0c982'}
       />
 
       {/* Dedicated Subtle Front Fill Light on Filing Cabinet so Brass/Iron Padlocks Catch Clear Rim Light */}
       {!isOverheadDocs && (
         <pointLight
           position={[-0.95, 0.72, 0.88]}
-          color={warmFluorescent ? '#ffdcb0' : '#dce6d8'}
-          intensity={0.52}
+          color={warmFluorescent ? '#ffdcb0' : isS3A ? '#c89b6a' : '#dce6d8'}
+          intensity={isS3A ? 0.46 : 0.52}
           distance={2.6}
           decay={1.5}
         />
       )}
 
-      {/* S3-B Warm Euphoric Golden-Rose Atmosphere (replaces old spinning disco ball) */}
+      {/* S3-B Warm Euphoric Golden-Rose Atmosphere (fills both left & right side rooms) */}
       {actStage >= 3 && endingChoice === 'B' && (
         <group position={[0, 2.05, 0.25]}>
           <pointLight
-            position={[0.85, -0.3, 0.55]}
+            position={[1.35, -0.25, 0.25]}
             color="#ffbf9e"
-            intensity={isOverheadDocs ? 0.45 : 1.15}
-            distance={5.2}
+            intensity={isOverheadDocs ? 0.45 : 1.35}
+            distance={5.8}
           />
           <pointLight
-            position={[-0.95, -0.25, 0.58]}
+            position={[-1.45, -0.20, 0.30]}
             color="#ffd89c"
-            intensity={isOverheadDocs ? 0.45 : 1.05}
-            distance={5.2}
+            intensity={isOverheadDocs ? 0.45 : 1.25}
+            distance={5.8}
           />
         </group>
       )}
@@ -848,6 +855,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   mintUseCount = 0,
   mintStock,
   coffeeStock,
+  coffeeSips,
   onDrinkCoffee,
   onUseMintTin,
   endingARedactedCount,
@@ -956,16 +964,8 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   const isOverheadDocs = focusTarget === 'desk_docs';
   const isTapeDeckFocused = focusTarget === 'tape_deck';
 
-  // Only pause 3D loop when zoomed into 2D CRT monitor (NEVER pause during 3D desk_docs or tape_deck!)
-  const [pause3DLoop, setPause3DLoop] = useState(false);
-
-  useEffect(() => {
-    if (focusTarget === 'monitor') {
-      const timer = window.setTimeout(() => setPause3DLoop(true), 950);
-      return () => window.clearTimeout(timer);
-    }
-    setPause3DLoop(false);
-  }, [focusTarget]);
+  // Keep R3F frameloop permanently 'always' so setFrameloop never resets clock.elapsedTime to 0
+  // (resetting elapsedTime broke RetroDeskRenderer's S3-A LUT lerp on monitor exit and blanked the 3D scene).
 
   const effectiveChuteOp: ActiveChuteOp =
     activeChuteOp !== undefined
@@ -1013,7 +1013,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
       }}
     >
       <Canvas
-        frameloop={pause3DLoop && photoPeelAt == null && effectiveChuteOp?.kind !== 'delivery' ? 'demand' : 'always'}
+        frameloop="always"
         shadows={{ type: THREE.PCFShadowMap }}
         dpr={[1, 1.5]}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
@@ -1029,9 +1029,9 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           attach="background"
           args={[
             actStage >= 3 && effectiveRoute === 'B'
-              ? '#1c1013'
+              ? '#1e1115'
               : actStage >= 3 && effectiveRoute === 'A'
-              ? '#0b1115'
+              ? '#091217'
               : '#151816',
           ]}
         />
@@ -1039,12 +1039,12 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           attach="fog"
           args={[
             actStage >= 3 && effectiveRoute === 'B'
-              ? '#2a1620'
+              ? '#2c1722'
               : actStage >= 3 && effectiveRoute === 'A'
-              ? '#0b1115'
+              ? '#0a141a'
               : '#151816',
-            actStage >= 3 && effectiveRoute === 'A' ? 0.07
-              : actStage >= 3 && effectiveRoute === 'B' ? 0.06
+            actStage >= 3 && effectiveRoute === 'A' ? 0.062
+              : actStage >= 3 && effectiveRoute === 'B' ? 0.055
               : actStage >= 3 ? 0.095 : 0.085,
           ]}
         />
@@ -1125,7 +1125,13 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             <planeGeometry args={[8, 7]} />
             <meshStandardMaterial
               map={tileTex}
-              color={lensBroken ? '#423034' : '#ffffff'}
+              color={
+                actStage >= 3 && effectiveRoute === 'A'
+                  ? '#5c7076'
+                  : lensBroken
+                  ? '#4a3438'
+                  : '#ffffff'
+              }
               roughness={0.88}
             />
           </mesh>
@@ -1133,7 +1139,13 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             <planeGeometry args={[8, 3.6]} />
             <meshStandardMaterial
               map={concreteTex}
-              color={lensBroken ? '#523438' : '#b8bfb4'}
+              color={
+                actStage >= 3 && effectiveRoute === 'A'
+                  ? '#687f86'
+                  : lensBroken
+                  ? '#5e3c40'
+                  : '#b8bfb4'
+              }
               roughness={0.92}
             />
           </mesh>
@@ -1145,7 +1157,31 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             <planeGeometry args={[6, 3.6]} />
             <meshStandardMaterial
               map={concreteTex}
-              color={lensBroken ? '#4d3034' : '#aeb5aa'}
+              color={
+                actStage >= 3 && effectiveRoute === 'A'
+                  ? '#60767d'
+                  : lensBroken
+                  ? '#58373b'
+                  : '#aeb5aa'
+              }
+              roughness={0.92}
+            />
+          </mesh>
+          <mesh
+            position={[2.35, 1.65, 0.2]}
+            rotation={[0, -Math.PI / 2, 0]}
+            receiveShadow
+          >
+            <planeGeometry args={[6, 3.6]} />
+            <meshStandardMaterial
+              map={concreteTex}
+              color={
+                actStage >= 3 && effectiveRoute === 'A'
+                  ? '#60767d'
+                  : lensBroken
+                  ? '#58373b'
+                  : '#aeb5aa'
+              }
               roughness={0.92}
             />
           </mesh>
@@ -1157,7 +1193,13 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             <mesh position={[0, -0.028, 0]}>
               <boxGeometry args={[1.05, 0.012, 0.14]} />
               <meshBasicMaterial
-                color={lensBroken ? '#ffd48a' : '#eef5e8'}
+                color={
+                  actStage >= 3 && effectiveRoute === 'A'
+                    ? '#c6e2e4'
+                    : lensBroken
+                    ? '#ffd48a'
+                    : '#eef5e8'
+                }
               />
             </mesh>
           </group>
@@ -1181,18 +1223,12 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             <meshStandardMaterial map={walnutTex} color={tabletopMaps ? "#e1bca8" : "#bfa388"} roughness={tabletopMaps ? 1 : 0.67} {...tabletopMaps} bumpScale={0.009} />
           </mesh>
 
-          {/* Textured Dark-Green Archival Leather Desk Mat */}
-          <mesh position={[0.08, 0.7615, 0.29]} receiveShadow>
-            <boxGeometry args={[1.213, 0.003, 0.633]} />
-            <meshStandardMaterial color="#161d17" roughness={0.91} />
-          </mesh>
-          <mesh
-            position={[0.08, 0.763, 0.29]}
-            receiveShadow
+          {/* UNIFIED WORN DARK-GREEN ARCHIVAL LEATHER BLOTTER (x in [-0.56, 0.64], z in [0.02, 0.58], top <= 0.766) */}
+          <group
             onPointerOver={(e: ThreeEvent<PointerEvent>) => {
               if (!isDeskIdle) return;
               e.stopPropagation();
-              onHoverPropChange(lang === 'zh' ? '桌面工作区' : 'Work Desk');
+              onHoverPropChange(lang === 'zh' ? '档案工作台' : 'Archive Workbench');
               document.body.style.cursor = 'pointer';
             }}
             onPointerOut={(e: ThreeEvent<PointerEvent>) => {
@@ -1206,9 +1242,22 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
               onSelectFocus('desk_docs');
             }}
           >
-            <boxGeometry args={[1.2, 0.006, 0.62]} />
-            <meshStandardMaterial map={deskMatTex} roughness={blotterMaps ? 1 : 0.82} {...blotterMaps} bumpScale={0.004} />
-          </mesh>
+            {/* Subtle dark leather stitched backing bevel (top = 0.762) */}
+            <mesh position={[0.04, 0.761, 0.30]} receiveShadow>
+              <boxGeometry args={[1.216, 0.002, 0.576]} />
+              <meshStandardMaterial color="#121813" roughness={0.92} flatShading />
+            </mesh>
+            {/* Single worn dark-green archival leather blotter (top = 0.7658 <= 0.766, below DESK_TOP_Y = 0.768) */}
+            <mesh position={[0.04, 0.763, 0.30]} receiveShadow>
+              <boxGeometry args={[1.20, 0.0056, 0.56]} />
+              <meshStandardMaterial
+                map={deskMatTex}
+                roughness={blotterMaps ? 1 : 0.82}
+                {...blotterMaps}
+                bumpScale={0.004}
+              />
+            </mesh>
+          </group>
 
           {/* Left & Right Desk Drawer Pedestals */}
           <mesh position={[-0.64, 0.345, 0.05]} receiveShadow castShadow>
@@ -1382,47 +1431,66 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           <LunchboxMesh lensBroken={lensBroken} lang={lang} />
         </InteractableProp>
 
+        {/* ZONE 4 (OUTER PERIMETER): LIFE SUPPLIES — MUG, COFFEE CAN & MINT TIN (CLEAR OF WORKFLOW) */}
         {/* Independent Cork Coaster stays grounded on desk while Ceramic Mug lifts cleanly */}
         <CoffeeCoasterMesh
           lensBroken={lensBroken}
           actStage={actStage}
           route={effectiveRoute}
-          position={[0.96, 0.762, 0.48]}
+          position={[0.98, 0.762, 0.47]}
           rotation={[0, -0.45, 0]}
         />
         <InteractableProp
-          restPosition={[0.96, 0.772, 0.48]}
+          restPosition={[0.98, 0.772, 0.47]}
           restRotation={[0, -0.45 + mugTurn * 0.062, 0]}
           showWorldPrompt={showWorldPrompts}
           inspectPosition={[0, 1.31, 1.46]}
           inspectRotation={[0.32, -0.35, 0]}
           inspectScale={1.32}
           isFocused={focusTarget === 'prop_mug'}
-          interactionEnabled={isDeskIdle}
+          interactionEnabled={isDeskIdle || (isOverheadDocs && coffeeSips > 0)}
           onHoverChange={(h) =>
             onHoverPropChange(
-              h ? (lang === 'zh' ? '陶瓷马克杯' : 'Ceramic Mug') : null
+              h
+                ? coffeeSips > 0
+                  ? lang === 'zh'
+                    ? '喝一口热咖啡'
+                    : 'Sip Hot Coffee'
+                  : lang === 'zh'
+                  ? '空陶瓷马克杯'
+                  : 'Empty Ceramic Mug'
+                : null
             )
           }
-          onSelect={() =>
-            onSelectFocus(focusTarget === 'prop_mug' ? 'none' : 'prop_mug')
-          }
+          onSelect={() => {
+            if (coffeeSips > 0) {
+              onDrinkCoffee();
+            } else {
+              onSelectFocus(focusTarget === 'prop_mug' ? 'none' : 'prop_mug');
+            }
+          }}
         >
           <CoffeeMugMesh
             lensBroken={lensBroken}
             actStage={actStage}
             route={effectiveRoute}
+            fillLevel={coffeeSips / 3}
           />
         </InteractableProp>
 
         {coffeeStock > 0 && (
-          <group position={[0.67, DESK_TOP_Y, 0.55]}
+          <group
+            position={[0.98, DESK_TOP_Y, 0.04]}
             onPointerOver={(event) => {
               if (!isDeskIdle && !isOverheadDocs) return;
               event.stopPropagation();
+              onHoverPropChange(lang === 'zh' ? '猫牌热咖啡罐（开罐续杯）' : 'Cat Coffee Can (Pour & Sip)');
               document.body.style.cursor = 'pointer';
             }}
-            onPointerOut={() => { document.body.style.cursor = 'default'; }}
+            onPointerOut={() => {
+              onHoverPropChange(null);
+              document.body.style.cursor = 'default';
+            }}
             onClick={(event) => {
               if (!isDeskIdle && !isOverheadDocs) return;
               event.stopPropagation();
@@ -1432,15 +1500,35 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             <CatCoffeeCanMesh />
           </group>
         )}
+
         {(actStage >= 2 || mintStock > 0) && (
           <InteractableProp
-            restPosition={[0.77, DESK_TOP_Y, 0.45]}
-            restRotation={[0, -0.22, 0]}
+            restPosition={[0.97, DESK_TOP_Y, 0.25]}
+            restRotation={[0, -0.18, 0]}
             isFocused={false}
             interactionEnabled={mintStock > 0 && (isDeskIdle || isOverheadDocs)}
+            onHoverChange={(h) =>
+              onHoverPropChange(
+                h
+                  ? mintStock > 0
+                    ? lang === 'zh'
+                      ? `海风薄荷糖（余 ${mintStock} 颗）`
+                      : `Sea Breeze Mints (${mintStock} left)`
+                    : lang === 'zh'
+                    ? '空薄荷铁盒'
+                    : 'Empty Mint Tin'
+                  : null
+              )
+            }
             onSelect={() => onUseMintTin?.()}
           >
-            <SeaBreezeTinMesh actStage={actStage} route={effectiveRoute} mintUseCount={mintUseCount} empty={mintStock === 0} />
+            <SeaBreezeTinMesh
+              actStage={actStage}
+              route={effectiveRoute}
+              mintUseCount={mintUseCount}
+              remaining={mintStock}
+              empty={mintStock === 0}
+            />
           </InteractableProp>
         )}
 

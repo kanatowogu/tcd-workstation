@@ -154,7 +154,19 @@ export type RouteChoiceKey =
   | 's2_d202_clipping'
   | 'pc_choice_archive_s2'
   | 'pc_choice_intranet_s2'
-  | 'pc_choice_photo_s2';
+  | 'pc_choice_photo_s2'
+  | 'pc_choice_rulepatch_s2';
+
+export interface PinnedPcRef {
+  id: string;
+  sourceApp: 'intranet' | 'archivedb' | 'mydocs' | 'pictures';
+  code?: string;
+  titleZh: string;
+  titleEn: string;
+  bodyZh: string;
+  bodyEn: string;
+  imageSrc?: string;
+}
 
 export interface GameState {
   // Core narrative progression milestones (decoupled from raw redaction counts)
@@ -203,12 +215,15 @@ export interface GameState {
   lastResignQuoteIndex: number;
   lastIdleBanterIndex: number;
 
-  // Chapter 01 Vertical Slice State
+  // Chapter 01 Vertical Slice & Physical Desk Supply State
   pocketInventory: PocketInventoryEntry[];
   hasAcquiredPocketItem: boolean;
   magnifierOnDesk: boolean;
   magnifierDeskPos: { x: number; y: number };
   deskBiscuitsCount: number;
+  deskMintsCount: number;
+  deskCoffeeSips: number;
+  deskCoffeeCans: number;
   deskLayout: Record<DeskSurfaceItemId, DeskItemPos>;
   redactionHistory: Record<Ch01DocId, RedactionStroke[]>;
   lastMarkedDocId: Ch01DocId | null;
