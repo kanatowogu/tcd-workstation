@@ -57,7 +57,7 @@
 
 ### 5.1 4 部风格迥异的独立短篇（`src/data/v6NestedGames.ts`）
 彻底废除“1:1 剧透隐喻”与“四连发反转印章”模板，四部作品保持各自独立的温度、残酷度与余韵：
-1. **`fable_morning`《星期天水壶 / SUNDAY_KETTLE.EXE》**（S1 · *Shirley Jackson × Brian Evenson* 式日常怪谈）：汉娜在 4A 室清晨发现楼下贝尔太太站在灶前等水开、桌角多出一只沾泥的童鞋、衣帽钩挂着陌生的湿灰工服，她没有尖叫，而是把一切仔细擦净、扣好、挂上防盗链。零 S1 剧透。
+1. **`fable_morning`《星期天水壶 / SUNDAY_KETTLE.EXE》**（S1 · *Shirley Jackson × Brian Evenson* 式日常怪谈）：薇拉在 4A 室清晨发现楼下贝尔太太站在灶前等水开、桌角多出一只沾泥的童鞋、衣帽钩挂着陌生的湿灰工服，她没有尖叫，而是把一切仔细擦净、扣好、挂上防盗链。零 S1 剧透。
 2. **`fable_meter_reader`《七九号排水渠 / DRAIN_LOG_79.EXE》**（S2 · *Mariana Enríquez × 乙一* 式冷酷工业血腥恐怖）：黑泽为拿到闸门钥匙入职夜班水务巡检，七年后下井寻找 79 年枯水期失踪的弟弟健二，在焊死的手轮轴芯见到缠满面包夹的黑发、三颗洗白的乳牙与弯掉的矫牙钢丝，最终在铁栅背后照见的却是野狗残骸与缺了下颌骨的陌生小头骨；铁门弹簧落锁，楼上冲刷总泵启动。
 3. **`fable_arthur_handover`《B-301 走廊 / CORRIDOR_B301.EXE》**（S2 · *Kafka × Ligotti* 式 2577 前史）：14 号夜班信使走过拧松灯管的 B-299 至 B-301 走廊，将红色铁盒推入外侧螺栓锁死的投递口，三天后设施科砌死了 B-301。完全独立于马丁/亚瑟的 2580 事件，拒绝提前泄底。
 4. **`fable_going_home`《温室 / THE_CONSERVATORY.EXE》**（S4-B 结局 B 终局 · *沙耶之歌 × Angela Carter* 情感悖论）：详见第 4 节。
@@ -99,3 +99,12 @@
 - **全实体 Papers, Please 风格物理工作台（零页签、零四分区色块垫）**：彻底移除 `REF 1 / REF 2 / 101–103` 切换页签与刚性四分区矩形垫，恢复胡桃木桌面 + 单张深绿档案皮革桌垫（顶面 `0.7658`）；所有参考页、台账、亚瑟便条与全家福自然错落露边、直接抓取拖拽、左缘紧凑收纳/回桌展开，并直接拖入右侧黄铜气动舱提交；严格审计单调递增高度分层（`DESK_TOP_Y = 0.768`、`SHEET_BASE_Y = 0.7705`），放大黄铜放大镜（镜片 `r = 0.074m`、`512×512` `2.2x`）并保持镜面世界轴对齐零歪斜，同时确保放置笔与手持涂黑笔 100% 互斥。
 - **居中实体消耗与主场景光照统一**：将饼干、薄荷糖与咖啡的第一人称取用居中抬升至字幕栏上方，彻底移除抽象圆点余量 UI（`.fp-consume-pips`），完全依靠 3D 实物余量与空包装/液面变化传达消耗；统一 `FirstPersonConsumeRig` 光照/色调映射与 `InteractableProp` 360° 检视相机中心对齐 `DeskScene`。
 - **S3-A 退出 PC 场景消失根因修复与多尺度侧墙环境艺术**：移除 `DeskScene.tsx` 中 `frameloop="demand"` 切换导致的 R3F `clock.elapsedTime` 归零与 `RetroDeskRenderer` LUT 混合溢出问题，确保 S1–S3-B 进出 CRT 终端后 3D 桌面与所有物体 100% 稳定可见；重做 `OrganicMutations3D.tsx` 与 `GlassEngulfment3D.tsx` 为根部锚定、平滑渐细、哑光有机质感的非穿模触须，并补全 S3-A 暗青冷影/琥珀绯红轮廓光与 S3-A/S3-B 左右两侧地下室墙面及顶角多尺度异变生态。
+
+---
+
+## 7. 现实隔离与防语境污染红线（Real-World Isolation & Anti-Contamination Redline）
+
+- **零现实身份泄漏**：严禁任何现实世界中的导师、同学、开发者、账号名或 AI 工具/模型代号（如 `Hannah` / `汉娜`、`Hunter`、`Lothric`、`kanatowogu`、`Codex`、`Antigravity`、`Gemini`、`Claude`、`OpenAI`、`Nano Banana` 等）进入任何游戏内文本、代码数据（`src/`）、音效/贴图文字或世界观文档。
+- **零课程与开发语境泄漏**：严禁将现实课程编号、课堂演示、汇报、评分标准或开发会话指令（如 `MAD4033`、`课堂`、`课程`、`老师`、`教授`、`导师`、`同学`、`presentation`、`class demo`、`rubric`、`semester`、`homework` 等）写入游戏内文案（注：工业/官僚术语“标准作业/脱敏作业”属合法世界观词汇，不与学校作业混淆）。
+- **虚构角色名册（Fictional Cast Registry）**：新增或修改任何叙事角色前，必须核对当前已注册虚构角色（`Martin Hale`、`Nora Hale`、`Clara Hale`、`Arthur Vance`、`Maintenance Lead Hall`、`Kowalski`、`Vera / 薇拉`、`Mrs. Bell`、`Kurosawa`、`Kenji`、`Courier #14`），确保无重名、无谐音冲突、且不源自任何历史课程文档（如 `the_correction_department_frozen_v1_0.md`）。
+- **强制提交前 Grep 校验**：每次叙事/文本/资产提交前，必须在 `src/` 下执行黑名单正则扫描，确认 0 命中后方可合并或发布。

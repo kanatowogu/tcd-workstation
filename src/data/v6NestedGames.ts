@@ -132,8 +132,8 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
     windowTitleZh: '星期天水壶.EXE',
     subtitleEn: 'A polite Sunday morning in Apt. 4A.',
     subtitleZh: '4A 室一个客客气气的星期天早晨。',
-    protagonistNameEn: 'Hannah',
-    protagonistNameZh: '汉娜',
+    protagonistNameEn: 'Vera',
+    protagonistNameZh: '薇拉',
     controlsHintEn: 'WASD / Arrows · Space / Click to inspect',
     controlsHintZh: 'WASD / 方向键移动 · 空格 / 点击查看',
     rooms: [
@@ -237,11 +237,11 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
     finaleStampEn: 'DISK 01 · END OF FILE',
     finaleStampZh: '磁盘 01 · 读取结束',
     finaleLinesEn: [
-      'Hannah drank half a cup at the table while Mrs. Bell stood by the window.',
+      'Vera drank half a cup at the table while Mrs. Bell stood by the window.',
       'Neither of them touched the sneaker.',
     ],
     finaleLinesZh: [
-      '汉娜坐在餐桌旁喝了半杯茶，贝尔太太站在窗边看着外头。',
+      '薇拉坐在餐桌旁喝了半杯茶，贝尔太太站在窗边看着外头。',
       '她们谁也没有再去碰那只鞋。',
     ],
   },
