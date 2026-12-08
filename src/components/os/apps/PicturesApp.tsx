@@ -8,11 +8,12 @@ import {
   VINTAGE_PHOTOS,
   VintagePhotoConfig,
 } from '../../../data/photoMaskConfig';
-import { ActStage, Language, RouteChoiceKey } from '../../../types';
+import { ActStage, Language, PinnedPcRef, RouteChoiceKey } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
 import { getCampaignScript } from '../../../data/campaignScript';
 import { getV5Script } from '../../../data/v5EndingsAndSetpieces';
 import { inkSpread } from '../../../utils/campaignDesk';
+import { PinRefButton } from './PinRefButton';
 
 interface PicturesAppProps {
   lang: Language;
@@ -21,6 +22,8 @@ interface PicturesAppProps {
   routeDecisions?: Partial<Record<RouteChoiceKey, 'A' | 'B'>>;
   onRecordRouteChoice?: (key: RouteChoiceKey, side: 'A' | 'B', weight: number, feedback: string) => void;
   onDiscoverAnomaly: (key: string, subtitle?: string) => void;
+  pinnedRefIds?: string[];
+  onPinRef?: (ref: PinnedPcRef) => void;
 }
 
 const CANVAS_W = 720;
@@ -390,6 +393,8 @@ export const PicturesApp: React.FC<PicturesAppProps> = ({
   routeDecisions,
   onRecordRouteChoice,
   onDiscoverAnomaly,
+  pinnedRefIds = [],
+  onPinRef,
 }) => {
   const photoChoice = actStage === 2 ? getCampaignScript(lang).v4.pcChoices.pc_choice_photo_s2 : null;
   const pickedPhotoChoice = routeDecisions?.pc_choice_photo_s2;
@@ -767,8 +772,32 @@ export const PicturesApp: React.FC<PicturesAppProps> = ({
           </div>
 
           <div className="os-photo-meta-bar">
-            <div className="os-photo-caption">
-              {lang === 'zh' ? photo.captionZh : photo.captionEn}
+            <div className="os-photo-meta-head">
+              <div className="os-photo-caption">
+                {lang === 'zh' ? photo.captionZh : photo.captionEn}
+              </div>
+              {onPinRef && (
+                <PinRefButton
+                  lang={lang}
+                  pinned={pinnedRefIds.includes(`pictures-${photo.id}`)}
+                  onToggle={() =>
+                    onPinRef({
+                      id: `pictures-${photo.id}`,
+                      sourceApp: 'pictures',
+                      code: photo.dateCode,
+                      titleZh: photo.titleZh,
+                      titleEn: photo.titleEn,
+                      bodyZh: `${photo.captionZh}\n${
+                        actStage >= 2 && photo.protagonistRedactions ? '拍摄人：████████ · ' : ''
+                      }地点：${photo.locationZh}`,
+                      bodyEn: `${photo.captionEn}\n${
+                        actStage >= 2 && photo.protagonistRedactions ? 'Photographer: ████████ · ' : ''
+                      }Location: ${photo.locationEn}`,
+                      imageSrc: photo.src,
+                    })
+                  }
+                />
+              )}
             </div>
             <div className="os-photo-submeta">
               <span>

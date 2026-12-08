@@ -3,6 +3,7 @@ import { horrorEventEngine } from './utils/horrorEventEngine';
 import type { HorrorEvent } from './utils/horrorEventEngine';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ConsumeOverlay } from './components/ConsumeOverlay';
+import { PinnedRefDock } from './components/PinnedRefDock';
 import { EndingA, EndingB, type EndingAJumpTarget, type EndingBJumpTarget } from './components/CampaignEnding';
 import { DevMenu, type DevPresetId, type DevSetpieceId } from './components/DevMenu';
 import { DeskScene } from './components/DeskScene';
@@ -34,7 +35,7 @@ import {
   GameState,
   Language,
   OsAppId,
-  PocketInventoryEntry,
+  PinnedPcRef,
   PocketItemId,
   RedactionStroke,
   RouteChoiceKey,
@@ -61,28 +62,6 @@ const isPocketItem = (id: TransferableItemId): id is PocketItemId =>
   id === 'item_biscuits' ||
   id === 'item_mints' ||
   id === 'item_coffee';
-
-function addToPocket(
-  inv: PocketInventoryEntry[],
-  id: PocketItemId,
-  qty: number
-): PocketInventoryEntry[] {
-  const existing = inv.find((e) => e.id === id);
-  if (existing) {
-    return inv.map((e) => (e.id === id ? { ...e, count: e.count + qty } : e));
-  }
-  return [...inv, { id, count: qty }];
-}
-
-function removeFromPocket(
-  inv: PocketInventoryEntry[],
-  id: PocketItemId,
-  qty = 1
-): PocketInventoryEntry[] {
-  return inv
-    .map((e) => (e.id === id ? { ...e, count: e.count - qty } : e))
-    .filter((e) => e.count > 0);
-}
 
 const INITIAL_GAME_STATE: GameState = {
   actStage: 1,
@@ -132,6 +111,9 @@ const INITIAL_GAME_STATE: GameState = {
   magnifierOnDesk: false,
   magnifierDeskPos: { x: 430, y: 270 },
   deskBiscuitsCount: 6,
+  deskMintsCount: 0,
+  deskCoffeeSips: 3,
+  deskCoffeeCans: 0,
   deskLayout: {
     arthur_note: { x: 64, y: 42, zIndex: 4, rot: 0 },
     family_photo: { x: 64, y: 214, zIndex: 5, rot: 0 },
@@ -238,6 +220,20 @@ export const App: React.FC = () => {
     setDevMenuOpen(open);
   }, []);
   const [launchAppRequest, setLaunchAppRequest] = useState<{ appId: OsAppId; fableId?: FableId; nonce: number } | null>(null);
+  const [pinnedPcRefs, setPinnedPcRefs] = useState<PinnedPcRef[]>([]);
+  const handlePinPcRef = useCallback((ref: PinnedPcRef) => {
+    soundEngine.playKeyClick();
+    setPinnedPcRefs((prev) => {
+      const exists = prev.some((r) => r.id === ref.id);
+      if (exists) return prev.filter((r) => r.id !== ref.id);
+      const next = [...prev, ref];
+      return next.length > 3 ? next.slice(next.length - 3) : next;
+    });
+  }, []);
+  const handleUnpinPcRef = useCallback((id: string) => {
+    soundEngine.playKeyClick();
+    setPinnedPcRefs((prev) => prev.filter((r) => r.id !== id));
+  }, []);
   const [endingAJump, setEndingAJump] = useState<EndingAJumpTarget | null>(null);
   const [endingBJump, setEndingBJump] = useState<EndingBJumpTarget | null>(null);
   const [guiltLineIndex, setGuiltLineIndex] = useState<number | null>(null);
@@ -464,6 +460,7 @@ export const App: React.FC = () => {
     setConsumingItem(null);
     setBlinkCut(false);
     setSubtitleLagging(false);
+    setPinnedPcRefs([]);
     setPropClickCounts({ prop_glass: 0, prop_lunchbox: 0, prop_mug: 0, polaroid: 0 });
     setFocusTarget(stage === 4 ? 'monitor' : stage === 3 ? 'desk_docs' : 'none');
     setGameState({
@@ -476,6 +473,8 @@ export const App: React.FC = () => {
         drawerLocks: [false, false, true], unlockedDrawers: [0, 1],
         drawerContents: [[], stage === 2 ? INITIAL_GAME_STATE.drawerContents[1] : [], []],
         magnifierOnDesk: true,
+        deskMintsCount: 6,
+        deskCoffeeSips: 3,
       } : {}),
       ...(stage >= 3 ? {
         dossiers: { ...INITIAL_GAME_STATE.dossiers, d101: { status: 'approved', attempts: 1, feedbackSlip: null } },
@@ -903,6 +902,7 @@ export const App: React.FC = () => {
           ...(advancesToTwo ? {
             ...resetDeskDocuments,
             actStage: 2 as const,
+            deskMintsCount: Math.max(prev.deskMintsCount, 6),
             activeChuteOp: prev.activeChuteOp?.kind === 'submission' ? null : prev.activeChuteOp,
           } : {}),
           ...(advancesToThree ? {
@@ -976,9 +976,11 @@ export const App: React.FC = () => {
               ? { magnifierOnDesk: true }
               : itemId === 'item_biscuits'
               ? { deskBiscuitsCount: prev.deskBiscuitsCount + 1 }
-              : itemId === 'prop_cassette'
-              ? {}
-              : { pocketInventory: addToPocket(prev.pocketInventory, itemId, 1) }),
+              : itemId === 'item_mints'
+              ? { deskMintsCount: Math.min(6, prev.deskMintsCount + 3) }
+              : itemId === 'item_coffee'
+              ? { deskCoffeeCans: prev.deskCoffeeCans + 1 }
+              : {}),
           };
         }
 
@@ -1520,7 +1522,7 @@ export const App: React.FC = () => {
       dossiers: { ...prev.dossiers, [docId]: {
         status: 'approved', attempts: prev.dossiers[docId].attempts + 1, feedbackSlip: null,
       } },
-      ...(branch === 'A' ? { pocketInventory: addToPocket(prev.pocketInventory, 'item_mints', 3) } : {}),
+      ...(branch === 'A' ? { deskMintsCount: Math.min(6, prev.deskMintsCount + 3) } : {}),
     }));
     setVoiceState({ kind: 'direct', source: '', text: branch === 'A'
       ? campaign.stage3ForkFeedback.onRedactBranchATransition
@@ -1695,7 +1697,9 @@ export const App: React.FC = () => {
           activeChuteOp: null,
           ...(itemId === 'item_biscuits'
             ? { deskBiscuitsCount: prev.deskBiscuitsCount + qty }
-            : { pocketInventory: addToPocket(prev.pocketInventory, itemId, qty) }),
+            : itemId === 'item_mints'
+            ? { deskMintsCount: Math.min(6, prev.deskMintsCount + qty) }
+            : { deskCoffeeCans: prev.deskCoffeeCans + qty }),
         }));
         if (gameState.actStage === 2 && itemId === 'item_coffee') {
           setVoiceState({ kind: 'direct', source: 'desk-campaign', text: campaign.stage2SyncAnomalies.spoiledDeliverySubtitle });
@@ -1893,6 +1897,8 @@ export const App: React.FC = () => {
         lockedRoute: 'A',
         endingChoice: 'A',
         lensBroken: true,
+        deskMintsCount: 6,
+        deskCoffeeSips: 3,
         mintUseCount: 3,
         drawerLocks: [false, false, false],
         unlockedDrawers: [0, 1, 2],
@@ -1914,6 +1920,8 @@ export const App: React.FC = () => {
         lockedRoute: 'B',
         endingChoice: 'B',
         lensBroken: true,
+        deskMintsCount: 6,
+        deskCoffeeSips: 3,
         mintUseCount: 3,
         drawerLocks: [false, false, false],
         unlockedDrawers: [0, 1, 2],
@@ -1981,11 +1989,14 @@ export const App: React.FC = () => {
     [bumpInteraction]
   );
 
-  const mintStock = (gameState.actStage >= 2 ? Math.max(0, 4 - gameState.mintUseCount) : 0)
-    + (gameState.pocketInventory.find(({ id }) => id === 'item_mints')?.count ?? 0);
+  const mintStock = gameState.deskMintsCount;
+  const coffeeStock = gameState.deskCoffeeCans;
+  const coffeeSips = gameState.deskCoffeeSips;
 
   const startConsumption = (item: ConsumableItemId) => {
-    if (item === 'item_mints' && mintStock === 0) return;
+    if (item === 'item_mints' && mintStock <= 0) return;
+    if (item === 'item_biscuits' && gameState.deskBiscuitsCount <= 0) return;
+    if (item === 'item_coffee' && coffeeSips <= 0 && coffeeStock <= 0) return;
     setHoveredPropLabel(null);
     setConsumingItem(item);
   };
@@ -2008,14 +2019,36 @@ export const App: React.FC = () => {
       setVoiceState({ kind: 'direct', source: 'desk-campaign', text: stage === 1
         ? snack.stage1EatSubtitle : stage === 2 ? snack.stage2EatSubtitle : snack.stage3EatSubtitle });
     }
-    setGameState((prev) => ({
-      ...prev,
-      deskBiscuitsCount: item === 'item_biscuits' && !prev.pocketInventory.some(({ id }) => id === item)
-        ? Math.max(0, prev.deskBiscuitsCount - 1) : prev.deskBiscuitsCount,
-      mintUseCount: prev.mintUseCount + (item === 'item_mints' ? 1 : 0),
-      pocketInventory: item === 'item_mints' && prev.actStage >= 2 && prev.mintUseCount < 4
-        ? prev.pocketInventory : removeFromPocket(prev.pocketInventory, item, 1),
-    }));
+    setGameState((prev) => {
+      if (item === 'item_biscuits') {
+        return {
+          ...prev,
+          deskBiscuitsCount: Math.max(0, prev.deskBiscuitsCount - 1),
+        };
+      }
+      if (item === 'item_mints') {
+        return {
+          ...prev,
+          deskMintsCount: Math.max(0, prev.deskMintsCount - 1),
+          mintUseCount: prev.mintUseCount + 1,
+        };
+      }
+      // Coffee: sip from mug; if mug was empty and we had a Cat Coffee Can, open can to refill (3) and take 1 sip -> 2
+      if (prev.deskCoffeeSips > 0) {
+        return {
+          ...prev,
+          deskCoffeeSips: prev.deskCoffeeSips - 1,
+        };
+      }
+      if (prev.deskCoffeeCans > 0) {
+        return {
+          ...prev,
+          deskCoffeeCans: prev.deskCoffeeCans - 1,
+          deskCoffeeSips: 2,
+        };
+      }
+      return prev;
+    });
   };
 
   const handleDevHorror = (event: HorrorEvent) => {
@@ -2097,7 +2130,10 @@ export const App: React.FC = () => {
     }
   }, [handleDevJumpPreset, handleDevLaunchStg, resetShiftView]);
 
-  const handleResetGame = useCallback(() => resetShiftView(1), [resetShiftView]);
+  const handleResetGame = useCallback(() => {
+    setPinnedPcRefs([]);
+    resetShiftView(1);
+  }, [resetShiftView]);
 
   const handleDevEnding = (target: Omit<EndingBJumpTarget, 'nonce'> | null) => {
     resetShiftView(4);
@@ -2132,6 +2168,7 @@ export const App: React.FC = () => {
             prev.drawerContents[2],
           ] as GameState['drawerContents'],
           actStage: 2 as const,
+          deskMintsCount: Math.max(prev.deskMintsCount, 6),
           activeChuteOp: prev.activeChuteOp?.kind === 'submission' ? null : prev.activeChuteOp,
         } : {}),
         drawerLocks,
@@ -2149,7 +2186,6 @@ export const App: React.FC = () => {
       prev.drawerContents[0].filter((id) => id !== 'prop_magnifier'),
       prev.drawerContents[1], prev.drawerContents[2],
     ],
-    pocketInventory: prev.pocketInventory.filter((item) => item.id !== 'prop_magnifier'),
   }));
 
   const handleDevGrantTape = () => setGameState((prev) => ({
@@ -2243,7 +2279,8 @@ export const App: React.FC = () => {
         lockedRoute={gameState.lockedRoute}
         mintUseCount={gameState.mintUseCount}
         mintStock={mintStock}
-        coffeeStock={gameState.pocketInventory.find(({ id }) => id === 'item_coffee')?.count ?? 0}
+        coffeeStock={coffeeStock}
+        coffeeSips={coffeeSips}
         onUseMintTin={() => startConsumption('item_mints')}
         onDrinkCoffee={() => startConsumption('item_coffee')}
         onEatDeskBiscuit={() => startConsumption('item_biscuits')}
@@ -2265,8 +2302,8 @@ export const App: React.FC = () => {
         isDeskLampOn={!seating && isDeskLampOn}
         activeDeskFiles={gameState.activeDeskFiles}
         deskPropItems={gameState.deskPropItems}
-        magnifierOnDesk={gameState.magnifierOnDesk || gameState.pocketInventory.some(({ id }) => id === 'prop_magnifier')}
-        deskBiscuitsCount={gameState.deskBiscuitsCount + (gameState.pocketInventory.find(({ id }) => id === 'item_biscuits')?.count ?? 0)}
+        magnifierOnDesk={gameState.magnifierOnDesk}
+        deskBiscuitsCount={gameState.deskBiscuitsCount}
         chuteProcessing={gameState.activeChuteOp !== null}
         markerMode={markerMode}
         redactedTargets={gameState.redactedDocTargets}
@@ -2368,8 +2405,22 @@ export const App: React.FC = () => {
           onBumpCompliance={handleBumpCompliance}
           onEmitSubtitle={handleEmitSubtitle}
           onResetGame={handleResetGame}
+          pinnedRefIds={pinnedPcRefs.map((r) => r.id)}
+          onPinRef={handlePinPcRef}
+          onRewardCredits={(delta) =>
+            setGameState((prev) => ({ ...prev, workCredits: prev.workCredits + delta }))
+          }
         />
       </div>
+
+      {/* Pinned PC Reference Windows Docked on Left Edge of Overhead Desk */}
+      <PinnedRefDock
+        lang={lang}
+        pinnedRefs={pinnedPcRefs}
+        visible={focusTarget === 'desk_docs'}
+        onUnpin={handleUnpinPcRef}
+        onFocusMonitor={() => handleSelectFocus('monitor')}
+      />
 
       {/* Minimalist HUD: Collapsed Corner Gear + Single Bottom-Edge Subtitle Line */}
       <SubtitleHUD
@@ -2423,6 +2474,15 @@ export const App: React.FC = () => {
         route={gameState.lockedRoute ?? gameState.endingChoice ?? 'neutral'}
         lensBroken={isEffectiveLensBroken}
         mintUseCount={gameState.mintUseCount}
+        remaining={
+          consumingItem === 'item_mints'
+            ? mintStock
+            : consumingItem === 'item_coffee'
+            ? coffeeSips > 0
+              ? coffeeSips
+              : 3
+            : gameState.deskBiscuitsCount
+        }
         item={consumingItem}
         onConsume={commitConsumption}
         onDismiss={() => setConsumingItem(null)}

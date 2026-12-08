@@ -9,6 +9,7 @@ import {
   EndingARedactId,
   Language,
   OsAppId,
+  PinnedPcRef,
   RouteChoiceKey,
 } from '../../types';
 import { soundEngine } from '../../utils/soundEngine';
@@ -73,6 +74,9 @@ interface TcdOsDesktopProps {
   onBumpCompliance: (key: string, amount?: number) => void;
   onEmitSubtitle: (text: string, source: string) => void;
   onResetGame: () => void;
+  pinnedRefIds?: string[];
+  onPinRef?: (ref: PinnedPcRef) => void;
+  onRewardCredits?: (delta: number) => void;
 }
 
 const ARCHIVE_NOTICES = {
@@ -85,6 +89,20 @@ const ARCHIVE_NOTICES = {
 };
 
 const DESKTOP_ICONS: DesktopIconDef[] = [
+  {
+    id: 'intranet',
+    code: '内网通告',
+    labelZh: '内网通告',
+    labelEn: 'Intranet',
+    glyph: '',
+  },
+  {
+    id: 'mydocs',
+    code: '个人文档',
+    labelZh: '个人文档',
+    labelEn: 'My Docs',
+    glyph: '',
+  },
   {
     id: 'archivedb',
     code: '档案检索',
@@ -334,9 +352,46 @@ function createInitialWindows(): Record<OsAppId, OsWindowState> {
 
 const DesktopWallpaper = React.memo(function DesktopWallpaper({ stage, route }: { stage: ActStage; route?: 'A' | 'B' | null }) {
   const id = React.useId();
-  if (stage > 3) return null;
-  const theme = stage === 3 && route === 'B' ? 'bloom'
-    : stage === 3 && route === 'A' ? 'rot' : stage === 2 ? 'blueprint' : 'archive';
+  const baseUrl = import.meta.env.BASE_URL;
+
+  if (stage >= 4) {
+    if (route === 'B') return null;
+    return (
+      <img
+        className="os-wallpaper-img os-wallpaper--sentence"
+        src={`${baseUrl}assets/wallpapers/wallpaper_s4a.png`}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+      />
+    );
+  }
+
+  if (stage === 2) {
+    return (
+      <img
+        className="os-wallpaper-img os-wallpaper--blueprint"
+        src={`${baseUrl}assets/wallpapers/wallpaper_s2.png`}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+      />
+    );
+  }
+
+  if (stage === 3 && route === 'A') {
+    return (
+      <img
+        className="os-wallpaper-img os-wallpaper--rot"
+        src={`${baseUrl}assets/wallpapers/wallpaper_s3a.png`}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+      />
+    );
+  }
+
+  const theme = stage === 3 && route === 'B' ? 'bloom' : 'archive';
 
   return (
     <svg className={`os-wallpaper-svg os-wallpaper--${theme}`} viewBox="0 0 1024 570" aria-hidden="true">
@@ -346,72 +401,6 @@ const DesktopWallpaper = React.memo(function DesktopWallpaper({ stage, route }: 
           <path d="M-48 42H48M-54 49H54M-45-26L0-53l45 27zM-41-17H41M-36-11V29M-18-11V29M0-11V29M18-11V29M36-11V29M-43 30H43" strokeWidth="4" />
           <path d="M-86 0l7-7 7 7-7 7zM72 0l7-7 7 7-7 7zM-26 91h52M-22-91h44" strokeWidth="2" />
         </g>
-      )}
-      {theme === 'blueprint' && (
-        <>
-          <g fill="none" stroke="#719eab" opacity=".23">
-            {Array.from({ length: 29 }, (_, i) => {
-              const x = i * 38 - 26;
-              return <path key={i} d={`M${x} -12Q${x + Math.sin(i) * 28} 236 ${x + 10} 355T${x - 6} 585`} />;
-            })}
-            {Array.from({ length: 17 }, (_, i) => {
-              const y = i * 36 - 10;
-              return <path key={i} d={`M-12 ${y}C299 ${y + 8} 625 ${y + Math.cos(i * .7) * 17} 1040 ${y + 3}`} />;
-            })}
-          </g>
-          <g fill="none" stroke="#9cb9b9" opacity=".38">
-            <path strokeWidth="3" d="M305 117h566v343H617V319H305zM317 129h541v318H631V306H317zM631 129v33m0 31v113M737 129v318M737 277h121M317 210h177v96M494 210v-81M529 306v-38h102" />
-            <path strokeDasharray="5 6" d="M475 81v414m278-414v414M270 227h626m-626 70h626M270 485h626" />
-            <path d="M631 193h31a31 31 0 0 0-31-31M733 336a29 29 0 0 0-29 29h29M520 406h88m-88-5v10m88-10v10M341 256h127m-127-5v10m127-10v10" />
-            <circle cx="808" cy="350" r="32" /><circle cx="808" cy="350" r="25" />
-          </g>
-          <path className="os-blueprint-seep" d="M0 0H355C276 23 399 99 343 148c-19 16-34 52-36 91-4 103-72 82-83 139-13 67-86 79-78 192H0zm1024 309c-123 44-112 65-167 79-98 25-53 116-218 182h385z" fill="#080d15" />
-        </>
-      )}
-      {theme === 'rot' && (
-        <>
-          <defs>
-            <radialGradient id={`${id}-iris`}>
-              <stop stopColor="#be695e" /><stop offset=".54" stopColor="#6d303c" />
-              <stop offset="1" stopColor="#1a121a" />
-            </radialGradient>
-            <linearGradient id={`${id}-fascia`} x2="100%" y2="100%">
-              <stop stopColor="#303440" /><stop offset=".46" stopColor="#79404e" />
-              <stop offset="1" stopColor="#291720" />
-            </linearGradient>
-          </defs>
-          {Array.from({ length: 34 }, (_, i) => {
-            const y = i * 20 - 29;
-            const pull = Math.sin(i * .48) * 28;
-            const fibers = `M-28 ${y + 80}C194 ${y + 152} 418 ${y - 99 + pull} 622 ${y - 77}S894 ${y + 12} 1054 ${y - 90}`;
-            return (
-              <g key={i} fill="none">
-                <path d={fibers} stroke="#160f1a" strokeWidth="15" opacity=".7" />
-                <path d={fibers} stroke={`url(#${id}-fascia)`} strokeWidth={5 + i % 5} opacity=".75" transform="translate(0 -3)" />
-                <path d={fibers} stroke="#d18583" strokeWidth=".65" opacity=".26" transform="translate(0 -6)" />
-              </g>
-            );
-          })}
-          {Array.from({ length: 148 }, (_, i) => {
-            const x = (i * 113) % 997 + 13;
-            const y = (i * i * 29 + i * 83) % 551;
-            return (
-              <g key={i} transform={`translate(${x} ${y}) rotate(${i % 91 - 60})`}>
-                <ellipse rx={2.2 + i % 4} ry={1.2 + i % 3 * .45} fill="#170e18" opacity=".76" />
-                <path d="M-2-1q2-2 4 0" fill="none" stroke="#ba747b" strokeWidth=".75" opacity=".5" />
-              </g>
-            );
-          })}
-          <g transform="translate(730 286)">
-            <path d="M-149 13Q-97-49-32-42Q56-64 141-13Q93 50 28 43Q-51 57-149 13Z" fill="#23131c" stroke="#714754" strokeWidth="3" opacity=".66" />
-            <g className="os-rot-eye">
-              <path d="M-110 5C-43-35 40-43 104-9C48 26-36 40-110 5Z" fill={`url(#${id}-iris)`} opacity=".84" />
-              <path d="M5-27Q17-6 5 24Q-5 1 5-27Z" fill="#110d14" />
-              <path d="M-89 8Q-37 24 7 20" fill="none" stroke="#b97e7c" strokeWidth="1.5" opacity=".38" />
-            </g>
-            <path d="M-153 16Q-48-30-14-30Q59-47 140-15M-133 28Q1 63 119 11" fill="none" stroke="#a35f68" strokeWidth="2" opacity=".41" />
-          </g>
-        </>
       )}
       {theme === 'bloom' && (
         <>
@@ -499,6 +488,9 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   onBumpCompliance,
   onEmitSubtitle,
   onResetGame,
+  pinnedRefIds = [],
+  onPinRef,
+  onRewardCredits,
 }) => {
   const desktopRef = useRef<HTMLDivElement>(null);
   const [windows, setWindows] = useState<Record<OsAppId, OsWindowState>>(
@@ -942,6 +934,8 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 lockedRoute={lockedRoute}
                 routeDecisions={routeDecisions}
                 onRecordRouteChoice={onRecordRouteChoice}
+                pinnedRefIds={pinnedRefIds}
+                onPinRef={onPinRef}
               />
             )}
             {win.id === 'commissary' && (
@@ -993,10 +987,14 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             {win.id === 'rulepatch' && (
               <RulePatchApp
                 lang={lang}
-                resolvedRoute={routeDecisions?.pc_choice_archive_s2 ?? null}
+                resolvedRoute={routeDecisions?.pc_choice_rulepatch_s2 ?? null}
                 onClose={() => closeApp('rulepatch')}
                 onResolveRoute={(r, feedback) => {
-                  onRecordRouteChoice?.('pc_choice_archive_s2', r, 2, feedback);
+                  const alreadyResolved = Boolean(routeDecisions?.pc_choice_rulepatch_s2);
+                  onRecordRouteChoice?.('pc_choice_rulepatch_s2', r, 2, feedback);
+                  if (r === 'A' && !alreadyResolved) {
+                    onRewardCredits?.(2);
+                  }
                   onEmitSubtitle(feedback, 'RULE_PATCH.EXE');
                 }}
               />
@@ -1009,10 +1007,18 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 lockedRoute={lockedRoute}
                 routeDecisions={routeDecisions}
                 onRecordRouteChoice={onRecordRouteChoice}
+                pinnedRefIds={pinnedRefIds}
+                onPinRef={onPinRef}
               />
             )}
             {win.id === 'mydocs' && (
-              <MyDocsApp lang={lang} actStage={actStage} lockedRoute={lockedRoute} />
+              <MyDocsApp
+                lang={lang}
+                actStage={actStage}
+                lockedRoute={lockedRoute}
+                pinnedRefIds={pinnedRefIds}
+                onPinRef={onPinRef}
+              />
             )}
             {win.id === 'pictures' && (
               <PicturesApp
@@ -1022,6 +1028,8 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 routeDecisions={routeDecisions}
                 onRecordRouteChoice={onRecordRouteChoice}
                 onDiscoverAnomaly={onDiscoverAnomaly}
+                pinnedRefIds={pinnedRefIds}
+                onPinRef={onPinRef}
               />
             )}
             {win.id === 'notepad' && (
@@ -1080,12 +1088,6 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 <span>{lang === 'zh' ? icon.labelZh : icon.labelEn}</span>
               </button>
             ))}
-            <button type="button" className="tcd-start-item" onClick={() => openOrFocusApp('mydocs')}>
-              <PixelAppIcon id="mydocs" size={16} /><span>{getWindowTitle('mydocs')}</span>
-            </button>
-            <button type="button" className="tcd-start-item" onClick={() => openOrFocusApp('intranet')}>
-              <PixelAppIcon id="intranet" size={16} /><span>{getWindowTitle('intranet')}</span>
-            </button>
             <div className="tcd-start-sep" />
             <button
               type="button"

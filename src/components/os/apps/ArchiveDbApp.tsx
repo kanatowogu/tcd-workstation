@@ -2,8 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { getArchiveRecordsV4 } from '../../../data/archiveDbData';
 import { getCampaignScript } from '../../../data/campaignScript';
 import { getOptionalLoreDocs } from '../../../data/v6OptionalLore';
-import { ActStage, Language, RouteChoiceKey } from '../../../types';
+import { ActStage, Language, PinnedPcRef, RouteChoiceKey } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
+import { PinRefButton } from './PinRefButton';
 
 interface ArchiveDbAppProps {
   lang: Language;
@@ -11,6 +12,8 @@ interface ArchiveDbAppProps {
   lockedRoute?: 'A' | 'B' | null;
   routeDecisions?: Partial<Record<RouteChoiceKey, 'A' | 'B'>>;
   onRecordRouteChoice?: (key: RouteChoiceKey, side: 'A' | 'B', weight: number, feedback: string) => void;
+  pinnedRefIds?: string[];
+  onPinRef?: (ref: PinnedPcRef) => void;
 }
 
 export const ArchiveDbApp: React.FC<ArchiveDbAppProps> = ({
@@ -19,6 +22,8 @@ export const ArchiveDbApp: React.FC<ArchiveDbAppProps> = ({
   lockedRoute = null,
   routeDecisions,
   onRecordRouteChoice,
+  pinnedRefIds = [],
+  onPinRef,
 }) => {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
@@ -135,7 +140,26 @@ export const ArchiveDbApp: React.FC<ArchiveDbAppProps> = ({
         {selected && <div className="os-doc-viewer">
           <div className="os-viewer-toolbar">
             <span>{lang === 'zh' ? selected.codeZh : selected.codeEn}</span>
-            <span>{selected.date}</span>
+            <div className="os-viewer-toolbar-meta">
+              <span>{selected.date}</span>
+              {onPinRef && (
+                <PinRefButton
+                  lang={lang}
+                  pinned={pinnedRefIds.includes(`archivedb-${selected.id}`)}
+                  onToggle={() =>
+                    onPinRef({
+                      id: `archivedb-${selected.id}`,
+                      sourceApp: 'archivedb',
+                      code: lang === 'zh' ? selected.codeZh : selected.codeEn,
+                      titleZh: selected.titleZh,
+                      titleEn: selected.titleEn,
+                      bodyZh: selected.bodyZh.join('\n'),
+                      bodyEn: selected.bodyEn.join('\n'),
+                    })
+                  }
+                />
+              )}
+            </div>
           </div>
           <pre key={selected.id} className="os-doc-pre" data-testid="archive-doc-body" tabIndex={0}>
             {(lang === 'zh' ? selected.bodyZh : selected.bodyEn).join('\n')}

@@ -1,8 +1,9 @@
 import { useId, useState } from 'react';
 import { getCampaignScript } from '../../../data/campaignScript';
 import { getOptionalLoreDocs, getOptionalLoreTitle } from '../../../data/v6OptionalLore';
-import type { ActStage, Language, RouteChoiceKey } from '../../../types';
+import type { ActStage, Language, PinnedPcRef, RouteChoiceKey } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
+import { PinRefButton } from './PinRefButton';
 
 export function IntranetApp({
   lang,
@@ -10,12 +11,16 @@ export function IntranetApp({
   lockedRoute = null,
   routeDecisions,
   onRecordRouteChoice,
+  pinnedRefIds = [],
+  onPinRef,
 }: {
   lang: Language;
   actStage: ActStage;
   lockedRoute?: 'A' | 'B' | null;
   routeDecisions?: Partial<Record<RouteChoiceKey, 'A' | 'B'>>;
   onRecordRouteChoice?: (key: RouteChoiceKey, side: 'A' | 'B', weight: number, feedback: string) => void;
+  pinnedRefIds?: string[];
+  onPinRef?: (ref: PinnedPcRef) => void;
 }) {
   const script = getCampaignScript(lang);
   const { operatingManual: manual } = script.stage1;
@@ -26,8 +31,64 @@ export function IntranetApp({
   const [selectedNoticeId, setSelectedNoticeId] = useState<string | null>(null);
   const noticeIdPrefix = useId();
 
+  const pinId = bulletin ? 'intranet-s2-bulletin' : 'intranet-s1-manual';
+  const isPinned = pinnedRefIds.includes(pinId);
+
+  const handleTogglePin = () => {
+    if (!onPinRef) return;
+    const zh = getCampaignScript('zh');
+    const en = getCampaignScript('en');
+    if (actStage >= 2) {
+      const bZh = zh.stage2Bulletins.ref201;
+      const bEn = en.stage2Bulletins.ref201;
+      onPinRef({
+        id: 'intranet-s2-bulletin',
+        sourceApp: 'intranet',
+        code: 'REF-201',
+        titleZh: bZh.headline,
+        titleEn: bEn.headline,
+        bodyZh: [bZh.masthead, bZh.issue, bZh.subhead, '', ...bZh.columns].join('\n'),
+        bodyEn: [bEn.masthead, bEn.issue, bEn.subhead, '', ...bEn.columns].join('\n'),
+      });
+      return;
+    }
+    const mZh = zh.stage1.operatingManual;
+    const mEn = en.stage1.operatingManual;
+    onPinRef({
+      id: 'intranet-s1-manual',
+      sourceApp: 'intranet',
+      code: 'TCD-OP',
+      titleZh: mZh.title,
+      titleEn: mEn.title,
+      bodyZh: [
+        mZh.edition,
+        mZh.creed,
+        ...mZh.sections.flatMap((s) => ['', s.heading, s.body]),
+      ].join('\n'),
+      bodyEn: [
+        mEn.edition,
+        mEn.creed,
+        ...mEn.sections.flatMap((s) => ['', s.heading, s.body]),
+      ].join('\n'),
+    });
+  };
+
   return (
     <article className="os-doc-pre campaign-intranet">
+      {onPinRef && (
+        <div className="os-intranet-pin-bar">
+          <span className="os-intranet-pin-kicker">
+            {bulletin
+              ? lang === 'zh'
+                ? '本班内网通报'
+                : 'SHIFT INTRANET BULLETIN'
+              : lang === 'zh'
+              ? '值班内网通告'
+              : 'SHIFT NOTICE'}
+          </span>
+          <PinRefButton lang={lang} pinned={isPinned} onToggle={handleTogglePin} />
+        </div>
+      )}
       <h2>{bulletin?.masthead ?? manual.title}</h2>
       <p>{bulletin?.issue ?? manual.edition}</p>
       <h3>{bulletin?.headline ?? manual.creed}</h3>

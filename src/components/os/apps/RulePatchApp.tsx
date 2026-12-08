@@ -4,202 +4,783 @@ import type { Language } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
 import './rulePatchApp.css';
 
-type Route = 'A' | 'B';
+export type Route = 'A' | 'B';
+type PatchToolId = 'REDIRECT_RIGHT' | 'INVERT_GATE' | 'BYPASS_LOCK';
+type RowPatchTag = 'SHIFT' | 'FLIP' | null;
 
-interface RulePatchAppProps {
+export interface RulePatchAppProps {
   lang: Language;
   resolvedRoute?: Route | null;
   onResolveRoute?: (route: Route, feedback: string) => void;
   onClose?: () => void;
 }
 
-const left = 180;
-const right = 420;
-const gateX = 300;
-const pulseDuration = 1800;
-const otherLane = (route: Route): Route => route === 'A' ? 'B' : 'A';
-const railX = (route: Route) => route === 'A' ? left : right;
+interface TraceStep {
+  row: 0 | 1 | 2 | 3 | 4;
+  lane: Route;
+  deflected?: boolean;
+  jumped?: boolean;
+  scrubbed?: boolean;
+}
+
+const STEP_MS = 320;
+const FINALIZE_DELAY_MS = 220;
+
+const flipRoute = (r: Route): Route => (r === 'A' ? 'B' : 'A');
 
 function playSound(cue: 'playKeyClick' | 'playOsBootBeep' | 'playGlitch') {
   try {
     soundEngine[cue]();
   } catch {
-    // Audio is optional for circuit input.
+    // Audio is optional for patchbay input.
   }
 }
 
-export function RulePatchApp({ lang, resolvedRoute, onResolveRoute, onClose }: RulePatchAppProps) {
-  const [intake, setIntake] = useState<Route>('A');
-  const [crossed, setCrossed] = useState(false);
-  const [peeled, setPeeled] = useState(false);
-  const [replaced, setReplaced] = useState(false);
-  const [jump, setJump] = useState(false);
-  const [polyCue, setPolyCue] = useState<'giggle' | 'replace' | null>(null);
-  const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<Route | null>(null);
-  const stickerTimer = useRef<number>();
-  const runTimer = useRef<number>();
-  const t = (en: string, zh: string) => lang === 'zh' ? zh : en;
-  const settled = resolvedRoute ?? result;
-  const incoming = crossed ? otherLane(intake) : intake;
-  const blocked = incoming === 'B' && !jump && !peeled;
-  const exit = blocked ? 'A' : incoming;
-  const destination = settled ?? exit;
-  const busy = running || Boolean(resolvedRoute);
-  const restored = resolvedRoute && !result;
-  const visualIntake = restored ? 'A' : intake;
-  const visualIncoming = restored ? resolvedRoute : incoming;
-  const useBridge = restored ? resolvedRoute === 'B' : jump;
-  const bridge = `C ${right} 186 466 192 466 225 S ${right} 265 ${right} 278`;
-  const pastSticker = destination === 'A' && visualIncoming === 'B'
-    ? `L ${right} 219 Q ${right} 239 400 239 H 200 Q ${left} 239 ${left} 259 V 278`
-    : useBridge && destination === 'B' ? bridge : `V 278`;
-  const path = `M ${gateX} 22 V 49 L ${railX(visualIntake)} 83 V 112
-    Q ${railX(visualIntake)} 142 ${gateX} 142 Q ${railX(visualIncoming)} 142 ${railX(visualIncoming)} 172
-    V 186 ${pastSticker} V 339`;
+export function RulePatchApp({
+  lang,
+  resolvedRoute,
+  onResolveRoute,
+  onClose,
+}: RulePatchAppProps) {
   const copy = V6_RULE_PATCH;
-  const line = polyCue === 'giggle' ? t('Poly: Hehe!', 'Poly：嘻嘻！')
-    : polyCue === 'replace' ? t('Poly: Fresh sticker!', 'Poly：新贴纸！') : '';
+  const t = (en: string, zh: string) => (lang === 'zh' ? zh : en);
 
-  useEffect(() => () => {
-    window.clearTimeout(stickerTimer.current);
-    window.clearTimeout(runTimer.current);
-  }, []);
+  // Per-row gate states for rows 00, 01, 03 (default: 'A' = SEAL left)
+  const [gates, setGates] = useState<Record<0 | 1 | 3, Route>>({
+    0: 'A',
+    1: 'A',
+    3: 'A',
+  });
+  const [rowTags, setRowTags] = useState<Record<0 | 1 | 3, RowPatchTag>>({
+    0: null,
+    1: null,
+    3: null,
+  });
+  const [jumpBridged, setJumpBridged] = useState(false);
+  const [lockTwitching, setLockTwitching] = useState(false);
+  const [lockRelockedFlash, setLockRelockedFlash] = useState(false);
+
+  // Selected patch cartridge tool (optional — direct clicking on rows also works)
+  const [selectedTool, setSelectedTool] = useState<PatchToolId | null>(null);
+
+  // Deadpan 1995 Poly compliance toast
+  const [polyMessage, setPolyMessage] = useState<string>(() =>
+    t(copy.rows[1].polyQuipEn ?? '', copy.rows[1].polyQuipZh ?? '')
+  );
+  const [polyAlert, setPolyAlert] = useState<'idle' | 'notice' | 'lock' | 'bypass'>('idle');
+
+  // Live trace animation state
+  const [running, setRunning] = useState(false);
+  const [traceSteps, setTraceSteps] = useState<TraceStep[]>([]);
+  const [activeRow, setActiveRow] = useState<number | null>(null);
+  const [interceptedAt, setInterceptedAt] = useState<2 | 3 | null>(null);
+  const [localResult, setLocalResult] = useState<Route | null>(null);
+
+  const timersRef = useRef<number[]>([]);
+
+  const clearTimers = () => {
+    for (const id of timersRef.current) {
+      window.clearTimeout(id);
+    }
+    timersRef.current = [];
+  };
+
+  const schedule = (fn: () => void, ms: number) => {
+    const id = window.setTimeout(fn, ms);
+    timersRef.current.push(id);
+    return id;
+  };
+
+  useEffect(() => () => clearTimers(), []);
 
   useEffect(() => {
     if (resolvedRoute) {
-      window.clearTimeout(runTimer.current);
-      window.clearTimeout(stickerTimer.current);
+      clearTimers();
       setRunning(false);
+      setLockTwitching(false);
     }
   }, [resolvedRoute]);
 
-  function peelSticker() {
-    setResult(null);
-    setPolyCue(null);
-    setPeeled(!peeled);
-    playSound('playKeyClick');
-    if (peeled) window.clearTimeout(stickerTimer.current);
-    if (!peeled && !replaced) {
-      setPolyCue('giggle');
-      stickerTimer.current = window.setTimeout(() => {
-        setPeeled(false);
-        setReplaced(true);
-        setPolyCue('replace');
-        playSound('playKeyClick');
-      }, 650);
+  const settled: Route | null = resolvedRoute ?? localResult;
+  const isRestored = Boolean(resolvedRoute && !localResult);
+  const busy = running || Boolean(resolvedRoute);
+
+  // Visual state when reopening an already-resolved session
+  const displayGates: Record<0 | 1 | 3, Route> = isRestored
+    ? resolvedRoute === 'B'
+      ? { 0: 'A', 1: 'B', 3: 'B' }
+      : { 0: 'A', 1: 'A', 3: 'A' }
+    : gates;
+  const displayJump = isRestored ? resolvedRoute === 'B' : jumpBridged;
+
+  const displayTrace: TraceStep[] = isRestored
+    ? resolvedRoute === 'B'
+      ? [
+          { row: 0, lane: 'A' },
+          { row: 1, lane: 'B' },
+          { row: 2, lane: 'B', jumped: true },
+          { row: 3, lane: 'B' },
+          { row: 4, lane: 'B' },
+        ]
+      : [
+          { row: 0, lane: 'A' },
+          { row: 1, lane: 'A' },
+          { row: 2, lane: 'A' },
+          { row: 3, lane: 'A' },
+          { row: 4, lane: 'A' },
+        ]
+    : traceSteps;
+
+  const clearRunFeedback = () => {
+    setTraceSteps([]);
+    setActiveRow(null);
+    setInterceptedAt(null);
+    setLocalResult(null);
+  };
+
+  function toggleJumpBridge(fromTool = false) {
+    if (busy) return;
+    clearRunFeedback();
+    const next = fromTool ? true : !jumpBridged;
+    setJumpBridged(next);
+    playSound(next ? 'playOsBootBeep' : 'playKeyClick');
+    if (next) {
+      setPolyMessage(t(copy.polyInterferenceEn[2], copy.polyInterferenceZh[2]));
+      setPolyAlert('bypass');
+    } else {
+      setPolyMessage(t(copy.rows[2].polyQuipEn ?? '', copy.rows[2].polyQuipZh ?? ''));
+      setPolyAlert('idle');
+    }
+    if (fromTool) {
+      setSelectedTool(null);
     }
   }
 
-  function runPulse() {
-    const route = exit;
-    setResult(null);
-    setPolyCue(null);
-    setRunning(true);
-    playSound('playOsBootBeep');
-    runTimer.current = window.setTimeout(() => {
-      const feedback = route === 'A'
-        ? t(copy.outcomeSealAEn, copy.outcomeSealAZh)
-        : t(copy.outcomeLeakBEn, copy.outcomeLeakBZh);
-      setRunning(false);
-      setResult(route);
-      playSound(route === 'A' ? 'playOsBootBeep' : 'playGlitch');
-      onResolveRoute?.(route, feedback);
-    }, pulseDuration);
+  function triggerPolyLockSnapback() {
+    if (busy || lockTwitching) return;
+    clearRunFeedback();
+    setLockTwitching(true);
+    setLockRelockedFlash(false);
+    playSound('playKeyClick');
+
+    schedule(() => {
+      setLockTwitching(false);
+      setLockRelockedFlash(true);
+      playSound('playGlitch');
+      setPolyMessage(t(copy.rows[2].polyQuipEn ?? '', copy.rows[2].polyQuipZh ?? ''));
+      setPolyAlert('lock');
+      schedule(() => setLockRelockedFlash(false), 520);
+    }, 360);
   }
 
-  function reset() {
-    window.clearTimeout(stickerTimer.current);
-    setIntake('A');
-    setCrossed(false);
-    setPeeled(false);
-    setReplaced(false);
-    setJump(false);
-    setPolyCue(null);
-    setResult(null);
+  function handlePatchableRowAction(rowIndex: 0 | 1 | 3) {
+    if (busy) return;
+
+    // If ^ JUMP is armed and user clicks Row 01, bridge Row 02 (01 -> 03)
+    if (selectedTool === 'BYPASS_LOCK' && rowIndex === 1) {
+      toggleJumpBridge(true);
+      return;
+    }
+
+    clearRunFeedback();
+    playSound('playKeyClick');
+
+    let nextLane: Route;
+    let nextTag: RowPatchTag = rowTags[rowIndex];
+
+    if (selectedTool === 'REDIRECT_RIGHT') {
+      nextLane = 'B';
+      nextTag = 'SHIFT';
+      setSelectedTool(null);
+    } else if (selectedTool === 'INVERT_GATE') {
+      nextLane = flipRoute(gates[rowIndex]);
+      nextTag = 'FLIP';
+      setSelectedTool(null);
+    } else {
+      nextLane = flipRoute(gates[rowIndex]);
+      nextTag = nextLane === 'B' ? 'SHIFT' : null;
+    }
+
+    setGates((prev) => ({ ...prev, [rowIndex]: nextLane }));
+    setRowTags((prev) => ({ ...prev, [rowIndex]: nextTag }));
+
+    if (rowIndex === 1) {
+      if (nextLane === 'B') {
+        setPolyMessage(t(copy.polyInterferenceEn[0], copy.polyInterferenceZh[0]));
+        setPolyAlert('notice');
+      } else {
+        setPolyMessage(t(copy.rows[1].polyQuipEn ?? '', copy.rows[1].polyQuipZh ?? ''));
+        setPolyAlert('idle');
+      }
+    }
+  }
+
+  function handleLockRowClick() {
+    if (busy) return;
+    if (selectedTool === 'BYPASS_LOCK') {
+      toggleJumpBridge(true);
+      return;
+    }
+    triggerPolyLockSnapback();
+  }
+
+  function computeTrace(): {
+    steps: TraceStep[];
+    finalRoute: Route;
+    interceptRow: 2 | 3 | null;
+  } {
+    const steps: TraceStep[] = [];
+
+    // Row 00: INGEST [80-404]
+    let lane: Route = gates[0];
+    steps.push({ row: 0, lane });
+
+    // Row 01: APT_304 -> SEAL (or LEAK when switched right)
+    lane = gates[1];
+    steps.push({ row: 1, lane });
+
+    // Row 02: [COMPLIANCE LOCK]
+    let interceptRow: 2 | 3 | null = null;
+    if (lane === 'B') {
+      if (jumpBridged) {
+        steps.push({ row: 2, lane: 'B', jumped: true });
+      } else {
+        lane = 'A';
+        interceptRow = 2;
+        steps.push({ row: 2, lane: 'A', deflected: true });
+      }
+    } else {
+      steps.push({ row: 2, lane: 'A' });
+    }
+
+    // Row 03: SCRUB 80-11-14 -> +2 CR
+    // Downstream scrub gate: if packet is on LEAK ('B') and gate is 'A', scrubs it back to SEAL ('A').
+    // Cannot conjure LEAK from SEAL if packet was already on SEAL.
+    if (lane === 'B' && gates[3] === 'A') {
+      lane = 'A';
+      interceptRow = 3;
+      steps.push({ row: 3, lane: 'A', scrubbed: true });
+    } else {
+      steps.push({ row: 3, lane });
+    }
+
+    // Row 04: EXIT -> [SEAL | LEAK]
+    steps.push({ row: 4, lane });
+
+    return { steps, finalRoute: lane, interceptRow };
+  }
+
+  function commitRoute(route: Route) {
+    const feedback =
+      route === 'A'
+        ? t(copy.outcomeSealAEn, copy.outcomeSealAZh)
+        : t(copy.outcomeLeakBEn, copy.outcomeLeakBZh);
+    setLocalResult(route);
+    setInterceptedAt(null);
+    setPolyMessage(feedback);
+    setPolyAlert(route === 'B' ? 'bypass' : 'idle');
+    playSound(route === 'A' ? 'playOsBootBeep' : 'playGlitch');
+    onResolveRoute?.(route, feedback);
+  }
+
+  function handleRun() {
+    if (busy) return;
+    clearTimers();
+    clearRunFeedback();
+    setSelectedTool(null);
+    setRunning(true);
+
+    const { steps, finalRoute, interceptRow } = computeTrace();
+
+    steps.forEach((step, idx) => {
+      schedule(() => {
+        setActiveRow(step.row);
+        setTraceSteps((prev) => [...prev, step]);
+
+        if (step.row === 0) {
+          playSound('playOsBootBeep');
+        } else if (step.deflected) {
+          playSound('playGlitch');
+          setLockRelockedFlash(true);
+          setPolyMessage(t(copy.polyInterferenceEn[1], copy.polyInterferenceZh[1]));
+          setPolyAlert('lock');
+          schedule(() => setLockRelockedFlash(false), 500);
+        } else if (step.jumped) {
+          playSound('playOsBootBeep');
+          setPolyMessage(t(copy.polyInterferenceEn[2], copy.polyInterferenceZh[2]));
+          setPolyAlert('bypass');
+        } else if (step.scrubbed) {
+          playSound('playGlitch');
+          setPolyMessage(
+            t(
+              'Poly: Row 03 scrub gate returned packet to SEAL_VAULT.',
+              'Poly：第 03 行抹除闸门已将数据包拨回封存轨道。'
+            )
+          );
+          setPolyAlert('notice');
+        } else {
+          playSound('playKeyClick');
+        }
+      }, idx * STEP_MS);
+    });
+
+    schedule(() => {
+      setRunning(false);
+      setActiveRow(null);
+
+      // If player routed right and got deflected at Row 02 or scrubbed at Row 03,
+      // show the interception clearly without permanently locking them out of LEAK.
+      if (finalRoute === 'A' && interceptRow !== null) {
+        setInterceptedAt(interceptRow);
+        playSound('playGlitch');
+        return;
+      }
+
+      commitRoute(finalRoute);
+    }, (steps.length - 1) * STEP_MS + FINALIZE_DELAY_MS);
+  }
+
+  function handleReset() {
+    if (busy) return;
+    clearTimers();
+    setGates({ 0: 'A', 1: 'A', 3: 'A' });
+    setRowTags({ 0: null, 1: null, 3: null });
+    setJumpBridged(false);
+    setLockTwitching(false);
+    setLockRelockedFlash(false);
+    setSelectedTool(null);
+    clearRunFeedback();
+    setPolyMessage(t(copy.rows[1].polyQuipEn ?? '', copy.rows[1].polyQuipZh ?? ''));
+    setPolyAlert('idle');
     playSound('playKeyClick');
   }
 
-  const arrow = (route: Route) => route === 'A' ? '←' : '→';
+  const getStepForRow = (rowIndex: number): TraceStep | undefined =>
+    displayTrace.find((s) => s.row === rowIndex);
+
+  const exitStep = getStepForRow(4);
+  const resolvedBanner =
+    settled === 'A'
+      ? t(copy.outcomeSealAEn, copy.outcomeSealAZh)
+      : settled === 'B'
+        ? t(copy.outcomeLeakBEn, copy.outcomeLeakBZh)
+        : null;
+
+  const statusText = running
+    ? t(
+        `TRACING PACKET [80-404] · ROW 0${activeRow ?? 0}`,
+        `正在追踪数据包 [80-404] · 第 0${activeRow ?? 0} 行`
+      )
+    : resolvedBanner ?? polyMessage;
 
   return (
-    <section className="rule-patch" data-testid="rule-patch-app" lang={lang} data-route={settled ?? undefined}>
-      <div className="rule-patch__board" data-destination={destination} data-running={running} data-settled={Boolean(settled)}>
-        <svg className="rule-patch__circuit" viewBox="0 0 600 370" aria-hidden="true">
-          <path className="rule-patch__track rule-patch__track--seal" d="M180 83V339" />
-          <path className="rule-patch__track rule-patch__track--leak" d="M420 83V339" />
-          <path className="rule-patch__wiring" d="M300 22V49L180 83 M300 49L420 83 M180 112Q180 142 300 142Q420 142 420 172 M420 112Q420 142 300 142Q180 142 180 172 M180 239H420" />
-          <path className="rule-patch__bridge-rail" d={`M420 186 ${bridge}`} data-jump={useBridge} />
-          <path className="rule-patch__preview" d={path} />
-          {[83, 172, 278].map(y => (
-            <g key={y} className="rule-patch__rivets">
-              <circle cx={left} cy={y} r="4" />
-              <circle cx={right} cy={y} r="4" />
-            </g>
-          ))}
-          <circle className="rule-patch__socket rule-patch__socket--seal" cx={left} cy="339" r="8" />
-          <circle className="rule-patch__socket rule-patch__socket--leak" cx={right} cy="339" r="8" />
-          {running ? (
-            <circle className="rule-patch__orb" r="7">
-              <animateMotion path={path} dur={`${pulseDuration}ms`} fill="freeze" />
-            </circle>
-          ) : (
-            <circle className="rule-patch__orb" r="7" cx={settled ? railX(destination) : gateX} cy={settled ? 339 : 22} />
-          )}
-        </svg>
-
-        <span className="rule-patch__packet">80-404</span>
-        <span className="rule-patch__label rule-patch__label--intake">{t('Intake', '接收')}</span>
-        <button className="rule-patch__gate rule-patch__gate--intake" type="button" disabled={busy}
-          aria-label={t('Flip intake', '反转接收闸门')} aria-pressed={intake === 'B'} onClick={() => {
-            setIntake(otherLane(intake));
-            setResult(null);
-            playSound('playKeyClick');
-          }}>{arrow(visualIntake)}</button>
-        <span className="rule-patch__label rule-patch__label--address">{t('Apt. 304', '304 室')}</span>
-        <button className="rule-patch__gate rule-patch__gate--address" type="button" disabled={busy}
-          aria-label={t('Flip address gate', '反转地址闸门')} aria-pressed={crossed} onClick={() => {
-            setCrossed(!crossed);
-            setResult(null);
-            playSound('playKeyClick');
-          }}>{arrow(visualIncoming)}</button>
-
-        <button className="rule-patch__sticker" type="button" disabled={busy}
-          aria-label={t('Peel Poly’s sticker', '揭开 Poly 的贴纸')} aria-pressed={peeled}
-          data-peeled={peeled} data-fresh={polyCue === 'replace'} onClick={peelSticker}>
-          <svg viewBox="0 0 32 32" aria-hidden="true">
-            <circle cx="11" cy="11" r="2" /><circle cx="21" cy="11" r="2" />
-            <path d="M8 19Q16 28 24 19" fill="none" stroke="currentColor" strokeWidth="2.4" />
-          </svg>
-        </button>
-        <button className="rule-patch__jump" type="button" disabled={busy}
-          aria-pressed={useBridge} onClick={() => {
-            setJump(!jump);
-            setResult(null);
-            playSound('playKeyClick');
-          }}>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 18h4v-5a5 5 0 0 1 10 0v5h4M18 15l3 3-3 3" />
-          </svg>
-          {t('JUMP', '跳过')}
-        </button>
-        <span className="rule-patch__poly" role="status">{line}</span>
-
-        <div className="rule-patch__port rule-patch__port--seal" data-selected={destination === 'A'}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V7a5 5 0 0 1 10 0v4M5 11h14v10H5zM12 14v4" /></svg>
-          {t('SEAL', '封存')}
+    <section
+      className="rule-patch"
+      data-testid="rule-patch-app"
+      lang={lang}
+      data-route={settled ?? undefined}
+      data-running={running}
+    >
+      {/* Top Hardware Chassis Header + Patch Module Rack */}
+      <header className="rp-header">
+        <div className="rp-header__id">
+          <div className="rp-header__top">
+            <span className="rp-packet-badge">80-404</span>
+            <span className="rp-packet-title">
+              {t(copy.packetLabelEn, copy.packetLabelZh)}
+            </span>
+          </div>
+          <div className="rp-header__sub">
+            {t(copy.headerBannerEn, copy.headerBannerZh)}
+          </div>
         </div>
-        <div className="rule-patch__port rule-patch__port--leak" data-selected={destination === 'B'}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12q10-14 20 0Q12 26 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
-          {t('LEAK', '外泄')}
+
+        <div
+          className="rp-rack"
+          role="toolbar"
+          aria-label={t('Patch modules', '补丁模块')}
+        >
+          <span className="rp-rack__label">{t('PATCHES', '跳线模块')}</span>
+          {copy.patchTools.map((tool) => {
+            const active = selectedTool === tool.id;
+            const isJump = tool.id === 'BYPASS_LOCK';
+            return (
+              <button
+                key={tool.id}
+                type="button"
+                className={`rp-tool ${active ? 'rp-tool--armed' : ''} ${
+                  isJump ? 'rp-tool--jump' : ''
+                }`}
+                disabled={busy}
+                aria-pressed={active}
+                title={t(tool.descEn, tool.descZh)}
+                onClick={() => {
+                  playSound('playKeyClick');
+                  setSelectedTool((prev) => (prev === tool.id ? null : tool.id));
+                }}
+              >
+                <span className="rp-led" aria-hidden="true" />
+                <span className="rp-tool__code">
+                  {t(tool.labelEn, tool.labelZh)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </header>
+
+      {/* Main 5-Line Institutional CRT Patchbay */}
+      <div
+        className="rp-board"
+        data-tool={selectedTool ?? 'none'}
+        data-jump={displayJump}
+      >
+        {/* Column Header */}
+        <div className="rp-board__head" aria-hidden="true">
+          <span className="rp-col-label">
+            {t('LINE · MACRO INSTRUCTION', '行号 · 路由指令')}
+          </span>
+          <div className="rp-matrix-head">
+            <span className="rp-rail-title rp-rail-title--seal">
+              ■ {t('SEAL', '封存')}
+            </span>
+            <span className="rp-rail-title rp-rail-title--gate">
+              {t('GATE / JUMPER', '闸门 / 跳线')}
+            </span>
+            <span className="rp-rail-title rp-rail-title--leak">
+              {t('LEAK', '外泄')} ■
+            </span>
+          </div>
+        </div>
+
+        {/* 5 Patchbay Rows (00..04) */}
+        <div className="rp-rows">
+          {copy.rows.map((row) => {
+            const step = getStepForRow(row.rowIndex);
+            const isActive = activeRow === row.rowIndex;
+            const isLockRow = row.rowIndex === 2;
+            const isExitRow = row.rowIndex === 4;
+            const isGateRow =
+              row.rowIndex === 0 || row.rowIndex === 1 || row.rowIndex === 3;
+
+            const gateLane: Route | null = isGateRow
+              ? displayGates[row.rowIndex as 0 | 1 | 3]
+              : isLockRow
+                ? 'A'
+                : null;
+
+            const rowTag = isGateRow
+              ? rowTags[row.rowIndex as 0 | 1 | 3]
+              : null;
+
+            const sealLit = step?.lane === 'A';
+            const leakLit = step?.lane === 'B';
+            const packetOnSeal =
+              (isActive && step?.lane === 'A') ||
+              (!running && isExitRow && exitStep?.lane === 'A');
+            const packetOnLeak =
+              (isActive && step?.lane === 'B') ||
+              (!running && isExitRow && exitStep?.lane === 'B');
+
+            const isToolTarget =
+              !busy &&
+              ((selectedTool === 'BYPASS_LOCK' && (isLockRow || row.rowIndex === 1)) ||
+                ((selectedTool === 'REDIRECT_RIGHT' ||
+                  selectedTool === 'INVERT_GATE') &&
+                  isGateRow));
+
+            return (
+              <div
+                key={row.rowIndex}
+                className={[
+                  'rp-row',
+                  isLockRow ? 'rp-row--lock' : '',
+                  isExitRow ? 'rp-row--exit' : '',
+                  isActive ? 'rp-row--active' : '',
+                  step?.deflected ? 'rp-row--deflected' : '',
+                  step?.jumped ? 'rp-row--jumped' : '',
+                  isToolTarget ? 'rp-row--target' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                data-row={row.rowIndex}
+                onClick={
+                  isToolTarget
+                    ? () => {
+                        if (isLockRow) {
+                          handleLockRowClick();
+                        } else if (isGateRow) {
+                          handlePatchableRowAction(row.rowIndex as 0 | 1 | 3);
+                        }
+                      }
+                    : undefined
+                }
+              >
+                {/* Left: Status LED + Macro Code */}
+                <div className="rp-row__code">
+                  <span
+                    className={[
+                      'rp-row__led',
+                      sealLit ? 'rp-row__led--seal' : '',
+                      leakLit ? 'rp-row__led--leak' : '',
+                      step?.deflected ? 'rp-row__led--alert' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    aria-hidden="true"
+                  />
+                  <span className="rp-row__text">
+                    {t(row.codeEn, row.codeZh)}
+                  </span>
+
+                  {isGateRow && gateLane === 'B' && (
+                    <span className="rp-inline-tag rp-inline-tag--leak">
+                      {rowTag === 'FLIP'
+                        ? t('<> RIGHT', '<> 右轨')
+                        : t('>> RIGHT', '>> 右轨')}
+                    </span>
+                  )}
+
+                  {isLockRow && displayJump && (
+                    <span className="rp-inline-tag rp-inline-tag--jump">
+                      {t('^ JUMPED 01→03', '^ 已跨过 01→03')}
+                    </span>
+                  )}
+
+                  {isLockRow && !displayJump && (lockRelockedFlash || step?.deflected) && (
+                    <span className="rp-inline-tag rp-inline-tag--alert">
+                      {t('POLY LOCK', 'POLY 锁止')}
+                    </span>
+                  )}
+                </div>
+
+                {/* Right: Two Vertical Bus Rails + Tactile Gate / Jumper Bay */}
+                <div className="rp-matrix">
+                  {/* LEFT RAIL: SEAL */}
+                  <div
+                    className={`rp-rail rp-rail--seal ${
+                      sealLit ? 'rp-rail--lit' : ''
+                    }`}
+                  >
+                    <span className="rp-rail__line" aria-hidden="true" />
+                    <span className="rp-rail__node" aria-hidden="true" />
+                    {packetOnSeal && (
+                      <span className="rp-packet-dot rp-packet-dot--seal">
+                        80-404
+                      </span>
+                    )}
+                  </div>
+
+                  {/* CENTER: GATE SWITCH / LOCK + JUMPER / EXIT PORTS */}
+                  <div className="rp-bay">
+                    {isGateRow && gateLane && (
+                      <div className="rp-gate-wrap" data-lane={gateLane}>
+                        <span
+                          className={`rp-tap rp-tap--left ${
+                            gateLane === 'A' ? 'rp-tap--on' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <button
+                          type="button"
+                          className={`rp-switch ${
+                            gateLane === 'B'
+                              ? 'rp-switch--right'
+                              : 'rp-switch--left'
+                          }`}
+                          disabled={busy}
+                          aria-pressed={gateLane === 'B'}
+                          aria-label={t(
+                            `Toggle row 0${row.rowIndex} gate`,
+                            `切换第 0${row.rowIndex} 行闸门`
+                          )}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handlePatchableRowAction(row.rowIndex as 0 | 1 | 3);
+                          }}
+                        >
+                          <span className="rp-switch__dir">
+                            {gateLane === 'A' ? '<<' : '>>'}
+                          </span>
+                          <span className="rp-switch__lbl">
+                            {gateLane === 'A'
+                              ? t('SEAL', '封存')
+                              : t('LEAK', '外泄')}
+                          </span>
+                        </button>
+                        <span
+                          className={`rp-tap rp-tap--right ${
+                            gateLane === 'B' ? 'rp-tap--on' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </div>
+                    )}
+
+                    {isLockRow && (
+                      <div className="rp-lock-wrap">
+                        <span
+                          className={`rp-tap rp-tap--left ${
+                            !displayJump ? 'rp-tap--on' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <button
+                          type="button"
+                          className={`rp-lock-btn ${
+                            lockTwitching ? 'rp-lock-btn--twitch' : ''
+                          } ${lockRelockedFlash ? 'rp-lock-btn--snap' : ''} ${
+                            displayJump ? 'rp-lock-btn--bypassed' : ''
+                          }`}
+                          disabled={busy}
+                          aria-label={t(
+                            'Compliance lock on row 02',
+                            '第 02 行合规宏锁'
+                          )}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleLockRowClick();
+                          }}
+                        >
+                          {lockTwitching
+                            ? '>> ?'
+                            : t('LOCK <<', '锁止 <<')}
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`rp-jump-socket ${
+                            displayJump ? 'rp-jump-socket--installed' : ''
+                          } ${
+                            selectedTool === 'BYPASS_LOCK' && !busy
+                              ? 'rp-jump-socket--armed'
+                              : ''
+                          }`}
+                          disabled={busy}
+                          aria-pressed={displayJump}
+                          aria-label={t(
+                            'Attach ^ JUMP bridge over row 02',
+                            '在第 02 行安装 ^ 越过跳线'
+                          )}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleJumpBridge(false);
+                          }}
+                        >
+                          {displayJump
+                            ? t('^ JUMP ON', '^ 已跨接')
+                            : t('+ ^ JUMP', '+ ^ 越过')}
+                        </button>
+                        <span
+                          className={`rp-tap rp-tap--right ${
+                            displayJump ? 'rp-tap--jump' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </div>
+                    )}
+
+                    {isExitRow && (
+                      <div className="rp-exit-ports">
+                        <div
+                          className={`rp-port rp-port--seal ${
+                            exitStep?.lane === 'A' ? 'rp-port--active' : ''
+                          }`}
+                          data-selected={exitStep?.lane === 'A'}
+                        >
+                          <span className="rp-port__led" aria-hidden="true" />
+                          <span>{t(copy.leftPortLabelEn, copy.leftPortLabelZh)}</span>
+                        </div>
+                        <div
+                          className={`rp-port rp-port--leak ${
+                            exitStep?.lane === 'B' ? 'rp-port--active' : ''
+                          }`}
+                          data-selected={exitStep?.lane === 'B'}
+                        >
+                          <span className="rp-port__led" aria-hidden="true" />
+                          <span>{t(copy.rightPortLabelEn, copy.rightPortLabelZh)}</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* RIGHT RAIL: LEAK */}
+                  <div
+                    className={`rp-rail rp-rail--leak ${
+                      leakLit ? 'rp-rail--lit' : ''
+                    } ${isLockRow && displayJump ? 'rp-rail--bridged' : ''} ${
+                      isLockRow && !displayJump ? 'rp-rail--blocked' : ''
+                    }`}
+                  >
+                    <span className="rp-rail__line" aria-hidden="true" />
+                    {isLockRow && displayJump && (
+                      <span
+                        className={`rp-bridge-arc ${
+                          step?.jumped ? 'rp-bridge-arc--lit' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="rp-rail__node" aria-hidden="true" />
+                    {packetOnLeak && (
+                      <span className="rp-packet-dot rp-packet-dot--leak">
+                        80-404
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
-      <footer className="rule-patch__controls">
-        <button className="rule-patch__reset" type="button" disabled={busy} aria-label={t('Reset', '重置')} onClick={reset}>↺</button>
-        <button className="rule-patch__run" type="button" disabled={resolvedRoute ? !onClose : running || (peeled && !replaced)}
-          onClick={resolvedRoute ? onClose : runPulse}>
-          {resolvedRoute ? t('CLOSE', '关闭') : running ? t('RUNNING', '运行中') : t('▶ RUN', '▶ 运行')}
-        </button>
+
+      {/* Bottom Deadpan Poly Compliance Toast + Tactile Controls */}
+      <footer className="rp-footer">
+        <div
+          className={`rp-poly-toast rp-poly-toast--${polyAlert}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="rp-poly-toast__badge">[MACRO_GUARD · POLY v1.4]</span>
+          <span className="rp-poly-toast__msg">{statusText}</span>
+        </div>
+
+        <div className="rp-controls">
+          <button
+            type="button"
+            className="rp-btn rp-btn--reset"
+            disabled={busy}
+            onClick={handleReset}
+          >
+            {t('↺ RESET', '↺ 重置')}
+          </button>
+
+          {interceptedAt !== null && !settled && !running && (
+            <button
+              type="button"
+              className="rp-btn rp-btn--seal"
+              onClick={() => commitRoute('A')}
+            >
+              {t('ACCEPT SEAL', '确认封存')}
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={`rp-btn rp-btn--run ${
+              settled ? 'rp-btn--close' : ''
+            }`}
+            disabled={settled ? !onClose : running}
+            onClick={settled ? onClose : handleRun}
+          >
+            {settled
+              ? t('CLOSE', '关闭')
+              : running
+                ? t('TRACING...', '追踪中...')
+                : t('▶ RUN', '▶ 运行')}
+          </button>
+        </div>
       </footer>
     </section>
   );

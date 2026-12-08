@@ -336,8 +336,10 @@ function createTissueMaterials(): TissueMaterials {
     const roughnessMap = new THREE.CanvasTexture(rough);
     map.colorSpace = THREE.SRGBColorSpace;
     for (const texture of [map, roughnessMap]) {
-      texture.magFilter = texture.minFilter = THREE.NearestFilter;
-      texture.generateMipmaps = false;
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      texture.magFilter = texture.minFilter = THREE.LinearFilter;
+      texture.generateMipmaps = true;
     }
     const finish = {
       map, roughnessMap, roughness: Math.min(1, roughness * 1.5), flatShading: false,
@@ -346,9 +348,11 @@ function createTissueMaterials(): TissueMaterials {
     };
     if (kind === 'bone' || kind === 'root' || kind === 'corolla') return new THREE.MeshStandardMaterial(finish);
     return new THREE.MeshPhysicalMaterial({
-      ...finish, clearcoat: kind === 'fascia' ? 0.64 : 0.24,
-      clearcoatRoughness: 0.25, transparent: kind === 'petal', opacity: kind === 'petal' ? 0.83 : 1, depthWrite: kind !== 'petal', forceSinglePass: kind === 'petal',
-      sheen: kind === 'velvet' ? 0.85 : 0, sheenColor: new THREE.Color(edge),
+      ...finish,
+      roughness: kind === 'fascia' ? 0.58 : finish.roughness,
+      clearcoat: kind === 'fascia' ? 0.22 : 0.14,
+      clearcoatRoughness: 0.54, transparent: kind === 'petal', opacity: kind === 'petal' ? 0.83 : 1, depthWrite: kind !== 'petal', forceSinglePass: kind === 'petal',
+      sheen: kind === 'velvet' ? 0.82 : kind === 'fascia' ? 0.38 : 0, sheenColor: new THREE.Color(edge),
     });
   };
   return {
@@ -371,25 +375,53 @@ function useTissueMaterials() {
 
 function strandGeometry({ points, radius, ribs = 0 }: Strand) {
   const curve = new THREE.CatmullRomCurve3(points.map(point => new THREE.Vector3(...point)));
-  const segments = Math.max(16, points.length * 7, ribs * 4);
-  const radialSegments = 7;
+  const curveLen = Math.max(0.05, curve.getLength());
+  const segments = Math.max(18, points.length * 7, ribs * 4);
+  const radialSegments = 8;
   const geometry = new THREE.TubeGeometry(curve, segments, radius, radialSegments, false);
   const position = geometry.attributes.position;
   const normals = geometry.attributes.normal;
+  const uv = geometry.attributes.uv;
   const center = new THREE.Vector3();
+  const uvScale = clamp(curveLen * 2.2, 0.75, 2.8);
   for (let ring = 0; ring <= segments; ring++) {
     const u = ring / segments;
     curve.getPointAt(u, center);
-    const taper = 0.2 + 0.8 * Math.pow(1 - u, 0.46) + 0.16 * Math.sin(u * 19);
-    const rib = ribs ? (0.8 + 0.3 * Math.pow(0.5 + 0.5 * Math.cos(u * Math.PI * 2 * ribs), 2)) : 1;
+    // Smooth organic root flare at u=0, natural slender taper, and closed pointed tip at u=1
+    const rootFlare = 1 + 0.26 * Math.pow(1 - u, 4);
+    const bodyTaper = 0.24 + 0.76 * Math.pow(1 - u, 0.62);
+    const tipClose = 1 - smoothstep(u, 0.84, 1.0);
+    const swell = 1 + 0.08 * Math.sin(u * 13);
+    const rib = ribs ? (0.86 + 0.22 * Math.pow(0.5 + 0.5 * Math.cos(u * TAU * ribs), 2)) : 1;
+    const baseWidth = Math.max(0.00035, radius * rootFlare * bodyTaper * tipClose * swell * rib);
     for (let spoke = 0; spoke <= radialSegments; spoke++) {
       const i = ring * (radialSegments + 1) + spoke;
-      const width = radius * taper * rib * (1 + 0.16 * Math.sin(spoke * 0.9 + u * 13));
-      position.setXYZ(i, center.x + normals.getX(i) * width,
-        center.y + normals.getY(i) * width, center.z + normals.getZ(i) * width);
+      const angle = (TAU * (spoke % radialSegments)) / radialSegments;
+      const organicCross = 1 + 0.08 * Math.sin(angle * 2 + u * 9);
+      const width = u >= 0.999 ? 0.00025 : baseWidth * organicCross;
+      position.setXYZ(
+        i,
+        center.x + normals.getX(i) * width,
+        center.y + normals.getY(i) * width,
+        center.z + normals.getZ(i) * width,
+      );
+      uv.setXY(i, u * uvScale, spoke / radialSegments);
     }
   }
   geometry.computeVertexNormals();
+  // Weld UV seam normals so specular highlights wrap seamlessly around the tendril
+  const nAttr = geometry.attributes.normal;
+  for (let ring = 0; ring <= segments; ring++) {
+    const first = ring * (radialSegments + 1);
+    const last = first + radialSegments;
+    center.set(
+      nAttr.getX(first) + nAttr.getX(last),
+      nAttr.getY(first) + nAttr.getY(last),
+      nAttr.getZ(first) + nAttr.getZ(last),
+    ).normalize();
+    nAttr.setXYZ(first, center.x, center.y, center.z);
+    nAttr.setXYZ(last, center.x, center.y, center.z);
+  }
   return geometry;
 }
 
@@ -405,17 +437,21 @@ function Tendons({ strands, materials, phase = 0 }: {
     const batches = new Map<Tissue, { geometry: THREE.BufferGeometry; samples: THREE.Vector3[]; reach: number }[]>();
     strands.forEach((strand, index) => {
       const geometry = strandGeometry(strand);
-      const uv = geometry.attributes.uv;
-      const wave = new Float32Array(uv.count * 3);
-      for (let i = 0; i < uv.count; i++) {
-        const u = uv.getX(i);
-        wave[i * 3] = Math.sin(Math.PI * u) * strand.radius * 0.15;
-        wave[i * 3 + 1] = -u * 9 + index + phase;
-        wave[i * 3 + 2] = 4 * u * (1 - u);
+      const posCount = geometry.attributes.position.count;
+      const radialSegments = 8;
+      const ringSize = radialSegments + 1;
+      const segments = Math.max(1, Math.round(posCount / ringSize) - 1);
+      const wave = new Float32Array(posCount * 3);
+      for (let i = 0; i < posCount; i++) {
+        const u = clamp(Math.floor(i / ringSize) / segments, 0, 1);
+        // Anchored at root (u=0) with subtle breathing along length
+        wave[i * 3] = Math.sin(Math.PI * u) * strand.radius * 0.085;
+        wave[i * 3 + 1] = -u * 6.5 + index + phase;
+        wave[i * 3 + 2] = 3.2 * u * (1 - u * 0.65);
       }
-      geometry.setAttribute('wave', new THREE.BufferAttribute(wave, 2));
+      geometry.setAttribute('wave', new THREE.BufferAttribute(wave, 3));
       const samples = strand.points.slice(1).map(point => new THREE.Vector3(...point));
-      const reach = clamp(samples[0].distanceTo(samples[samples.length - 1]) * .24, .008, .078);
+      const reach = clamp(samples[0].distanceTo(samples[samples.length - 1]) * .16, .006, .052);
       const strandPart = { geometry, samples, reach };
       const batch = batches.get(strand.material);
       if (batch) batch.push(strandPart);
@@ -449,15 +485,20 @@ function Tendons({ strands, materials, phase = 0 }: {
     const root = group.current;
     const now = clock.elapsedTime;
     const dt = now - lastPulse.current;
-    if (!root || dt < 1 / 28) return;
+    if (!root) return;
+    if (dt < 0) {
+      lastPulse.current = now;
+      return;
+    }
+    if (dt < 1 / 28) return;
     lastPulse.current = now;
     const { point, closest, target, inverse } = scratch;
-    const t = now * 1.75;
+    const t = now * 1.15;
     const bloom = pointer.bloom;
     const step = Math.min(dt, .075);
     root.updateWorldMatrix(true, false);
     if (pointer.active) inverse.copy(root.matrixWorld).invert();
-    const curlTime = t * (bloom ? 1.5 : 4);
+    const curlTime = t * (bloom ? 1.1 : 1.8);
     for (const { geometry, rest, wave, runs } of meshes) {
       const position = geometry.attributes.position;
       const normals = geometry.attributes.normal.array as Float32Array;
@@ -468,20 +509,20 @@ function Tendons({ strands, materials, phase = 0 }: {
         if (pointer.active) {
           for (const sample of run.samples) {
             point.copy(sample).applyMatrix4(root.matrixWorld);
-            const proximity = pointerProximity(pointer, point, .23);
+            const proximity = pointerProximity(pointer, point, .21);
             if (proximity <= strength) continue;
             strength = proximity;
             pointer.ray.closestPointToPoint(point, closest).applyMatrix4(inverse);
-            target.subVectors(closest, sample).multiplyScalar(1 / Math.max(.035, target.length()));
+            target.subVectors(closest, sample).multiplyScalar(1 / Math.max(.04, target.length()));
           }
         }
-        const near = strength > .12;
+        const near = strength > .14;
         run.age = near && !run.near ? 0 : run.age + step;
         run.near = near;
-        const whip = 1 + .8 * (1 - smoothstep(run.age, .05, .26));
-        target.multiplyScalar(run.reach * strength * (bloom ? 1 : -.76 * whip));
-        run.bend.lerp(target, 1 - Math.exp(-step * (near ? bloom ? 3.2 : 15 : 4.2)));
-        const curl = .84 + .16 * Math.sin(curlTime + run.start);
+        const whip = 1 + .35 * (1 - smoothstep(run.age, .06, .34));
+        target.multiplyScalar(run.reach * strength * (bloom ? .85 : -.62 * whip));
+        run.bend.lerp(target, 1 - Math.exp(-step * (near ? bloom ? 2.6 : 7.5 : 3.0)));
+        const curl = .90 + .10 * Math.sin(curlTime + run.start);
         for (let i = run.start; i < run.end; i++) {
           const pulse = Math.sin(t + wave[i * 3 + 1]) * wave[i * 3];
           const flex = wave[i * 3 + 2] * curl;
@@ -555,8 +596,8 @@ function FasciaMembrane({ materials }: { materials: TissueMaterials }) {
       const v = uv.getY(i);
       const fold = Math.sin(Math.PI * u) ** 2;
       const roll = 0.5 + 0.5 * Math.cos(u * 6 * Math.PI + 0.5);
-      const across = -0.835 + u * (0.28 - 0.08 * v);
-      const topStart = 0.44 + 0.10 * u + 0.03 * Math.sin(u * 22);
+      const across = -0.835 + u * (0.24 - 0.06 * v);
+      const topStart = 0.48 + 0.08 * u + 0.024 * Math.sin(u * 22);
       if (v < 0.61) {
         const amount = v / 0.61;
         vertices.setXYZ(i, across,
@@ -797,16 +838,16 @@ const crtRoots: Strand[] = [
 ];
 
 const deskRoots: Strand[] = [
-  { points: [[-0.83, 0.699, 0.586], [-0.831, 0.74, 0.655], [-0.804, 0.765, 0.633],
-    [-0.718, 0.766, 0.578], [-0.623, 0.765, 0.589], [-0.56, 0.763, 0.626],
-    [-0.382, 0.763, 0.626]], radius: 0.025, material: 'root', ribs: 22 },
-  { points: [[-0.718, 0.766, 0.578], [-0.73, 0.778, 0.497], [-0.71, 0.80, 0.437],
-    [-0.747, 0.839, 0.447]], radius: 0.016, material: 'velvet', ribs: 10 },
-  { points: [[-0.56, 0.763, 0.626], [-0.535, 0.754, 0.651], [-0.482, 0.717, 0.653],
-    [-0.413, 0.711, 0.651]], radius: 0.013, material: 'velvet', ribs: 8 },
-  { points: [[-0.382, 0.763, 0.626], [-0.04, 0.755, 0.646], [0.35, 0.761, 0.64],
-    [0.64, 0.756, 0.655], [0.81, 0.783, 0.662], [0.90, 0.821, 0.622],
-    [1.043, 0.835, 0.557]], radius: .014, material: 'root', ribs: 33 },
+  { points: [[-0.83, 0.699, 0.592], [-0.831, 0.74, 0.655], [-0.804, 0.764, 0.635],
+    [-0.728, 0.764, 0.618], [-0.642, 0.763, 0.625], [-0.56, 0.761, 0.636],
+    [-0.382, 0.761, 0.640]], radius: 0.022, material: 'root', ribs: 22 },
+  { points: [[-0.728, 0.764, 0.618], [-0.745, 0.778, 0.515], [-0.735, 0.80, 0.452],
+    [-0.755, 0.839, 0.458]], radius: 0.015, material: 'velvet', ribs: 10 },
+  { points: [[-0.56, 0.761, 0.636], [-0.535, 0.754, 0.653], [-0.482, 0.717, 0.655],
+    [-0.413, 0.711, 0.653]], radius: 0.012, material: 'velvet', ribs: 8 },
+  { points: [[-0.382, 0.761, 0.640], [-0.04, 0.755, 0.650], [0.35, 0.759, 0.648],
+    [0.64, 0.756, 0.655], [0.81, 0.783, 0.660], [0.90, 0.818, 0.620],
+    [1.043, 0.832, 0.557]], radius: .013, material: 'root', ribs: 30 },
 ];
 
 type BloomSpecies = 'calyx' | 'orchid' | 'mug';
@@ -1862,6 +1903,15 @@ const bloomFlankColonies: Colony[] = [
     flower: { rotation: [1.33, .24, .39], size: .232 } },
   { anchor: [1.53, .73, -1.49], tip: [1.42, .89, -1.35], radius: .073,
     flower: { rotation: [1.21, .35, -.33], size: .159 } },
+  // Left & right side-room wall blooms (multi-scale room engulfment)
+  { anchor: [-2.22, 1.72, -.72], tip: [-1.96, 1.80, -.58], radius: .108,
+    flower: { rotation: [1.18, -.92, -.28], size: .245 } },
+  { anchor: [-2.22, 1.16, -.18], tip: [-2.02, 1.22, -.12], radius: .086,
+    flower: { rotation: [1.05, -1.08, .22], size: .192 } },
+  { anchor: [2.32, 1.68, -.68], tip: [2.04, 1.76, -.54], radius: .112,
+    flower: { rotation: [1.22, .94, .28], size: .252 } },
+  { anchor: [2.32, 1.08, -.16], tip: [2.08, 1.16, -.08], radius: .088,
+    flower: { rotation: [1.08, 1.06, -.24], size: .196 } },
 ];
 const bloomColonies = [...colonies, ...bloomFlankColonies];
 
@@ -2221,12 +2271,12 @@ function peripheryMaterial<T extends THREE.MeshStandardMaterial>(
         attribute float flex;
       ` + shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
-        float breath = sin(peripheryTime * 1.32 + position.x * 1.7);
-        float wave = sin(peripheryTime * 3.1 - position.y * 9.0 + position.x * 2.3);
-        transformed.x += flex * (0.009 * breath + 0.005 * wave);
-        transformed.y += flex * 0.004 * wave;
-        transformed.z += flex * (0.023 * breath + 0.010 * wave);
-        transformed += normal * (0.005 * flex * wave);
+        float breath = sin(peripheryTime * 0.95 + position.x * 1.5);
+        float wave = sin(peripheryTime * 2.1 - position.y * 7.5 + position.x * 1.9);
+        transformed.x += flex * (0.006 * breath + 0.003 * wave);
+        transformed.y += flex * 0.003 * wave;
+        transformed.z += flex * (0.015 * breath + 0.006 * wave);
+        transformed += normal * (0.0035 * flex * wave);
         vec3 fromRay = position - flexOrigin;
         vec3 bend = fromRay - flexDirection * max(0.0, dot(fromRay, flexDirection));
         float reach = length(bend);
@@ -2302,22 +2352,29 @@ function PeripheryInstances({ batch }: { batch: PeripheryBatch }) {
     renderOrder={batch.behindGlass ? -1 : 0} raycast={noRaycast} castShadow={false} />;
 }
 
-function lowPolyTube(points: Position[], start: number, end: number, sides = 6, segments = 12, ribs = 0) {
+function lowPolyTube(points: Position[], start: number, end: number, sides = 8, segments = 14, ribs = 0, closeTip = true) {
   const path = new THREE.CatmullRomCurve3(points.map(point => new THREE.Vector3(...point)));
+  const curveLen = Math.max(0.1, path.getLength());
   const tube = new THREE.TubeGeometry(path, segments, 1, sides, false);
   const position = tube.attributes.position;
   const normal = tube.attributes.normal;
+  const uv = tube.attributes.uv;
   const center = new THREE.Vector3();
+  const uvScale = clamp(curveLen * 1.4, 0.8, 3.0);
   for (let ring = 0; ring <= segments; ring++) {
     const u = ring / segments;
     path.getPointAt(u, center);
+    const rootFlare = 1 + 0.22 * Math.pow(1 - u, 4);
+    const tipClose = closeTip ? (1 - smoothstep(u, 0.86, 1.0)) : 1;
     for (let spoke = 0; spoke <= sides; spoke++) {
       const i = ring * (sides + 1) + spoke;
       const angle = TAU * (spoke % sides) / sides;
-      const ridge = ribs ? 1 - .20 * (.5 - .5 * Math.cos(TAU * u * ribs)) : 1;
-      const radius = THREE.MathUtils.lerp(start, end, u) * ridge * (1 + .09 * Math.cos(angle * 2 + u * 20));
+      const ridge = ribs ? 1 - .16 * (.5 - .5 * Math.cos(TAU * u * ribs)) : 1;
+      const baseR = THREE.MathUtils.lerp(start, end, Math.pow(u, 0.85)) * rootFlare * tipClose * ridge;
+      const radius = u >= 0.999 && closeTip ? 0.0004 : Math.max(0.0004, baseR * (1 + .07 * Math.cos(angle * 2 + u * 14)));
       position.setXYZ(i, center.x + normal.getX(i) * radius, center.y + normal.getY(i) * radius,
         center.z + normal.getZ(i) * radius);
+      uv.setXY(i, u * uvScale, spoke / sides);
     }
   }
   tube.computeVertexNormals();
@@ -2454,6 +2511,36 @@ function makeRotFascia(runtime: PeripheryRuntime, map: THREE.Texture): Periphery
     }
   });
 
+  // S3-A Left & Right Side-Room Architectural Organisms (wall-clinging tendrils, ribs & ceiling-corner arches)
+  const sideWallContact = (point: THREE.Vector3) =>
+    Math.min(point.x + 2.25, 2.35 - point.x, point.z + 1.78, point.y - 0.08);
+  const sideWallTendrils: Array<{ path: Position[]; r0: number; r1: number; ribs: number; calcified?: boolean }> = [
+    // Left concrete wall (x = -2.25): sweeping decaying tendrils + ceiling-corner arch
+    { path: [[-2.24, 0.18, -0.62], [-2.16, 0.72, -0.52], [-2.06, 1.32, -0.46], [-1.96, 1.88, -0.58], [-1.62, 2.32, -0.82], [-1.18, 2.48, -1.12]], r0: 0.092, r1: 0.012, ribs: 18 },
+    { path: [[-2.24, 0.65, 0.18], [-2.14, 1.08, 0.08], [-2.04, 1.56, -0.06], [-1.86, 1.96, -0.26], [-1.58, 2.18, -0.48]], r0: 0.068, r1: 0.009, ribs: 14 },
+    { path: [[-2.24, 1.48, -0.98], [-2.04, 1.62, -0.78], [-1.86, 1.58, -0.56], [-1.78, 1.36, -0.44]], r0: 0.056, r1: 0.008, ribs: 11, calcified: true },
+    { path: [[-2.24, 1.12, -0.22], [-2.08, 1.24, -0.14], [-1.92, 1.18, -0.04], [-1.86, 0.96, 0.04]], r0: 0.048, r1: 0.007, ribs: 9, calcified: true },
+    // Right concrete wall (x = 2.35): sweeping decaying tendrils + ceiling-corner arch
+    { path: [[2.34, 0.16, -0.72], [2.24, 0.68, -0.60], [2.12, 1.28, -0.52], [1.98, 1.86, -0.64], [1.62, 2.30, -0.88], [1.14, 2.48, -1.18]], r0: 0.095, r1: 0.012, ribs: 18 },
+    { path: [[2.34, 0.58, 0.16], [2.22, 1.04, 0.04], [2.10, 1.52, -0.10], [1.90, 1.92, -0.32], [1.58, 2.16, -0.52]], r0: 0.072, r1: 0.009, ribs: 14 },
+    { path: [[2.34, 1.46, -1.04], [2.12, 1.58, -0.82], [1.92, 1.54, -0.60], [1.84, 1.30, -0.46]], r0: 0.058, r1: 0.008, ribs: 11, calcified: true },
+    { path: [[2.34, 1.02, -0.24], [2.16, 1.14, -0.14], [1.98, 1.08, -0.02], [1.92, 0.84, 0.06]], r0: 0.048, r1: 0.007, ribs: 9, calcified: true },
+  ];
+  for (const { path, r0, r1, ribs, calcified } of sideWallTendrils) {
+    const mid = path[Math.floor(path.length / 2)];
+    if (calcified) {
+      bone.push(bakeOrganicAO(lowPolyTube(path, r0, r1, 7, 26, ribs), mid, sideWallContact, u => u, false));
+    } else {
+      fibers.push(sculptedPart(lowPolyTube(path, r0, r1, 8, 38, ribs), mid, sideWallContact, tension, false));
+      const veinPath = path.map(([x, y, z], j): Position => [
+        x + (x < 0 ? 0.036 : -0.036),
+        y + 0.018 * Math.sin(j * 1.9),
+        z + 0.034,
+      ]);
+      slick.push(sculptedPart(lowPolyTube(veinPath, r0 * 0.34, r1 * 0.5, 6, 32, 7), mid, sideWallContact, tension, false));
+    }
+  }
+
   const standard = (parameters: THREE.MeshStandardMaterialParameters, pulse = false) =>
     peripheryMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, ...parameters }), runtime, pulse, true);
   // Bones share the framing shader but have zero flexibility.
@@ -2518,6 +2605,29 @@ function makeRotPeriphery(runtime: PeripheryRuntime, map: THREE.Texture): Periph
   const wet = standard({ color: '#78323f', roughness: .34, emissive: '#471621', emissiveIntensity: .20, vertexColors: true });
   const microNodules = new THREE.SphereGeometry(1, 6, 4);
   bakeOrganicAO(microNodules, [0, 0, 0], point => (point.y + 1) * .047, (_u, v) => v, false);
+  const wallSacGeo = new THREE.SphereGeometry(1, 10, 7);
+  {
+    const wp = wallSacGeo.attributes.position;
+    for (let i = 0; i < wp.count; i++) {
+      const x = wp.getX(i), y = wp.getY(i), z = wp.getZ(i);
+      const d = 1 + 0.14 * Math.sin(x * 7 + y * 5) + 0.11 * Math.cos(z * 6 - y * 4);
+      wp.setXYZ(i, x * d, y * d * 1.18, z * d);
+    }
+    wallSacGeo.computeVertexNormals();
+    bakeOrganicAO(wallSacGeo, [0, 0, 0], point => (point.y + 1) * .06, (_u, v) => v, false);
+  }
+  const sideWallSacs: Array<{ pos: Position; scale: Position; rot: Position }> = [
+    // Left wall clinging sacs
+    { pos: [-2.19, 1.72, -0.64], scale: [0.095, 0.145, 0.115], rot: [0.18, 0.35, -0.22] },
+    { pos: [-2.21, 1.54, -0.46], scale: [0.068, 0.095, 0.078], rot: [-0.14, 0.2, 0.16] },
+    { pos: [-2.20, 1.18, -0.14], scale: [0.082, 0.12, 0.095], rot: [0.22, -0.18, -0.15] },
+    { pos: [-2.18, 1.98, -1.06], scale: [0.11, 0.16, 0.125], rot: [0.1, 0.45, -0.28] },
+    // Right wall clinging sacs
+    { pos: [2.29, 1.66, -0.68], scale: [0.098, 0.148, 0.118], rot: [0.16, -0.32, 0.24] },
+    { pos: [2.31, 1.48, -0.48], scale: [0.072, 0.098, 0.082], rot: [-0.12, -0.24, -0.18] },
+    { pos: [2.29, 1.10, -0.16], scale: [0.085, 0.125, 0.098], rot: [0.20, 0.16, 0.18] },
+    { pos: [2.28, 1.96, -1.10], scale: [0.115, 0.165, 0.13], rot: [0.14, -0.42, 0.26] },
+  ];
   return [
     ...makeRotFascia(runtime, map),
     { geometry: arch, material: standard({ color: '#b9aa8b', roughness: .84, vertexColors: true }),
@@ -2528,6 +2638,15 @@ function makeRotPeriphery(runtime: PeripheryRuntime, map: THREE.Texture): Periph
       emissive: '#531023', emissiveIntensity: .23, vertexColors: true }), count: 1, pose: poseTrunk, animated: true },
     { geometry: trunkVein, material: standard({ color: '#8f303d', emissive: '#8d2130', emissiveMap: map,
       emissiveIntensity: .48, roughness: .36, vertexColors: true }, true), count: 1, pose: poseTrunk, animated: true },
+    { geometry: wallSacGeo, material: standard({ color: '#6c2934', map, roughness: .38,
+      emissive: '#45121d', emissiveIntensity: .28, vertexColors: true }), count: sideWallSacs.length, animated: true,
+      pose: (object, i, time) => {
+        const sac = sideWallSacs[i];
+        const breath = 1 + 0.032 * Math.sin(time * 1.4 + i * 1.3);
+        object.position.set(...sac.pos);
+        object.rotation.set(...sac.rot);
+        object.scale.set(sac.scale[0] * breath, sac.scale[1] / Math.sqrt(breath), sac.scale[2] * breath);
+      } },
     { geometry: microNodules, material: wet, count: 7,
       pose: (object, i) => {
         const size = .012 + .012 * (.5 + .5 * Math.sin(i * 2.4));
@@ -2600,6 +2719,85 @@ function makeBloomFlanks(runtime: PeripheryRuntime, map: THREE.Texture): Periphe
       veins.push(sculptedPart(lowPolyTube(midrib, .011, .001, 5, 18), [x, y, z], rearContact, petalFlex, true));
     }
   });
+  // S3-B Left & Right Side-Room Floral Canopies, Curling Vine Stalks & Luminescent Veined Petals
+  const sideRoomContact = (point: THREE.Vector3) =>
+    Math.min(point.x + 2.25, 2.35 - point.x, point.z + 1.78, point.y);
+  for (const side of [-1, 1]) {
+    const wallX = side < 0 ? -2.24 : 2.34;
+    const inward = -side;
+    const mainStalk: Position[] = [
+      [wallX, 0.14, -0.58],
+      [wallX + inward * 0.10, 0.68, -0.46],
+      [wallX + inward * 0.18, 1.26, -0.56],
+      [wallX + inward * 0.24, 1.82, -0.70],
+      [wallX + inward * 0.56, 2.24, -0.92],
+      [wallX + inward * 0.96, 2.42, -1.16],
+    ];
+    const frontStalk: Position[] = [
+      [wallX, 0.36, 0.24],
+      [wallX + inward * 0.12, 0.88, 0.12],
+      [wallX + inward * 0.22, 1.44, -0.08],
+      [wallX + inward * 0.34, 1.92, -0.32],
+      [wallX + inward * 0.64, 2.18, -0.56],
+    ];
+    for (const [idx, stalk] of [mainStalk, frontStalk].entries()) {
+      const mid = stalk[2];
+      roots.push(sculptedPart(
+        lowPolyTube(stalk, idx === 0 ? 0.108 : 0.078, 0.014, 9, 42, 9),
+        mid, sideRoomContact, rootFlex, true,
+      ));
+      const spiralVein = stalk.map(([x, y, z], j): Position => [
+        x + inward * (0.048 + 0.018 * Math.cos(j * 1.6)),
+        y + 0.016 * Math.sin(j * 2.1),
+        z + 0.042 * Math.sin(j * 1.4),
+      ]);
+      veins.push(sculptedPart(
+        lowPolyTube(spiralVein, 0.022, 0.005, 6, 36),
+        mid, sideRoomContact, rootFlex, true,
+      ));
+    }
+
+    // Lush warm fleshy floral canopy petals draping inward from each upper wall/ceiling corner
+    for (let k = 0; k < 4; k++) {
+      const origin = k < 2 ? mainStalk[2 + k] : frontStalk[1 + (k - 2)];
+      const [ox, oy, oz] = origin;
+      const spanInward = 0.44 + (k % 2) * 0.16;
+      const droop = 0.28 + (k % 3) * 0.09;
+      const canopyFold: FoldSurface = (u, v) => {
+        const across = u * 2 - 1;
+        const bell = Math.sin(Math.PI * Math.pow(v, 0.82));
+        const width = bell * (0.20 + (k % 2) * 0.05);
+        return [
+          ox + inward * (spanInward * Math.pow(v, 1.25) + 0.05 * bell),
+          oy + 0.24 * Math.sin(v * Math.PI * 0.72) - droop * v * v - 0.04 * across * across * bell,
+          oz + across * width + 0.12 * v * (k % 2 ? 1 : -0.6) + 0.018 * Math.cos(u * 18 + v * 4) * bell,
+        ];
+      };
+      const sheet = sculptedSheet(canopyFold, 10, 16);
+      const uv = sheet.attributes.uv;
+      const colors = new Float32Array(uv.count * 3);
+      const shade = new THREE.Color();
+      const base = new THREE.Color(k % 2 ? '#d47490' : '#eba292');
+      const light = new THREE.Color(k % 2 ? '#ffebc2' : '#ffcab0');
+      for (let vertex = 0; vertex < uv.count; vertex++) {
+        const edge = Math.abs(uv.getX(vertex) * 2 - 1);
+        shade.copy(base).lerp(light, 0.22 + uv.getY(vertex) * 0.44 + 0.28 * edge).toArray(colors, vertex * 3);
+      }
+      sheet.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const petalFlex = (v: number) => 0.56 * Math.sin(v * Math.PI * 0.7);
+      petals.push(sculptedPart(
+        sheet, [ox, oy, oz],
+        (point, _u, v) => Math.min(sideRoomContact(point), v * 0.24),
+        (_u, v) => petalFlex(v), true,
+      ));
+      const midrib = Array.from({ length: 10 }, (_, n): Position => {
+        const [px, py, pz] = canopyFold(0.5 + 0.05 * Math.sin(n * 0.7 + k), n / 9);
+        return [px + inward * 0.008, py, pz];
+      });
+      veins.push(sculptedPart(lowPolyTube(midrib, 0.012, 0.0015, 5, 16), [ox, oy, oz], sideRoomContact, petalFlex, true));
+    }
+  }
+
   return [
     { geometry: mergeOrganicParts(roots), material: standard({ color: '#b46c68', map,
       emissive: '#b5674b', emissiveIntensity: .31, roughness: .61 }), count: 1, pose: fixedPose },
