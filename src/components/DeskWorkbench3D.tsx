@@ -106,7 +106,7 @@ const DOSSIER_3D_W = 0.304;
 const DOSSIER_3D_H = 0.404;
 const REF_3D_W = 0.304;
 const REF_3D_H = 0.404;
-const NOTE_3D_SIZE = 0.106;
+const NOTE_3D_SIZE = 0.134;
 const PHOTO_3D_W = 0.172;
 const PHOTO_3D_H = 0.138;
 const TAG_3D_W = 0.142;
@@ -134,7 +134,7 @@ const DEFAULT_DOSSIERS: Record<Ch01DocId, DossierRuntimeState> = {
 };
 
 const INITIAL_LAYOUT: Record<SurfaceItemKey, SurfaceItemLayout> = {
-  arthur_note: { x: -0.40, z: 0.099, w: NOTE_3D_SIZE, h: NOTE_3D_SIZE, order: 2 },
+  arthur_note: { x: -0.423, z: 0.092, w: NOTE_3D_SIZE, h: NOTE_3D_SIZE, order: 2 },
   family_photo: { x: -0.39, z: 0.25, w: PHOTO_3D_W, h: PHOTO_3D_H, order: 3 },
   ref101: { x: -0.14, z: 0.28, w: REF_3D_W, h: REF_3D_H, order: 5 },
   ref102: { x: -0.14, z: 0.28, w: REF_3D_W, h: REF_3D_H, order: 4 },
@@ -157,6 +157,8 @@ const CHUTE_RADIUS = 0.24;
 const HAND_HEIGHT = DESK_TOP_Y + 0.044;
 const SLIP_Y_OFFSET = 0.0032;
 const CLIP_Y_OFFSET = 0.0052;
+const MAGNIFIER_GLASS_RADIUS = 0.081;
+const MAGNIFIER_ZOOM = 2;
 const MAGNIFIER_REST_Y = DESK_TOP_Y + 0.052;
 const MAGNIFIER_DRAG_Y = DESK_TOP_Y + 0.058;
 const HELD_MARKER_Y = DESK_TOP_Y + 0.048;
@@ -936,15 +938,11 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
 
   // =================== UNIFIED 3D OPTICAL MAGNIFYING GLASS ===================
   const magGroupRef = useRef<THREE.Group>(null);
-  const magPosRef = useRef<{ x: number; z: number; rotY: number }>({
-    x: -0.22,
-    z: 0.44,
-    rotY: 0.42,
-  });
+  const magPosRef = useRef({ x: -0.27, z: 0.38 });
   const magLensCanvas = useMemo(() => {
     const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
+    c.width = 512;
+    c.height = 512;
     return c;
   }, []);
   const magLensTexture = useMemo(() => {
@@ -961,89 +959,54 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     const ctx = magLensCanvas.getContext('2d');
     if (!ctx) return;
 
-    const ry = magPosRef.current.rotY;
-    const lx = magPosRef.current.x - Math.sin(ry) * 0.045;
-    const lz = magPosRef.current.z - Math.cos(ry) * 0.045;
+    const { x: lensX, z: lensZ } = magPosRef.current;
+    const size = magLensCanvas.width;
+    const sampleRadius = MAGNIFIER_GLASS_RADIUS / MAGNIFIER_ZOOM;
+    const pixelsPerUnit = size / (sampleRadius * 2);
+    const { current: layout } = layoutRef;
+    const orderedKeys = [...surfaceKeys].sort((a, b) => layout[a].order - layout[b].order);
+    let centerKey: SurfaceItemKey | undefined;
 
-    // Sample topmost underlying 3D item (dossier, bulletin, Arthur note, OR family photo!)
-    let topKey: SurfaceItemKey | null = null;
-    let topOrder = -1;
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = 'rgba(202, 232, 224, 0.14)';
+    ctx.fillRect(0, 0, size, size);
 
-    surfaceKeys.forEach((key) => {
-      const item = layoutRef.current[key];
-      const localX = lx - item.x;
-      const localZ = lz - item.z;
-      if (Math.abs(localX) <= item.w * 0.5 && Math.abs(localZ) <= item.h * 0.5) {
-        if (item.order > topOrder) {
-          topOrder = item.order;
-          topKey = key;
-        }
-      }
-    });
+    // Project each visible sheet into the same upright desk coordinates.
+    for (const key of orderedKeys) {
+      const { x, z, w, h } = layout[key];
+      if (Math.abs(lensX - x) > w / 2 + sampleRadius || Math.abs(lensZ - z) > h / 2 + sampleRadius) continue;
+      if (Math.abs(lensX - x) <= w / 2 && Math.abs(lensZ - z) <= h / 2) centerKey = key;
 
-    ctx.clearRect(0, 0, 256, 256);
-
-    if (topKey) {
-      const key = topKey as SurfaceItemKey;
-      const item = layoutRef.current[key];
-      let sourceCanvas: HTMLCanvasElement | null = null;
-      if (key === 'd101' || key === 'd102' || key === 'd103') {
-        sourceCanvas = dossierTextures[key].canvas;
-      } else if (key === 'ref101' || key === 'ref102') {
-        sourceCanvas = refTextures[key].canvas;
-      } else if (key === 'family_photo') {
-        sourceCanvas = photoAsset.canvas;
-      } else if (key === 'arthur_note') {
-        sourceCanvas = arthurNoteTex.image as HTMLCanvasElement;
-      }
-
-      if (sourceCanvas) {
-        const u = (lx - item.x) / item.w + 0.5;
-        const v = (lz - item.z) / item.h + 0.5;
-        const cx = u * sourceCanvas.width;
-        const cy = v * sourceCanvas.height;
-
-        // 2.0x optical magnification: lens radius = 0.049m (diameter 0.098m), sample half = 0.049m
-        const sampleW = (0.049 / item.w) * sourceCanvas.width;
-        const sampleH = (0.049 / item.h) * sourceCanvas.height;
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(128, 128, 126, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.fillStyle = '#eae2d0';
-        ctx.fillRect(0, 0, 256, 256);
-        ctx.drawImage(
-          sourceCanvas,
-          cx - sampleW * 0.5,
-          cy - sampleH * 0.5,
-          sampleW,
-          sampleH,
-          0,
-          0,
-          256,
-          256
-        );
-        ctx.restore();
-
-        // Feed magnifier inspection coords into family photo's evading blur!
-        if (key === 'family_photo') {
-          photoPointerRef.current = { x: u, y: v, active: true };
-          if (inspectPhoto && actStage >= 2 && isOverheadDocs) onMagnifierEvade?.();
-        }
-      }
-    } else {
-      ctx.fillStyle = 'rgba(202, 232, 224, 0.22)';
-      ctx.fillRect(0, 0, 256, 256);
+      const sourceCanvas = key === 'family_photo' ? photoAsset.canvas
+        : key === 'arthur_note' ? arthurNoteTex.image as HTMLCanvasElement
+        : key === 'ref101' || key === 'ref102' ? refTextures[key].canvas
+        : dossierTextures[key].canvas;
+      ctx.drawImage(sourceCanvas,
+        (x - w / 2 - lensX + sampleRadius) * pixelsPerUnit,
+        (z - h / 2 - lensZ + sampleRadius) * pixelsPerUnit,
+        w * pixelsPerUnit,
+        h * pixelsPerUnit
+      );
     }
 
-    // Subtle optical lens curvature highlight
-    const grad = ctx.createRadialGradient(84, 78, 8, 128, 128, 128);
-    grad.addColorStop(0, 'rgba(255, 255, 255, 0.25)');
-    grad.addColorStop(0.7, 'rgba(255, 255, 255, 0.03)');
-    grad.addColorStop(1, 'rgba(18, 28, 24, 0.16)');
+    if (centerKey === 'family_photo') {
+      const photo = layout.family_photo;
+      photoPointerRef.current = {
+        x: (lensX - photo.x) / photo.w + 0.5,
+        y: (lensZ - photo.z) / photo.h + 0.5,
+        active: true,
+      };
+      if (inspectPhoto && actStage >= 2 && isOverheadDocs) onMagnifierEvade?.();
+    } else if (inspectPhoto) {
+      photoPointerRef.current.active = false;
+    }
+
+    const grad = ctx.createRadialGradient(size * 0.33, size * 0.30, size * 0.03, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.16)');
+    grad.addColorStop(0.7, 'rgba(255, 255, 255, 0.02)');
+    grad.addColorStop(1, 'rgba(18, 28, 24, 0.10)');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillRect(0, 0, size, size);
 
     magLensTexture.needsUpdate = true;
   }, [
@@ -1510,7 +1473,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     }
     if (!isOverheadDocs) return;
 
-    const startHit = raycastToDesk(event.clientX, event.clientY);
+    const startHit = raycastToDesk(event.clientX, event.clientY, MAGNIFIER_DRAG_Y);
     if (!startHit) return;
     const startX = startHit.x;
     const startZ = startHit.z;
@@ -1521,10 +1484,10 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     updateMagnifierLens(true);
 
     beginPointerSession(event.pointerId, (move) => {
-      const hit = raycastToDesk(move.clientX, move.clientY);
+      const hit = raycastToDesk(move.clientX, move.clientY, MAGNIFIER_DRAG_Y);
       if (!hit) return;
-      const x = THREE.MathUtils.clamp(origX + hit.x - startX, -0.50, 0.64);
-      const z = THREE.MathUtils.clamp(origZ + hit.z - startZ, 0.04, 0.54);
+      const x = THREE.MathUtils.clamp(origX + hit.x - startX, -0.63, 0.72);
+      const z = THREE.MathUtils.clamp(origZ + hit.z - startZ, 0.025, 0.55);
       magPosRef.current.x = x;
       magPosRef.current.z = z;
       magGroupRef.current?.position.set(x, MAGNIFIER_DRAG_Y, z);
@@ -2064,7 +2027,6 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
         <group
           ref={magGroupRef}
           position={[magPosRef.current.x, magDraggingRef.current ? MAGNIFIER_DRAG_Y : MAGNIFIER_REST_Y, magPosRef.current.z]}
-          rotation={[0, magPosRef.current.rotY, 0]}
           onPointerOver={(e: ThreeEvent<PointerEvent>) => {
             if (!isDeskIdle && !isOverheadDocs) return;
             e.stopPropagation();
@@ -2081,8 +2043,8 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
         >
           <group position={[0, 0.013, 0]}>
             {/* Unified Tarnished Brass Lens Rim */}
-            <mesh position={[0, 0, -0.045]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-              <torusGeometry args={[0.055, 0.0085, 6, 12]} />
+            <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <torusGeometry args={[MAGNIFIER_GLASS_RADIUS + 0.005, 0.0085, 6, 16]} />
               <meshStandardMaterial
                 color="#9e874e"
                 metalness={0.74}
@@ -2091,12 +2053,12 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
               />
             </mesh>
             {/* Live 2.0x Magnified Optical Glass Disc */}
-            <mesh position={[0, 0.001, -0.045]} rotation={[-Math.PI / 2, 0, 0]}>
-              <circleGeometry args={[0.049, 24]} />
-              <meshBasicMaterial map={magLensTexture} />
+            <mesh position={[0, 0.001, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <circleGeometry args={[MAGNIFIER_GLASS_RADIUS, 48]} />
+              <meshBasicMaterial map={magLensTexture} transparent depthWrite={false} />
             </mesh>
             {/* Brass Ferrule + Faceted Dark Walnut Handle + Brass Butt Cap */}
-            <mesh position={[0, 0, 0.018]} rotation={[Math.PI / 2, 0, 0]}>
+            <mesh position={[0, 0, 0.099]} rotation={[Math.PI / 2, 0, 0]}>
               <cylinderGeometry args={[0.01, 0.011, 0.022, 6]} />
               <meshStandardMaterial
                 color="#b29858"
@@ -2105,11 +2067,11 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
                 flatShading
               />
             </mesh>
-            <mesh position={[0, 0, 0.082]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <mesh position={[0, 0, 0.162]} rotation={[Math.PI / 2, 0, 0]} castShadow>
               <cylinderGeometry args={[0.011, 0.0085, 0.115, 6]} />
               <meshStandardMaterial color="#2a1f18" roughness={0.62} flatShading />
             </mesh>
-            <mesh position={[0, 0, 0.142]} rotation={[Math.PI / 2, 0, 0]}>
+            <mesh position={[0, 0, 0.223]} rotation={[Math.PI / 2, 0, 0]}>
               <cylinderGeometry args={[0.009, 0.007, 0.008, 6]} />
               <meshStandardMaterial
                 color="#b29858"
