@@ -1392,17 +1392,30 @@ export function createArthurNoteTexture(lang: Language): THREE.CanvasTexture {
   ctx.textBaseline = 'top';
 
   const note = getCampaignScript(lang).stage1.arthurStickyNote;
+  ctx.font = 'bold 40px serif';
+  ctx.fillText(note.header, 26, 10, 460);
   ctx.font = 'bold 28px serif';
-  ctx.fillText(note.header, 34, 20, 444);
-  ctx.font = lang === 'zh' ? '22px serif' : '21px serif';
-  ctx.fillText(note.date, 34, 76, 444);
-  let y = 116;
-  for (const paragraph of note.lines) {
-    for (const line of wrapCanvasText(ctx, paragraph, 444)) {
-      ctx.fillText(line, 34, y);
-      y += 26;
+  ctx.fillText(note.date, 26, 72, 460);
+
+  const bodyTop = 114;
+  const paragraphGap = 9;
+  let fontSize = lang === 'zh' ? 32 : 30;
+  const wrapParagraphs = () => {
+    ctx.font = fontSize + 'px serif';
+    return note.lines.map((paragraph) => wrapCanvasText(ctx, paragraph, 460, lang === 'en'));
+  };
+  let paragraphs = wrapParagraphs();
+  while (paragraphs.flat().length * (fontSize + 5) + (paragraphs.length - 1) * paragraphGap > 490 - bodyTop) {
+    fontSize -= 1;
+    paragraphs = wrapParagraphs();
+  }
+  let y = bodyTop;
+  for (const paragraph of paragraphs) {
+    for (const line of paragraph) {
+      ctx.fillText(line, 26, y);
+      y += fontSize + 5;
     }
-    y += 11;
+    y += paragraphGap;
   }
 
   addLowResGrain(ctx, 512, 512, 0.04);
@@ -1565,7 +1578,7 @@ export function renderCh01DossierCanvas(
   ctx.fillStyle = '#1c1a17';
   ctx.fillRect(24, 20, 74, 20);
   ctx.fillStyle = '#f2ede0';
-  ctx.font = lang === 'zh' ? 'bold 10.5px serif' : 'bold 10px monospace';
+  ctx.font = lang === 'zh' ? 'bold 12px serif' : 'bold 11px monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(spec.code, 61, 30.5);
@@ -1586,15 +1599,15 @@ export function renderCh01DossierCanvas(
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#141210';
-  ctx.font = lang === 'zh' ? 'bold 15px serif' : 'bold 14px serif';
+  ctx.font = lang === 'zh' ? 'bold 18px serif' : 'bold 17px serif';
   ctx.fillText(lang === 'zh' ? spec.titleZh : spec.titleEn, 24, 48, DOSSIER_W - 44);
 
   // Department & Date Submeta
   ctx.fillStyle = '#4e473d';
-  ctx.font = lang === 'zh' ? '9.5px serif' : '8.5px monospace';
+  ctx.font = lang === 'zh' ? '11.5px serif' : '10px monospace';
   ctx.fillText(lang === 'zh' ? spec.departmentZh : spec.departmentEn, 24, 70, 152);
   ctx.textAlign = 'right';
-  ctx.fillText(lang === 'zh' ? spec.dateZh : spec.dateEn, DOSSIER_W - 18, 70);
+  ctx.fillText(lang === 'zh' ? spec.dateZh : spec.dateEn, DOSSIER_W - 18, 70, 88);
 
   // Divider Rule
   ctx.strokeStyle = '#221f1a';
@@ -1613,7 +1626,7 @@ export function renderCh01DossierCanvas(
   ctx.fillStyle = '#2d2822';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.font = lang === 'zh' ? 'bold 10px serif' : 'bold 9.5px monospace';
+  ctx.font = lang === 'zh' ? 'bold 12px serif' : 'bold 11px monospace';
   ctx.fillText(lang === 'zh' ? '核查项目' : 'ITEM', 27, 101);
   ctx.fillText(lang === 'zh' ? '登记记录' : 'RECORDED ENTRY', 102, 101);
 
@@ -1662,21 +1675,22 @@ export function renderCh01DossierCanvas(
       ctx.fillStyle = '#3a342c';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.font = lang === 'zh' ? 'bold 10.5px serif' : 'bold 9.5px monospace';
+      ctx.font = lang === 'zh' ? 'bold 12.5px serif' : 'bold 11px monospace';
       const labelLines = wrapCanvasText(
         ctx,
         lang === 'zh' ? line.labelZh : line.labelEn,
         66,
         lang === 'en'
       );
-      const lStart = geom.y + geom.h * 0.5 - ((labelLines.length - 1) * 11) * 0.5;
-      labelLines.forEach((ln, li) => ctx.fillText(ln, 26, lStart + li * 11, 66));
+      const labelLineHeight = Math.min(13, (geom.h - 4) / labelLines.length);
+      const lStart = geom.y + geom.h * 0.5 - ((labelLines.length - 1) * labelLineHeight) * 0.5;
+      labelLines.forEach((ln, li) => ctx.fillText(ln, 26, lStart + li * labelLineHeight, 66));
 
       ctx.fillStyle = '#12100e';
       const value = lang === 'zh' ? line.valueZh : line.valueEn;
       const valueWidth = DOSSIER_W - 122;
       const fontFamily = lang === 'zh' ? 'serif' : 'monospace';
-      let fontSize = lang === 'zh' ? 11.5 : 10.6;
+      let fontSize = lang === 'zh' ? 14 : 12.5;
       ctx.font = `bold ${fontSize}px ${fontFamily}`;
       let valLines = wrapCanvasText(ctx, value, valueWidth, lang === 'en');
       while (valLines.length * (fontSize + 1.1) > geom.h - 4 && fontSize > 8) {
@@ -1692,10 +1706,10 @@ export function renderCh01DossierCanvas(
       ctx.fillStyle = '#25395c';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.font = lang === 'zh' ? 'bold 8.5px serif' : 'italic bold 8px serif';
+      ctx.font = lang === 'zh' ? 'bold 10px serif' : 'italic bold 10px serif';
       ctx.fillText(lang === 'zh' ? line.labelZh : line.labelEn, 27, geom.y + 5);
 
-      ctx.font = lang === 'zh' ? '10px serif' : 'italic 9.5px serif';
+      ctx.font = lang === 'zh' ? '11px serif' : 'italic 10.5px serif';
       const noteLines = wrapCanvasText(
         ctx,
         lang === 'zh' ? line.valueZh : line.valueEn,
@@ -1719,7 +1733,7 @@ export function renderCh01DossierCanvas(
   ctx.fillStyle = '#5c5448';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.font = lang === 'zh' ? '8.5px serif' : '8px monospace';
+  ctx.font = lang === 'zh' ? '10px serif' : '9px monospace';
   const footnote = lang === 'zh' ? spec.footnoteZh : spec.footnoteEn;
   wrapCanvasText(ctx, footnote, DOSSIER_W - 44, lang === 'en').forEach((line, index) => {
     ctx.fillText(line, 24, 344 + index * 10, DOSSIER_W - 44);
@@ -1793,7 +1807,7 @@ export function renderCh01ReferenceCanvas(
   ctx.fillText(lang === 'zh' ? refSpec.mastheadZh : refSpec.mastheadEn, W / 2, 118, W - 110);
 
   ctx.fillStyle = '#474036';
-  ctx.font = lang === 'zh' ? 'bold 22px serif' : 'bold 20px monospace';
+  ctx.font = lang === 'zh' ? 'bold 29px serif' : 'bold 26px monospace';
   ctx.fillText(lang === 'zh' ? refSpec.issueZh : refSpec.issueEn, W / 2, 168);
 
   ctx.fillStyle = '#1d1b18';
@@ -1804,7 +1818,7 @@ export function renderCh01ReferenceCanvas(
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#141210';
-  ctx.font = lang === 'zh' ? 'bold 46px serif' : 'bold 44px serif';
+  ctx.font = lang === 'zh' ? 'bold 50px serif' : 'bold 48px serif';
   const headLines = wrapCanvasText(
     ctx,
     lang === 'zh' ? refSpec.headlineZh : refSpec.headlineEn,
@@ -1814,13 +1828,13 @@ export function renderCh01ReferenceCanvas(
   let y = 230;
   headLines.forEach((ln) => {
     ctx.fillText(ln, 52, y);
-    y += 54;
+    y += 58;
   });
 
   // Subhead
   y += 8;
-  ctx.fillStyle = '#443d34';
-  ctx.font = lang === 'zh' ? '26px serif' : 'italic 26px serif';
+  ctx.fillStyle = '#2c2821';
+  ctx.font = lang === 'zh' ? '34px serif' : 'italic 32px serif';
   const subLines = wrapCanvasText(
     ctx,
     lang === 'zh' ? refSpec.subheadZh : refSpec.subheadEn,
@@ -1829,7 +1843,7 @@ export function renderCh01ReferenceCanvas(
   );
   subLines.forEach((ln) => {
     ctx.fillText(ln, 52, y);
-    y += 34;
+    y += 42;
   });
 
   // Hairline divider
@@ -1847,7 +1861,7 @@ export function renderCh01ReferenceCanvas(
   const cols = lang === 'zh' ? refSpec.columnsZh : refSpec.columnsEn;
 
   ctx.fillStyle = '#1f1c18';
-  ctx.font = lang === 'zh' ? '29px serif' : '28px serif';
+  ctx.font = lang === 'zh' ? '39px serif' : '36px serif';
   let maxColY = colTop;
 
   cols.forEach((colText, cIdx) => {
@@ -1856,7 +1870,7 @@ export function renderCh01ReferenceCanvas(
     const cLines = wrapCanvasText(ctx, colText, colW, lang === 'en');
     cLines.forEach((ln) => {
       ctx.fillText(ln, cx, cy);
-      cy += 38;
+      cy += 47;
     });
     if (cy > maxColY) maxColY = cy;
   });
@@ -1904,12 +1918,12 @@ export function renderCh01ReferenceCanvas(
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#3d362d';
-    ctx.font = lang === 'zh' ? 'bold 34px serif' : 'bold 33px monospace';
+    ctx.font = lang === 'zh' ? 'bold 40px serif' : 'bold 36px monospace';
     ctx.fillText(lang === 'zh' ? r.labelZh : r.labelEn, 88, ry + rowH * 0.5, 400);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#751e22';
-    ctx.font = lang === 'zh' ? 'bold 38px serif' : 'bold 36px monospace';
+    ctx.font = lang === 'zh' ? 'bold 43px serif' : 'bold 39px monospace';
     ctx.fillText(lang === 'zh' ? r.valZh : r.valEn, W - 88, ry + rowH * 0.5, 406);
   });
 
