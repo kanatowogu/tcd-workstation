@@ -94,30 +94,30 @@ export const CASSETTE_S3_ECHOES: Record<
 > = {
   A: {
     tape_handover: {
-      en: 'A clean splice click right before "eighty-three." You have been replaying a dead partner\'s voice to avoid sitting alone with what you did.',
-      zh: '在“八三年”之前有一声极干脆的剪接咔哒。你一直反复放着旧搭档的录音，只是不敢独自面对自己犯下的事。',
+      en: 'Past "eighty-three," the motor drags. Beneath Arthur\'s sign-off, a drier voice—yours—whispers "plus two credits" until the leader tape snaps tight.',
+      zh: '念过“八三年”后走带忽然变慢。在亚瑟的道别声底下，另一个干涩的嗓音——你自己的声音——低声重复着“加两工分”，直到磁带拉紧绷断。',
     },
     tape_ambient: {
-      en: 'Hall stood outside the concrete bulkhead. That slow knocking on the tape was coming from inside your own room.',
-      zh: '霍尔一直站在水泥隔离舱壁外面。磁带里那阵缓慢的敲击声，是从你这间屋子里传出去的。',
+      en: 'Hall\'s voice cuts out at 00:11. Fourteen seconds of wet scratching follow from inside the sealed room, then breathing right against the grille.',
+      zh: '霍尔的巡检声在第 11 秒突然掐断。紧接着是十四秒潮湿的抓挠声，是从这间反锁的屋子里面贴着话筒录进去的。',
     },
     tape_personal: {
-      en: 'Your own voice sounds thinner on the second listen, like someone practicing a lie until the syllables stick.',
-      zh: '再听一遍，你自己的声音听起来单薄发虚，像在把一句谎话背到舌头发麻。',
+      en: 'The oxide flakes mid-sentence over Nora\'s age. Only the last line plays cleanly, twice in a row: "Do not write it on paper."',
+      zh: '提到诺拉岁数那段磁粉剥落了，只剩最后一句异常清晰地连播了两遍：“别抄在纸上。”',
     },
   },
   B: {
     tape_handover: {
-      en: 'Arthur\'s old voice feels like a polite postcard from another climate—warm enough to keep, no longer needed to explain this room.',
-      zh: '亚瑟当年的声音像一张从另一种气候寄来的明信片——值得留作纪念，却已不再需要它来解释这间屋子。',
+      en: 'The tape hiss softens into the hum of a warm refrigerator. Arthur sounds distant and small, like a neighbor talking across a fence while you finally sit down indoors.',
+      zh: '磁带沙沙声柔化成了温热冰箱般的低鸣。亚瑟的声音变得很轻、很远，像隔着院墙在说话，而你终于安安稳稳坐进了屋里。',
     },
     tape_ambient: {
-      en: 'Behind the bulkhead, the steady tapping keeps the exact rhythm of the warm lamp and the petals opening on the cup.',
-      zh: '隔离墙后那阵均匀的轻响，与温热的台灯和杯口舒展的花瓣踩着同一个节拍。',
+      en: 'The knocking behind the bulkhead slows to match your pulse. Steady, unhurried, like warm rain tapping a glass roof while the lamp dries your sleeves.',
+      zh: '隔墙后的轻响慢了下来，正好跟上你的脉搏。平稳，不急不躁，像暖雨敲在玻璃棚顶，台灯正把你的袖口烘暖。',
     },
     tape_personal: {
-      en: 'That voice belonged to Martin Hale in November 2580. It sounds kind, distant, and small—like a shell left neatly on the shore.',
-      zh: '那是 2580 年 11 月马丁·黑尔留下的声音。温和、遥远、轻巧，像一枚工整留在岸边的旧壳。',
+      en: 'The tired voice reciting the lock code sounds like someone who packed up and moved out years ago. You listen without flinching, and let the spool run out in silence.',
+      zh: '磁带里那个疲惫念出密码的男声，听起来像一个几年前就搬走的老熟人。你心平气和地听完，任由空带在安静里转到头。',
     },
   },
 };

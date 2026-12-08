@@ -4,20 +4,28 @@
 .perceptual-conjunctival { position: absolute; inset: 0; }
 
 .perceptual-episcleral {
-  --vessel-band: 18%;
-  opacity: .26;
+  --vessel-band: 17%;
+  opacity: .24;
 }
-.perceptual-episcleral .perceptual-vessel-bed { filter: blur(.8px); }
+.perceptual-episcleral .perceptual-vessel-bed { filter: blur(.65px); }
 
 .perceptual-conjunctival {
   --vessel-band: 22%;
+  --vessel-opacity: .37;
+  --vessel-systole: .065;
+  --vessel-cycle: 1.36s;
   translate: var(--vessel-drift, 0 0);
-  transition: translate 90ms ease-out;
-  opacity: .44;
-  animation: perceptual-conjunctival-pulse 1.17647s infinite;
+  transition: translate 145ms ease-out;
+  opacity: var(--vessel-opacity);
+  animation: perceptual-conjunctival-pulse var(--vessel-cycle) infinite,
+    perceptual-conjunctival-drift 11s ease-in-out infinite alternate;
+}
+.perceptual-layer[data-tone="B"] .perceptual-conjunctival {
+  --vessel-opacity: .31;
+  --vessel-systole: .045;
+  --vessel-cycle: 1.72s;
 }
 .perceptual-conjunctival[data-early] {
-  --vessel-band: 5.5%;
   opacity: .36;
   animation: none;
 }
@@ -30,6 +38,7 @@
   transition: transform 30s ease-in-out;
 }
 .perceptual-vessel-bed:is([data-vessel-edge="top"], [data-vessel-edge="bottom"]) {
+  --vessel-band: 16%;
   left: 0;
   width: 100%;
   height: calc(var(--vessel-band) + var(--vessel-overscan));
@@ -41,6 +50,7 @@
   height: 100%;
   transform: scaleX(var(--vessel-reach));
 }
+.perceptual-conjunctival[data-early] .perceptual-vessel-bed { --vessel-band: 5.5%; }
 .perceptual-vessel-bed[data-vessel-edge="top"] { top: calc(-1 * var(--vessel-overscan)); transform-origin: center top; }
 .perceptual-vessel-bed[data-vessel-edge="right"] { right: calc(-1 * var(--vessel-overscan)); transform-origin: right center; }
 .perceptual-vessel-bed[data-vessel-edge="bottom"] { bottom: calc(-1 * var(--vessel-overscan)); transform-origin: center bottom; }
@@ -50,15 +60,11 @@
   transition-duration: 1.2s;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .perceptual-conjunctival { animation: none; translate: none; }
-}
-
 .perceptual-haze,
 .perceptual-floater-field,
 .perceptual-floater-track { position: absolute; inset: 0; }
 .perceptual-haze {
-  --haze: rgba(201, 138, 60, .10);
+  --haze: rgba(156, 65, 61, .09);
   background:
     radial-gradient(ellipse at top left, var(--haze), transparent 31%),
     radial-gradient(ellipse at top right, var(--haze), transparent 27%),
@@ -66,7 +72,7 @@
     radial-gradient(ellipse at bottom right, var(--haze), transparent 37%);
 }
 .perceptual-layer[data-tone="B"] .perceptual-haze {
-  --haze: rgba(255, 190, 150, .12);
+  --haze: rgba(255, 198, 158, .13);
   animation: perceptual-dream-breath 7s ease-in-out infinite;
 }
 .perceptual-pollen {
@@ -99,9 +105,14 @@
 }
 
 @keyframes perceptual-conjunctival-pulse {
-  0%, 100% { opacity: .39; }
-  18% { opacity: .49; }
-  42% { opacity: .44; }
+  0%, 100% { opacity: var(--vessel-opacity); }
+  13% { opacity: calc(var(--vessel-opacity) + var(--vessel-systole)); }
+  27% { opacity: calc(var(--vessel-opacity) + var(--vessel-systole) * .31); }
+  39% { opacity: calc(var(--vessel-opacity) + var(--vessel-systole) * .53); }
+}
+@keyframes perceptual-conjunctival-drift {
+  from { transform: translate3d(-1.2px, .5px, 0); }
+  to { transform: translate3d(1.1px, -.9px, 0); }
 }
 @keyframes perceptual-dream-breath {
   0%, 100% { transform: scale(1); }
@@ -122,3 +133,11 @@
 .perceptual-apparition i { width: 8px; height: 4px; background: radial-gradient(ellipse, #171612 19%, #c5c4a2 40%, #777a62 65%, transparent 76%); box-shadow: 0 0 13px #92907644; }
 .perceptual-apparition[data-visible="shadow"] { width: 44px; height: 132px; border-radius: 50% 50% 24% 24%; background: radial-gradient(ellipse at 50% 27%, #070909 23%, #131714aa 56%, transparent 74%); }
 .perceptual-apparition[data-visible="shadow"] i { visibility: hidden; }
+
+@media (prefers-reduced-motion: reduce) {
+  .perceptual-conjunctival { animation: none; translate: none; }
+  .perceptual-layer[data-tone="B"] .perceptual-haze,
+  .perceptual-pollen,
+  .perceptual-floater { animation: none; }
+  .perceptual-floater-track { transform: none !important; }
+}

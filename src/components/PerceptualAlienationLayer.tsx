@@ -4,7 +4,7 @@ import type { ActStage } from '../types';
 import { horrorEventEngine } from '../utils/horrorEventEngine';
 import './perceptualAlienation.css';
 
-const sightings = [[0.06, 0.32], [0.94, 0.29], [0.89, 0.09], [0.07, 0.10]];
+const sightings: [number, number][] = [[.06, .32], [.94, .29], [.89, .09], [.07, .10], [.07, .74], [.93, .76]];
 
 function seededRandom(seed: number) {
   return () => {
@@ -25,7 +25,7 @@ const fornices: Record<VesselEdge, number[]> = {
   left: [.07, .16, .36, .43, .51, .66, .86, .93],
 };
 
-function fillVessel(context: CanvasRenderingContext2D, points: Point[], startWidth: number, endWidth: number) {
+function fillVessel(context: CanvasRenderingContext2D, points: Point[], startWidth: number, endWidth: number, phase: number) {
   const sides: [Point[], Point[]] = [[], []];
   points.forEach(([x, y], i) => {
     const before = points[Math.max(0, i - 1)];
@@ -33,16 +33,24 @@ function fillVessel(context: CanvasRenderingContext2D, points: Point[], startWid
     const dx = after[0] - before[0];
     const dy = after[1] - before[1];
     const fraction = i / (points.length - 1);
-    const width = endWidth + (startWidth - endWidth) * Math.pow(1 - fraction, 1.4);
-    const normal = width / (2 * Math.hypot(dx, dy));
+    const taper = (1 - fraction) ** 1.25;
+    const caliber = 1 + .12 * Math.sin(fraction * 17 + phase) + .055 * Math.sin(fraction * 44 - phase);
+    const width = endWidth + (startWidth - endWidth) * taper * caliber;
+    const normal = width / (2 * Math.max(.001, Math.hypot(dx, dy)));
     sides[0].push([x - dy * normal, y + dx * normal]);
     sides[1].push([x + dy * normal, y - dx * normal]);
   });
 
   context.beginPath();
   context.moveTo(...sides[0][0]);
-  for (const point of sides[0].slice(1)) context.lineTo(...point);
-  for (const point of sides[1].reverse()) context.lineTo(...point);
+  for (const side of [sides[0], sides[1].reverse()]) {
+    context.lineTo(...side[0]);
+    for (let i = 1; i < side.length - 1; i++) {
+      const [x, y] = side[i];
+      context.quadraticCurveTo(x, y, (x + side[i + 1][0]) * .5, (y + side[i + 1][1]) * .5);
+    }
+    context.lineTo(...side[side.length - 1]);
+  }
   context.closePath();
   context.fill();
 }
@@ -68,58 +76,74 @@ function drawVascularBed(canvas: HTMLCanvasElement, edge: VesselEdge, deep: bool
   const depth = horizontal ? height : width;
   const random = seededRandom(302 + vesselEdges.indexOf(edge) * 187 + (deep ? 412 : 0));
   const early = stage === 2;
-  context.fillStyle = deep ? (dream ? '#a8566a' : '#541422') : (dream ? '#e08488' : '#941b2e');
+  const ink = deep ? (dream ? '141,78,104' : '86,26,42') : (dream ? '204,126,137' : '157,32,52');
+  const limbalFalloff = context.createLinearGradient(0, 0, 0, depth);
+  limbalFalloff.addColorStop(0, `rgba(${ink},.93)`);
+  limbalFalloff.addColorStop(.56, `rgba(${ink},.74)`);
+  limbalFalloff.addColorStop(.88, `rgba(${ink},.34)`);
+  limbalFalloff.addColorStop(1, `rgba(${ink},0)`);
+  context.fillStyle = limbalFalloff;
 
   for (const root of fornices[edge]) {
     const x = (root + (random() - 0.5) * 0.042) * span;
-    const reach = deep ? depth * (0.79 + random() * 0.18) : depth * (0.53 + random() * 0.42);
+    const reach = deep ? depth * (.64 + random() * .30) : depth * (.47 + random() * .47);
     const bearing = (0.5 - root) * 0.85 + (random() - 0.5) * 0.64;
     const phase = random() * Math.PI * 2;
-    const steps = 24;
+    const steps = 30;
     const trunk: Point[] = [[x, 0]];
     let lateral = x;
     let angle = bearing;
     for (let step = 1; step <= steps; step++) {
       if (deep) {
-        angle = bearing + 0.16 * Math.sin(phase + step / steps * Math.PI);
+        angle = bearing + .23 * Math.sin(phase + step / steps * 5.4) + .08 * Math.sin(step * .44 - phase);
       } else {
-        angle += Math.sin(step * 0.65 + phase) * 0.42;
-        angle += (bearing - angle) * 0.23;
+        angle = bearing + .39 * Math.sin(step * .30 + phase) + .17 * Math.sin(step * .83 + phase * 2)
+          + .064 * Math.sin(step * 1.6 - phase);
       }
       lateral += Math.tan(angle) * reach / steps;
       trunk.push([lateral, step * reach / steps]);
     }
 
-    const caliber = (deep ? 2.8 : early ? 1.05 : 2.2) * (0.65 + random() * 0.35);
-    fillVessel(context, trunk, caliber, deep ? 0.8 : 0.35);
-    if (deep) continue;
+    const caliber = (deep ? 2.85 : early ? 1.13 : 2.25) * (.52 + random() * .48);
+    fillVessel(context, trunk, caliber, deep ? .22 : .07, phase);
 
     // A branch leaves a feeder and rejoins it downstream. Smaller collaterals
     // extend from these arcades toward the clear zone and end in fine tips.
     const firstSide = random() < 0.5 ? -1 : 1;
-    for (let branch = 0; branch < (early ? 1 : 3); branch++) {
-      const start = 3 + branch * 5 + Math.floor(random() * 3);
-      const end = Math.min(steps - 1, start + 5 + Math.floor(random() * 5));
+    for (let branch = 0; branch < (early || deep ? 1 : 3); branch++) {
+      const start = 3 + branch * 6 + Math.floor(random() * 5);
+      const end = Math.min(steps - 1, start + 7 + Math.floor(random() * 6));
       const side = branch === 1 ? -firstSide : firstSide;
-      const spread = reach * (0.08 + random() * 0.17) * (1 - branch * 0.17);
+      const spread = reach * (.065 + random() * .16) * (1 - branch * .18);
       const arcade = trunk.slice(start, end + 1).map(([px, py], index): Point => {
         const t = index / (end - start);
-        const bow = Math.sin(t * Math.PI) * spread;
-        return [px + side * bow * (1 + 0.27 * Math.sin(index * 1.2 + phase)), py];
+        const bow = Math.sin(Math.PI * t ** 1.24) * spread;
+        return [px + side * bow * (1 + .21 * Math.sin(index * .82 + phase)), py];
       });
-      fillVessel(context, arcade, caliber * (0.65 - branch * 0.13), 0.35);
+      fillVessel(context, arcade, caliber * (.62 - branch * .13), .17, phase + branch);
+      if (deep) continue;
 
-      const [tipX, tipY] = arcade[Math.floor(arcade.length / 2)];
-      const tipReach = Math.min(depth * 0.96 - tipY, reach * (0.12 + random() * 0.23));
-      const sweep = spread * (0.35 + random() * 0.85) * side;
+      const [tipX, tipY] = arcade[Math.floor(arcade.length * (.34 + random() * .34))];
+      const tipReach = Math.min(depth * .97 - tipY, reach * (.15 + random() * .28));
+      const sweep = spread * (.47 + random() * 1.12) * side;
       const collateral = Array.from({ length: 12 }, (_, index): Point => {
         const t = index / 11;
         return [
-          tipX + sweep * Math.sin(t * 2.1) + spread * 0.20 * Math.sin(t * 8 + phase) * t,
+          tipX + sweep * Math.sin(t * 1.75) + spread * .23 * Math.sin(t * 10 + phase) * t,
           tipY + tipReach * t,
         ];
       });
-      fillVessel(context, collateral, caliber * (0.48 - branch * 0.08), 0.35);
+      fillVessel(context, collateral, caliber * (.53 - branch * .09), .06, phase);
+      if (early) continue;
+
+      const forkAt = 4 + Math.floor(random() * 4);
+      const [forkX, forkY] = collateral[forkAt];
+      const forkReach = Math.min(depth * .98 - forkY, tipReach * (.38 + random() * .54));
+      const fork = Array.from({ length: 8 }, (_, index): Point => {
+        const t = index / 7;
+        return [forkX - sweep * .61 * t ** 1.4 + spread * .10 * Math.sin(t * 8) * t, forkY + forkReach * t];
+      });
+      fillVessel(context, fork, caliber * (.29 - branch * .04), .035, -phase);
     }
   }
 }
@@ -173,8 +197,11 @@ export function PerceptualAlienationLayer({ stage, route }: { stage: ActStage; r
     const root = layer.current;
     const ghost = apparition.current;
     if (!root || !ghost) return;
-    let pointer = [innerWidth / 2, innerHeight / 2];
-    let current: number[] | undefined;
+    let pointer: Point | undefined = [innerWidth / 2, innerHeight / 2];
+    let current: Point | undefined;
+    let retreat: { from: Point; delay: number } | undefined;
+    let reappear = 0;
+    let triggeringIdle = false;
     let idle = 0;
     let fade = 0;
     let mint = 0;
@@ -199,17 +226,63 @@ export function PerceptualAlienationLayer({ stage, route }: { stage: ActStage; r
       }
       if (pointerHistory.length) floaterFrame = requestAnimationFrame(followGaze);
     };
-    const distance = ([x, y]: number[]) => Math.hypot(pointer[0] - x * innerWidth, pointer[1] - y * innerHeight);
+    const distance = ([x, y]: Point) => pointer
+      ? Math.hypot(pointer[0] - x * innerWidth, pointer[1] - y * innerHeight)
+      : Infinity;
+    const approachRadius = () => Math.min(260, Math.hypot(innerWidth, innerHeight) * .29);
     const hide = () => {
       ghost.removeAttribute('data-visible');
       current = undefined;
       idleSighting = false;
       window.clearTimeout(fade);
     };
+    const show = (from?: Point) => {
+      let spot: Point | undefined;
+      let farthest = approachRadius() * 1.07;
+      for (const point of sightings) {
+        const gap = distance(point);
+        if (point !== from && gap > farthest) {
+          spot = point;
+          farthest = gap;
+        }
+      }
+      if (!spot) return false;
+      hide();
+      current = spot;
+      ghost.style.left = `${spot[0] * 100}%`;
+      ghost.style.top = `${spot[1] * 100}%`;
+      ghost.dataset.visible = ++sightingsSeen % 3 === 0 ? 'shadow' : 'eyes';
+      fade = window.setTimeout(hide, 4400);
+      return true;
+    };
+    const scheduleReturn = () => {
+      if (!retreat) return;
+      if (distance(retreat.from) < approachRadius() * 1.07) {
+        window.clearTimeout(reappear);
+        reappear = 0;
+      } else if (!reappear) {
+        reappear = window.setTimeout(() => {
+          reappear = 0;
+          if (retreat && distance(retreat.from) >= approachRadius() * 1.07 && show(retreat.from)) {
+            retreat = undefined;
+          }
+        }, retreat.delay);
+      }
+    };
+    const reactToPointer = (dismissIdle = false) => {
+      if (current && ((dismissIdle && idleSighting) || distance(current) < approachRadius())) {
+        retreat = { from: current, delay: 2200 + Math.random() * 2300 };
+        hide();
+      }
+      scheduleReturn();
+    };
     const restartIdle = () => {
       window.clearTimeout(idle);
       if (stage >= 2) idle = window.setTimeout(() => {
-        idleSighting = horrorEventEngine.trigger('eye', stage);
+        if (retreat) return;
+        triggeringIdle = true;
+        horrorEventEngine.trigger('eye', stage);
+        triggeringIdle = false;
       }, 22300);
     };
     const move = (event: PointerEvent) => {
@@ -218,28 +291,27 @@ export function PerceptualAlienationLayer({ stage, route }: { stage: ActStage; r
         pointerHistory.push({ time: performance.now(), x: event.clientX, y: event.clientY });
         if (!floaterFrame) floaterFrame = requestAnimationFrame(followGaze);
       }
-      if (current && (idleSighting || distance(current) < 260)) hide();
+      reactToPointer(true);
       restartIdle();
     };
-    const onResize = () => { if (current && distance(current) < 260) hide(); };
+    const onResize = () => reactToPointer();
+    const leave = (event: PointerEvent) => {
+      if (event.relatedTarget) return;
+      pointer = undefined;
+      scheduleReturn();
+    };
     const unsubscribe = horrorEventEngine.subscribe(event => {
       if (event === 'mint') {
         root.dataset.eased = 'true';
         window.clearTimeout(mint);
         mint = window.setTimeout(() => root.removeAttribute('data-eased'), 1200);
       }
-      if (event !== 'eye') return;
-      hide();
-      current = sightings.filter(point => distance(point) >= 260).sort((a, b) => distance(b) - distance(a))[0];
-      if (!current) return;
-      ghost.style.left = `${current[0] * 100}%`;
-      ghost.style.top = `${current[1] * 100}%`;
-      ghost.dataset.visible = ++sightingsSeen % 3 === 0 ? 'shadow' : 'eyes';
-      fade = window.setTimeout(hide, 4400);
+      if (event === 'eye' && !retreat && show()) idleSighting = triggeringIdle;
     });
     restartIdle();
     window.addEventListener('pointermove', move, { passive: true });
     window.addEventListener('pointerdown', move, { passive: true });
+    window.addEventListener('pointerout', leave);
     window.addEventListener('keydown', restartIdle);
     window.addEventListener('resize', onResize);
     return () => {
@@ -248,11 +320,13 @@ export function PerceptualAlienationLayer({ stage, route }: { stage: ActStage; r
       root.removeAttribute('data-eased');
       window.clearTimeout(idle);
       window.clearTimeout(mint);
+      window.clearTimeout(reappear);
       cancelAnimationFrame(floaterFrame);
       floaterLayer?.style.removeProperty('transform');
       mobileVessels?.style.removeProperty('--vessel-drift');
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerdown', move);
+      window.removeEventListener('pointerout', leave);
       window.removeEventListener('keydown', restartIdle);
       window.removeEventListener('resize', onResize);
     };

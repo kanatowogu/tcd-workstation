@@ -1,16 +1,21 @@
 import { Language } from '../types';
 
 /* ============================================================================
- * 《更正部 / The Correction Department (TCD)》 v6.0
- * Allegorical Nested Pixel-RPG Fables (4 Playable Short Games) + RULE_PATCH.EXE
+ * 《更正部 / The Correction Department (TCD)》 v8.0
+ * Four Distinct Literary Short Pieces + RULE_PATCH.EXE
  *
- * STRICT DESIGN RULES:
- * 1. Four distinct auteur voices (OMORI pastel loop, Corpse Party flashlight
- *    cellar, FAITH/liminal corridor as Arthur, Middens/Gingiva x Saya no Uta
- *    blooming house for Ending B Act 1-2).
- * 2. RULE_PATCH.EXE (Pony Island-style fixed 5-row rule-breaking puzzle)
- *    replaces the dry S2 PC A/B choice with real playful Poly interference.
- * 3. Zero EN curly quotes, zero banned terms, 100% EN/ZH literary parity.
+ * EDITORIAL DISCIPLINE:
+ * - Each piece owns a distinct temperature, rhythm, and emotional register:
+ *   1. fable_morning (S1, omori_pastel): Dry Jackson/Evenson domestic uncanny;
+ *      zero S1 spoilers, zero punchline stamp.
+ *   2. fable_meter_reader (S2, corpse_flashlight): Unflinching Enriquez/Otsuichi
+ *      industrial-cellar horror; no cheeky irony.
+ *   3. fable_arthur_handover (S2, faith_corridor): Kafka/Ligotti B-301 archive
+ *      consent (2577 pre-history, zero Martin/Arthur spoilers).
+ *   4. fable_going_home (S4-B Ending B Climax, middens_bloom): Saya no Uta
+ *      emotional paradox — genuine subjective relief, warmth, and release for
+ *      302-47 vs. mounting dread for the human player.
+ * - Pure EN (100% ASCII punctuation) & natural literary ZH parity.
  * ============================================================================ */
 
 export type FableId =
@@ -115,25 +120,27 @@ export interface RulePatchSpec {
 
 export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
   /* --------------------------------------------------------------------------
-   * FABLE 1: A Good Clerk's Morning (S1/S2 — OMORI pastel domestic loop)
+   * PIECE 1: SUNDAY KETTLE (S1 · Domestic Uncanny · Shirley Jackson / Evenson)
+   * Zero TCD plot spoilers. Two bright rooms; quiet domestic wrongness tidied
+   * away rather than confronted.
    * -------------------------------------------------------------------------- */
   fable_morning: {
     id: 'fable_morning',
     stageUnlock: 1,
     visualStyle: 'omori_pastel',
-    windowTitleEn: "A GOOD CLERK'S MORNING.EXE",
-    windowTitleZh: '好文员的早晨.EXE',
-    subtitleEn: 'A sunny 3-room walk from breakfast to the front door.',
-    subtitleZh: '一段从早餐桌走向家门的晴朗短途。',
-    protagonistNameEn: 'Martin',
-    protagonistNameZh: '马丁',
-    controlsHintEn: 'Arrow keys / WASD to walk · Space / Click to inspect',
-    controlsHintZh: '方向键 / WASD 移动 · 空格 / 点击交互',
+    windowTitleEn: 'SUNDAY_KETTLE.EXE',
+    windowTitleZh: '星期天水壶.EXE',
+    subtitleEn: 'A polite Sunday morning in Apt. 4A.',
+    subtitleZh: '4A 室一个客客气气的星期天早晨。',
+    protagonistNameEn: 'Hannah',
+    protagonistNameZh: '汉娜',
+    controlsHintEn: 'WASD / Arrows · Space / Click to inspect',
+    controlsHintZh: 'WASD / 方向键移动 · 空格 / 点击查看',
     rooms: [
       {
         id: 'morning_kitchen',
-        nameEn: 'APT. 304 · SUNNY KITCHEN',
-        nameZh: '304 室 · 晴朗厨房',
+        nameEn: 'APT. 4A · KITCHEN',
+        nameZh: '4A 室 · 厨房',
         ambientCue: 'soft_kettle_chime',
         palette: {
           bg: '#f7efd8',
@@ -142,8 +149,8 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
           accent: '#c97b52',
           text: '#3b2c22',
         },
-        entryLineEn: 'Morning light lies across the linoleum. Everything smells like toast and rain.',
-        entryLineZh: '晨光铺在油毡地板上，屋里飘着烤面包和雨后的气味。',
+        entryLineEn: 'Sunday morning. The kettle is already boiling when you walk in from the bedroom.',
+        entryLineZh: '星期天早晨。你刚从卧室走出来，炉子上的水壶已经开了。',
         hotspots: [
           {
             id: 'm_kettle',
@@ -152,10 +159,10 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
             w: 0.14,
             h: 0.16,
             icon: 'kettle',
-            labelEn: 'Nora by the Kettle',
-            labelZh: '水壶旁的诺拉',
-            examineEn: 'Nora smiles without turning all the way around: "Do not forget your thermos. The basement radiator never works on Tuesdays."',
-            examineZh: '诺拉没有完全转过身，笑着说：“别忘了保温杯。地下室的暖气一到周二就不灵。”',
+            labelEn: 'Mrs. Bell at the Stove',
+            labelZh: '灶台边的贝尔太太',
+            examineEn: 'Your neighbor from downstairs is standing at your stove in her housecoat, waiting for the steam. "You left the burner on," she says pleasantly. Neither of you mentions that she does not own a key to your flat.',
+            examineZh: '楼下的邻居穿着家居服站在你家灶台前等水开。“你昨晚忘了关火，”她客气地说。你们俩谁也没有提她根本没有你家的钥匙。',
           },
           {
             id: 'm_shoe',
@@ -164,10 +171,10 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
             w: 0.12,
             h: 0.12,
             icon: 'shoe',
-            labelEn: "Clara's Tiny Shoe",
-            labelZh: '克拉拉的小鞋',
-            examineEn: 'A tiny scuffed sneaker sits neatly beside the table leg. Inside the sole someone penciled "4" in neat block print.',
-            examineZh: '一只磨破一点鞋头的小运动鞋整齐摆在桌腿旁，鞋垫里工整写着一个铅笔字“4”。',
+            labelEn: 'Blue Sneaker',
+            labelZh: '蓝色帆布鞋',
+            examineEn: 'One child\'s blue canvas sneaker sits by the table leg, mud still damp along the heel. You have lived alone since April. You wipe the heel with a dishcloth and line it up straight against the baseboard.',
+            examineZh: '桌腿旁放着一只小孩的蓝色帆布鞋，后跟还沾着潮湿的泥。你从四月起就一个人住。你拿抹布擦干净鞋跟，把它沿着踢脚线摆正。',
           },
           {
             id: 'm_door_hall',
@@ -176,18 +183,18 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
             w: 0.1,
             h: 0.24,
             icon: 'door',
-            labelEn: 'Hallway Arch',
-            labelZh: '通往玄关',
-            examineEn: 'Step into the bright front hallway.',
-            examineZh: '走进明亮的前门玄关。',
+            labelEn: 'Front Hallway',
+            labelZh: '门厅玄关',
+            examineEn: 'The wall clock in the hallway is ticking slower than usual. Step out to check the front door.',
+            examineZh: '玄关墙上的挂钟走得比平时慢。过去看看前门。',
             advancesRoom: true,
           },
         ],
       },
       {
         id: 'morning_hallway',
-        nameEn: 'APT. 304 · FRONT HALLWAY',
-        nameZh: '304 室 · 玄关走廊',
+        nameEn: 'APT. 4A · FRONT HALL',
+        nameZh: '4A 室 · 门厅',
         ambientCue: 'warm_clock_tick',
         palette: {
           bg: '#efe5cc',
@@ -196,8 +203,8 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
           accent: '#7a8a68',
           text: '#2f2923',
         },
-        entryLineEn: 'Your grey short-sleeve shirt hangs neatly on the coat peg. The hallway feels slightly longer than yesterday.',
-        entryLineZh: '你的灰色短袖工服整整齐齐挂在衣帽钩上。这条玄关似乎比昨天稍微长了一点。',
+        entryLineEn: 'The deadbolt is turned twice from the inside, just as you left it at eleven.',
+        entryLineZh: '保险锁从里面拧了两圈，和你昨晚十一点锁门时一模一样。',
         hotspots: [
           {
             id: 'm_coat',
@@ -206,10 +213,10 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
             w: 0.14,
             h: 0.2,
             icon: 'coat',
-            labelEn: 'Lanyard & Marker',
-            labelZh: '工牌与黑笔',
-            examineEn: 'Badge 302-47 feels warm in your palm. The fat chisel-tip black marker is already clipped to the breast pocket.',
-            examineZh: '302-47 号工牌在掌心里微微发温，粗头黑马克笔已经别在胸口口袋上了。',
+            labelEn: 'Grey Shirt on Hook',
+            labelZh: '衣帽钩上的灰衬衫',
+            examineEn: 'A damp grey utility shirt hangs on your brass hook, smelling faintly of boiled cabbage and canal water. A blue pencil stub sits in the pocket. It is not yours, so you button the collar neatly.',
+            examineZh: '黄铜挂钩上挂着一件微湿的灰工装衬衫，带着点煮卷心菜和河沟水味。胸口口袋里插着半截蓝铅笔。不是你的东西，但你还是把领口扣整齐了。',
           },
           {
             id: 'm_front_door',
@@ -218,78 +225,50 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
             w: 0.12,
             h: 0.28,
             icon: 'door',
-            labelEn: 'Front Door to Work',
-            labelZh: '出门上班',
-            examineEn: 'You turn the brass knob to step outside into the morning air...',
-            examineZh: '你拧开黄铜门把手，准备走进清晨的阳光里……',
-            advancesRoom: true,
-          },
-        ],
-      },
-      {
-        id: 'morning_desk_loop',
-        nameEn: 'WORKSTATION #302 · 23:00',
-        nameZh: '302 号工位 · 23:00',
-        ambientCue: 'fluorescent_snap',
-        palette: {
-          bg: '#d9dfd2',
-          floor: '#7f8776',
-          wall: '#b8c2af',
-          accent: '#3c5e42',
-          text: '#1c241d',
-        },
-        entryLineEn: 'The front door opens directly onto concrete walls, a humming green lamp, and Chair 302. You never left the desk.',
-        entryLineZh: '家门推开后，迎面却是水泥墙、嗡嗡低鸣的绿罩台灯和 302 号座椅。你一步也没离开过工位。',
-        hotspots: [
-          {
-            id: 'm_desk_stamp',
-            x: 0.5,
-            y: 0.52,
-            w: 0.2,
-            h: 0.18,
-            icon: 'frame',
-            labelEn: 'Clock-In Sheet',
-            labelZh: '考勤签收单',
-            examineEn: 'A cheerful pastel banner drops from the ceiling: ATTENDANCE 100%!',
-            examineZh: '一道明快的粉彩横幅从天花板垂了下来：全勤 100%！',
+            labelEn: 'Landing Door',
+            labelZh: '外门',
+            examineEn: 'Mrs. Bell calls from the kitchen that the tea is steeped. You crack the door to check the landing. Nobody is on the stairs, and the welcome mat has been turned upside down, soaked dark on the bottom. You shut the door and throw the chain.',
+            examineZh: '贝尔太太在厨房里喊茶泡好了。你把门拉开一条缝看了一眼楼梯间。楼道里没有人，门口那块脚垫被人翻了个面，底面吸满了黑水。你关上门，挂上了防盗链。',
             triggersFinale: true,
           },
         ],
       },
     ],
-    finaleStampEn: 'ATTENDANCE: 100% · THANK YOU FOR ARRIVING ON TIME!',
-    finaleStampZh: '出勤率：100% · 感谢您准时到岗！',
+    finaleStampEn: 'DISK 01 · END OF FILE',
+    finaleStampZh: '磁盘 01 · 读取结束',
     finaleLinesEn: [
-      'Shift #1,095 logged with zero tardiness.',
-      'Good clerks never waste time on the commute.',
+      'Hannah drank half a cup at the table while Mrs. Bell stood by the window.',
+      'Neither of them touched the sneaker.',
     ],
     finaleLinesZh: [
-      '第 1,095 夜班已登记，零迟到。',
-      '好文员从不在通勤路上浪费时间。',
+      '汉娜坐在餐桌旁喝了半杯茶，贝尔太太站在窗边看着外头。',
+      '她们谁也没有再去碰那只鞋。',
     ],
   },
 
   /* --------------------------------------------------------------------------
-   * FABLE 2: The Basement Meter Reader (S2 — Corpse Party flashlight cellar)
-   * Replaces the utilitarian S2 Oscilloscope Calibration!
+   * PIECE 2: DRAIN LOG 79 (S2 · Cruel Industrial Horror · Enriquez / Otsuichi)
+   * Seven years after two boys vanished in the lower storm culvert during
+   * the dry summer of '79, Kurosawa takes a night-shift inspection job to get
+   * the gate key. No twist punchline; visceral, ambiguous, unforgiving.
    * -------------------------------------------------------------------------- */
   fable_meter_reader: {
     id: 'fable_meter_reader',
     stageUnlock: 2,
     visualStyle: 'corpse_flashlight',
-    windowTitleEn: 'BASEMENT_METER_80.EXE',
-    windowTitleZh: '地下抄表员_80.EXE',
-    subtitleEn: 'Sweep your flashlight through the flooded cellar of Building 4.',
-    subtitleZh: '举起手电筒，走过 2580 年西区 4 栋积水的地下管廊。',
-    protagonistNameEn: 'Meter Reader',
-    protagonistNameZh: '抄表员',
-    controlsHintEn: 'Move with WASD / Arrows · Aim flashlight with mouse · Inspect 3 meters',
-    controlsHintZh: 'WASD / 方向键行走 · 鼠标控制手电光束 · 核验三只水表',
+    windowTitleEn: 'DRAIN_LOG_79.EXE',
+    windowTitleZh: '七九号排水渠.EXE',
+    subtitleEn: 'Check the lower storm culvert before the 03:00 sluice flush.',
+    subtitleZh: '凌晨三点总闸放水前，下到底层排水渠巡检。',
+    protagonistNameEn: 'Kurosawa',
+    protagonistNameZh: '黑泽',
+    controlsHintEn: 'WASD / Arrows · Mouse aims flashlight · Space / Click to inspect',
+    controlsHintZh: 'WASD / 方向键移动 · 鼠标控制手电 · 空格 / 点击检查',
     rooms: [
       {
         id: 'cellar_corridor',
-        nameEn: 'WEST BLDG 4 · SUB-TANK CORRIDOR',
-        nameZh: '西区 4 栋 · 地下管廊',
+        nameEn: 'CULVERT 79 · ACCESS TUNNEL',
+        nameZh: '七九号渠 · 检修通道',
         ambientCue: 'dripping_pipe_echo',
         palette: {
           bg: '#080c10',
@@ -298,8 +277,8 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
           accent: '#c25444',
           text: '#d7e2e8',
         },
-        entryLineEn: 'Cold black water laps at your ankles. Somebody upstairs crossed out the leak ticket for two credits.',
-        entryLineZh: '冰凉发黑的积水漫过脚踝。楼上有人为了两枚工分，把这里的报修单划掉了。',
+        entryLineEn: '02:40. Black water halfway up your boots. You took this night job for one thing: the brass key on the belt.',
+        entryLineZh: '凌晨两点四十。黑水漫到雨靴半截。你接下这份夜班只有一件事要办：腰带上的那把铜钥匙。',
         hotspots: [
           {
             id: 'mr_meter1',
@@ -308,10 +287,10 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
             w: 0.14,
             h: 0.16,
             icon: 'meter',
-            labelEn: 'Riser Gauge #1',
-            labelZh: '一号立管水表',
-            examineEn: 'The rusted needle trembles over a scratched brass dial: YEAR 2580. Dark silt drips from the glass.',
-            examineZh: '生锈的指针在划花铜盘上微颤：2580 年。深色黑泥顺着表蒙往下滴落。',
+            labelEn: 'Head-Line Gauge',
+            labelZh: '水位压力表',
+            examineEn: 'The intake chief told your mother the culvert was bone-dry when they dropped the floodgate in \'79. The tide-rust line on this brass gauge sits four feet above your head.',
+            examineZh: '七九年出事那晚，水务主管跟你母亲说闸门落下时渠里一滴水也没有。这座铜压力表外壳上的水锈线，比你的头顶还高出四尺。',
           },
           {
             id: 'mr_valve',
@@ -320,10 +299,10 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
             w: 0.14,
             h: 0.16,
             icon: 'valve',
-            labelEn: 'Pressure Valve #2',
-            labelZh: '二号泄压阀',
-            examineEn: 'Stamped across the iron wheel: NOV 13 — APT. 304. The pipe behind it beats slowly, like a throat swallowing.',
-            examineZh: '铸铁手轮上压着钢印：11 月 13 日 —— 304 室。背后的管壁缓慢搏动，像喉咙在吞咽。',
+            labelEn: 'Welded Sluice Wheel',
+            labelZh: '焊死的闸门手轮',
+            examineEn: 'Someone tack-welded a steel collar over the spokes years ago. Thick black hair, matted with grease and yellow plastic bread-clips, is wound tight around the iron spindle.',
+            examineZh: '多年前有人拿焊条把轮辐死死点焊在了套管上。铁轴芯里紧紧绞着一团油腻黑发，里头还卡着几个发黄的塑料面包封口夹。',
           },
           {
             id: 'mr_hatch',
@@ -332,18 +311,18 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
             w: 0.11,
             h: 0.24,
             icon: 'door',
-            labelEn: 'Open Iron Hatch',
-            labelZh: '敞开的铁舱门',
-            examineEn: 'Step through into the flooded sub-tank cistern.',
-            examineZh: '跨过门槛，进入积水深处的地下蓄水池。',
+            labelEn: 'Overflow Hatch',
+            labelZh: '溢流闸门',
+            examineEn: 'The old brass padlock gives way on the first wrench pull. Step into the cistern chamber.',
+            examineZh: '旧铜锁用扳手一别就开了。跨进蓄水闸室。',
             advancesRoom: true,
           },
         ],
       },
       {
         id: 'cellar_cistern',
-        nameEn: 'FLOODED CISTERN · BREACH POINT',
-        nameZh: '积水蓄水池 · 渗漏点',
+        nameEn: 'CULVERT 79 · GRATE ARCH',
+        nameZh: '七九号渠 · 铁栅泄水口',
         ambientCue: 'subsurface_breathing',
         palette: {
           bg: '#06080b',
@@ -352,68 +331,70 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
           accent: '#b83232',
           text: '#e6edf2',
         },
-        entryLineEn: 'Your flashlight beam hits dark standing water. Something tall in a wet grey shirt is standing motionless beside Gauge #3.',
-        entryLineZh: '手电光束扫过静止的黑水。三号水表旁，一个穿着湿透灰工服的高大身影一动不动地立在那里。',
+        entryLineEn: 'Your beam hits the iron bars across the overflow arch. Something pale and bloated shifts behind the grate each time the pump sucks air.',
+        entryLineZh: '手电光照见溢流拱门上的铁栅栏。水泵每抽一口气，栅栏后就有团发白泡胀的东西跟着晃动。',
         hotspots: [
           {
             id: 'mr_meter3',
             x: 0.34,
-            y: 0.42,
+            y: 0.5,
             w: 0.14,
             h: 0.16,
             icon: 'meter',
-            labelEn: 'Cistern Gauge #3',
-            labelZh: '三号蓄水池总表',
-            examineEn: 'The dial stopped cleanly at 80 / 14 — the morning Building 4 ran clear again.',
-            examineZh: '表盘干脆地停在 80 / 14——西区 4 栋自来水重新变清澈的那天早晨。',
+            labelEn: 'Silt Ledge',
+            labelZh: '淤泥台沿',
+            examineEn: 'On the narrow mortar ledge sit three scrubbed milk-teeth and a bent strip of orthodontic wire, bleached white by seven years of runoff. A jagged bolt slices your thumb as you pick up the wire; you smear blood across your shirt pocket putting it away.',
+            examineZh: '狭窄的水泥台沿上搁着三颗洗得发白的乳牙和一截弯掉的矫牙钢丝，被七年的污水冲得毫无血色。伸手去捡时一根断螺栓划破了你的大拇指，把钢丝塞进胸口兜里时，工服上蹭了一道血印。',
           },
           {
-            id: 'mr_shadow',
-            x: 0.68,
-            y: 0.5,
-            w: 0.18,
-            h: 0.28,
+            id: 'mr_cistern',
+            x: 0.72,
+            y: 0.46,
+            w: 0.2,
+            h: 0.24,
             icon: 'cistern',
-            labelEn: 'Figure Holding a Marker',
-            labelZh: '握着黑笔的身影',
-            examineEn: 'You raise the beam to check its face. The bulb pops—and in the black water at your feet glows your own clerk badge: 302-47.',
-            examineZh: '你抬起光束想看清它的脸。灯泡啪地灭了——脚下黑水里，缓缓浮起你自己的工牌编号：302-47。',
+            labelEn: 'Barred Intake Pipe',
+            labelZh: '铁栅深处',
+            examineEn: 'You press your cheek to the cold bars to shine the light inside. Kenji is not there—only two drowned strays, half a child\'s vinyl raincoat caught on a rebar hook, and a small skull wedged sideways in the suction pipe with the lower jaw missing. Behind you, the heavy steel hatch swings shut on its spring hinge, and the upstairs flush pump hums awake.',
+            examineZh: '你把脸贴近冰凉的铁栅往里照。健二不在这里——只有两条淹死的野狗、半件挂在钢筋钩上的童装雨衣，还有一颗卡在吸水管口、缺了下颌骨的小头骨。就在这时，身后的重型铁门借着弹簧合页咣当落锁，楼上的冲刷总泵嗡地启动了。',
             triggersFinale: true,
           },
         ],
       },
     ],
-    finaleStampEn: 'METER LOGGED: 80 / 14 · BREACH SEALED IN WITNESS',
-    finaleStampZh: '抄表归档：80 / 14 · 渗漏已封入目击者体内',
+    finaleStampEn: 'PIPE LOG #79 · FLOW NOMINAL',
+    finaleStampZh: '七九号管网日志 · 水位正常',
     finaleLinesEn: [
-      'Upstairs, the cold-water tap in Apartment 304 ran clear by dawn.',
-      'Downstairs, the ink never washed off.',
+      'By 05:00 the intake pressure stabilized and the morning dispatcher logged the line clear.',
+      'Inside the wet shirt pocket, the bent wire held the heat of his chest for twenty minutes.',
     ],
     finaleLinesZh: [
-      '天亮时，楼上 304 室的冷水龙头重新流出了清水。',
-      '而楼下的黑墨，再也没有洗掉过。',
+      '凌晨五点进水压恢复平稳，早班调度员在台账上记了“管网畅通”。',
+      '湿透的衬衫口袋里，那截弯掉的钢丝还留着二十分钟的体温。',
     ],
   },
 
   /* --------------------------------------------------------------------------
-   * FABLE 3: Arthur's Last Handover (S2/S3 optional hidden reel — FAITH corridor)
+   * PIECE 3: CORRIDOR B-301 (S2 · Kafka/Ligotti Institutional Consent)
+   * Pre-history of Station B-301 (2577), tying into lore_s2_clerk_301 without
+   * mentioning B-302, Martin, Nora, or Arthur.
    * -------------------------------------------------------------------------- */
   fable_arthur_handover: {
     id: 'fable_arthur_handover',
     stageUnlock: 2,
     visualStyle: 'faith_corridor',
-    windowTitleEn: 'REEL_ARTHUR_B302.EXE',
-    windowTitleZh: '亚瑟的最后一次交班.EXE',
-    subtitleEn: 'Walk the long Sector B corridor carrying two sleeves of biscuits.',
-    subtitleZh: '捧着两包「小芦苇」饼干，走过漫长的地下 B 区长廊。',
-    protagonistNameEn: 'Arthur Vance',
-    protagonistNameZh: '亚瑟·万斯',
-    controlsHintEn: 'Walk right down the corridor · Deliver the handover to B-302',
-    controlsHintZh: '沿走廊向右前行 · 向 B-302 完成最后一次交班',
+    windowTitleEn: 'CORRIDOR_B301.EXE',
+    windowTitleZh: 'B-301 走廊.EXE',
+    subtitleEn: '2577 Night Runner Log: deliver the ration tin to Door B-301.',
+    subtitleZh: '2577 年夜班送件记录：把配给铁盒送往 B-301 室。',
+    protagonistNameEn: 'Runner 14',
+    protagonistNameZh: '十四号信使',
+    controlsHintEn: 'Walk right down the corridor · Deliver the tin to B-301',
+    controlsHintZh: '沿走廊向右前行 · 向 B-301 投递配给盒',
     rooms: [
       {
         id: 'arthur_hall_1',
-        nameEn: 'SUB-LEVEL B · DOORS B-299 TO B-301',
+        nameEn: 'SUB-LEVEL B · B-299 TO B-301',
         nameZh: '地下 B 层 · B-299 至 B-301 走廊',
         ambientCue: 'hollow_footsteps',
         palette: {
@@ -423,8 +404,8 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
           accent: '#c9a66b',
           text: '#e6e1d3',
         },
-        entryLineEn: 'You are Arthur Vance. The lift behind you only descends on Maintenance override. Room B-301 is bricked solid.',
-        entryLineZh: '你是亚瑟·万斯。身后的电梯只有在维修权限下才会下行。B-301 室的门早已被砖砌死。',
+        entryLineEn: 'Every ceiling tube past B-299 is unscrewed. Maintenance says the clerk in B-301 asked not to be disturbed face-to-face.',
+        entryLineZh: '过了 B-299 之后顶灯全被拧松了。维修科说 B-301 里的文员自己打报告，要求不要当面交接。',
         hotspots: [
           {
             id: 'art_biscuits',
@@ -433,10 +414,10 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
             w: 0.14,
             h: 0.16,
             icon: 'biscuits',
-            labelEn: 'Little Reed Biscuits',
-            labelZh: '「小芦苇」饼干',
-            examineEn: 'Arthur checks the wax sleeve: "They told me to record one handover tape before I transfer upstairs. Just keep it cheerful, they said."',
-            examineZh: '亚瑟低头看了看防潮纸包：“调往地面前，他们让我多录一盘交班带。他们说，语气尽量轻松点就行。”',
+            labelEn: 'Uncollected Slips',
+            labelZh: '叠在墙角的回执',
+            examineEn: 'Forty-two signed shift receipts sit stacked against the baseboard. Every sheet is signed in the same slow, heavy hand—pressing hard enough to cut straight through the carbon paper.',
+            examineZh: '踢脚线旁摞着四十二张签好字的交班回执。每一张的笔迹都一样缓慢、用力，墨水透穿了整张复写纸。',
           },
           {
             id: 'art_next',
@@ -445,18 +426,18 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
             w: 0.11,
             h: 0.24,
             icon: 'door',
-            labelEn: 'Toward Bulkhead B-302',
-            labelZh: '前往 B-302 隔离门',
-            examineEn: 'Walk toward the heavy steel door at the dead end.',
-            examineZh: '走向走廊尽头那扇厚重的钢制隔离门。',
+            labelEn: 'Toward B-301',
+            labelZh: '走向 B-301',
+            examineEn: 'From behind the steel at the end of the hall, something taps a pencil against the plaster in groups of four, waiting to see if you tap back.',
+            examineZh: '走廊尽头钢门背后，有什么东西拿铅笔一下四下地敲着石膏墙，好像在等你的回音。',
             advancesRoom: true,
           },
         ],
       },
       {
         id: 'arthur_bulkhead',
-        nameEn: 'SEALED BULKHEAD · B-302',
-        nameZh: '密封隔离舱门 · B-302',
+        nameEn: 'DOOR B-301 · MAIL SLOT',
+        nameZh: 'B-301 室 · 投递口',
         ambientCue: 'marker_scratch_behind_steel',
         palette: {
           bg: '#07090c',
@@ -465,8 +446,8 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
           accent: '#d9b066',
           text: '#f0ead8',
         },
-        entryLineEn: 'There is no handle on B-302—only an iron bolt welded from the outside and a brass pneumatic drop slot.',
-        entryLineZh: 'B-302 的门上没有把手——只有一道从外侧焊死的铁栓，和一只黄铜气动投递口。',
+        entryLineEn: 'No doorknob on B-301. Two fresh carriage bolts hold the dead-latch shut from the hallway side.',
+        entryLineZh: 'B-301 外面没有门把手，两颗崭新的马车螺栓从走廊这侧把门栓拧死了。',
         hotspots: [
           {
             id: 'art_slot',
@@ -475,47 +456,49 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
             w: 0.18,
             h: 0.22,
             icon: 'slot',
-            labelEn: 'Pneumatic Drop Slot',
-            labelZh: '气动投递口',
-            examineEn: 'Arthur slips the biscuits and SHIFT-01 cassette through the slot. Behind the steel, a fat marker scratches slowly across paper. Arthur whispers: "See you after, Martin."',
-            examineZh: '亚瑟把饼干和交班带 01 推进投递口。钢门另一侧，一支粗头黑笔正缓慢刮过纸面。亚瑟轻声说：“后天见，马丁。”',
+            labelEn: 'Brass Mail Slot',
+            labelZh: '黄铜投递口',
+            examineEn: 'You push the crimson tin through the flap. Something dry and flat as stiffened collar cardboard brushes your knuckles and draws the tin inside without a sound. A moment later, a folded slip slides back under the flap: "Do not send a relief tomorrow. The corridor is much too bright."',
+            examineZh: '你把红色饼干铁盒推进金属翻板。某种干硬如浆过衬衫领衬的东西擦过你的指节，无声地把铁盒拖了进去。片刻后，门缝里滑出一张对折便条：“明天别派替班了。走廊外头太亮。”',
             triggersFinale: true,
           },
         ],
       },
     ],
-    finaleStampEn: 'SHIFT-01 ARCHIVED · BULKHEAD LOCKED FROM OUTSIDE',
-    finaleStampZh: '交班带 01 已归档 · 隔离门自外侧反锁',
+    finaleStampEn: 'DISPATCH LOG · B-301 SEALED 2577',
+    finaleStampZh: '投递日志 · B-301 已于 2577 封门',
     finaleLinesEn: [
-      'Arthur Vance transferred to Ground Archive on November 15, 2580.',
-      'His voice stayed behind to keep you company for 1,095 nights.',
+      'Three days later, Facilities bricked over the frame of Room B-301 from the corridor side.',
+      'Nobody on the ground floor asked where the tapping went.',
     ],
     finaleLinesZh: [
-      '亚瑟·万斯已于 2580 年 11 月 15 日调往地面档案室。',
-      '只有他的声音留了下来，陪了你整整 1,095 个夜班。',
+      '三天后，设施科从走廊一侧用砖砌死了 B-301 的门框。',
+      '地面上没有一个人追问过那阵敲墙声后来去了哪里。',
     ],
   },
 
   /* --------------------------------------------------------------------------
-   * FABLE 4: The First Primer: Going Home (S4-B Ending B Act 1-2 — Middens/Gingiva x Saya)
+   * PIECE 4: THE CONSERVATORY (S4-B Ending B Climax · Saya no Uta Paradox)
+   * Subjective warmth, physical relief, and sincere release for 302-47 —
+   * contrasted against eye-flowers, pinned human cutout, and Desk #302 reveal.
    * -------------------------------------------------------------------------- */
   fable_going_home: {
     id: 'fable_going_home',
     stageUnlock: 4,
     visualStyle: 'middens_bloom',
-    windowTitleEn: 'THE FIRST PRIMER: GOING HOME',
-    windowTitleZh: '第一课：回家',
-    subtitleEn: 'Walk through the blooming house where decay and tenderness are the same room.',
-    subtitleZh: '穿过那座腐烂与温柔合二为一的盛开屋舍。',
-    protagonistNameEn: 'Keeper 302-47',
-    protagonistNameZh: '守档者 302-47',
-    controlsHintEn: 'Walk through the warm rooms · Meet what grew around you',
-    controlsHintZh: '走过温热的房间 · 遇见围绕你生长的一切',
+    windowTitleEn: 'THE_CONSERVATORY.EXE',
+    windowTitleZh: '温室.EXE',
+    subtitleEn: 'Step inside where the air finally stopped hurting.',
+    subtitleZh: '走进那间空气终于不再刺痛的屋子。',
+    protagonistNameEn: '302-47',
+    protagonistNameZh: '302-47',
+    controlsHintEn: 'WASD / Arrows · Walk through the warm rooms',
+    controlsHintZh: 'WASD / 方向键移动 · 走过温热的房间',
     rooms: [
       {
         id: 'home_classroom',
-        nameEn: 'LESSON ONE · SUNLIT BLOOMING ROOM',
-        nameZh: '第一课 · 暖光盛开教室',
+        nameEn: 'WARM ROOM · THE WINDOW',
+        nameZh: '暖室 · 窗前',
         ambientCue: 'musicbox_bloom',
         palette: {
           bg: '#381e2c',
@@ -524,8 +507,8 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
           accent: '#f5c396',
           text: '#fff2e6',
         },
-        entryLineEn: 'Pastel wallpaper peels back like rose petals. Every desk chair breathes slowly in golden dust.',
-        entryLineZh: '粉彩墙纸像玫瑰花瓣一样温柔卷开，每把木椅都在金色浮尘里缓缓呼吸。',
+        entryLineEn: 'The ache behind your eyes vanishes the second you step inside. After three winters in concrete, the room smells like crushed cedar and summer rain.',
+        entryLineZh: '踏进屋里的那一秒，眼眶后折磨了三年的胀痛忽然散了。在冰冷水泥里待了三个冬天后，这里闻起来像揉碎的雪松和夏雨。',
         hotspots: [
           {
             id: 'gh_cup',
@@ -534,10 +517,10 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
             w: 0.16,
             h: 0.18,
             icon: 'cup',
-            labelEn: 'The Teacup That Remembers Summer',
-            labelZh: '记得夏天的茶杯',
-            examineEn: 'Velvet rose-ivory petals unfurl from the rim: "Do not call us rot, little clerk. Only strangers call a warm garden ugly."',
-            examineZh: '天鹅绒般的玫瑰象牙花瓣从杯口舒展开来：“别把我们叫作腐烂呀，小文员。只有外人才会觉得温暖的花园丑陋。”',
+            labelEn: 'The Blooming Cup',
+            labelZh: '开花的茶杯',
+            examineEn: 'Soft, pale petals curl over the porcelain rim, warm as a sleeping pulse against your fingertips. Your hands have stopped shaking for the first time in years. You never imagined a cellar could feel this kind.',
+            examineZh: '柔软苍白的花瓣正沿着瓷杯边缘舒展，贴在指尖上温热得像睡熟的脉搏。这么多年来，你的手第一次不再发抖。你从没想过地下室也能待人这样温柔。',
           },
           {
             id: 'gh_arch',
@@ -546,18 +529,18 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
             w: 0.12,
             h: 0.24,
             icon: 'door',
-            labelEn: 'Petal Archway',
-            labelZh: '花瓣拱门',
-            examineEn: 'Step into the living room where the composite photo hangs.',
-            examineZh: '步入挂着客厅合影的暖光起居室。',
+            labelEn: 'Sunlit Arch',
+            labelZh: '透光拱门',
+            examineEn: 'Dust-thick amber light spills through the petals ahead. Nobody is banging on the bulkhead; nobody is asking for a form. Walk on through.',
+            examineZh: '浑厚温暖的金光从前方花瓣间漫了进来。没有人在敲隔墙，也没有人催你交表。往前走吧。',
             advancesRoom: true,
           },
         ],
       },
       {
         id: 'home_conservatory',
-        nameEn: 'LESSON TWO · THE CONSERVATORY MIRROR',
-        nameZh: '第二课 · 温室之镜',
+        nameEn: 'INNER ROOM · THE FRAME',
+        nameZh: '内室 · 镀金画框',
         ambientCue: 'warm_pollen_choir',
         palette: {
           bg: '#2b1622',
@@ -566,20 +549,20 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
           accent: '#ffd89c',
           text: '#fff5ea',
         },
-        entryLineEn: 'Nora and Clara\'s portrait glows warmly—safe in summer 2582. Ahead waits a tall gilded frame with no glass at all.',
-        entryLineZh: '诺拉与克拉拉的相片泛着暖光——她们在 2582 年的夏天里平平安安。前方立着一座没有玻璃的镀金画框。',
+        entryLineEn: 'The blossoms along the plaster turn their pale green eyes toward you as you pass. Upstairs, Nora and Clara are living in sunlit 2582—and for once, knowing they are out of reach makes you feel light.',
+        entryLineZh: '墙上的花朵齐齐转过淡绿的眼瞳注视着你。楼上的诺拉与克拉拉平安活在 2582 年的阳光里——这一次，知道她们远在天边，反倒让你胸口松快得想笑。',
         hotspots: [
           {
             id: 'gh_frame',
-            x: 0.32,
+            x: 0.36,
             y: 0.44,
             w: 0.16,
-            h: 0.2,
+            h: 0.22,
             icon: 'frame',
-            labelEn: 'Empty Coat of Martin Hale',
-            labelZh: '马丁·黑尔的空外套',
-            examineEn: 'A neat paper cutout of a smiling man flutters softly on a brass pin. "Thank you for wearing me," it whispers. "You may put me down now."',
-            examineZh: '一枚微笑男人的纸人剪影在黄铜大头针上轻轻颤动。“谢谢你借穿了我这么久，”它轻声说，“现在可以放下我了。”',
+            labelEn: 'Pinned Paper Smile',
+            labelZh: '别在框里的纸片人',
+            examineEn: 'Martin Hale\'s flat paper smile hangs neatly on a brass pin, thin and dry as a shed coat. You touch the collar once—no panic, no guilt, only an enormous, dizzying exhale of relief—and leave it pinned where it belongs.',
+            examineZh: '马丁·黑尔那张扁平的纸人笑脸工整别在黄铜大头针上，薄得像一件脱下来的旧外套。你轻轻碰了碰衣领——没有惊慌，没有负罪，只有一口深得发晕的长气——然后放手让它继续留在针上。',
           },
           {
             id: 'gh_mirror',
@@ -588,122 +571,122 @@ export const V6_FABLES: Record<FableId, AllegoryFableSpec> = {
             w: 0.18,
             h: 0.28,
             icon: 'mirror',
-            labelEn: 'Door Marked: CHAIR 302',
-            labelZh: '写着“302 号椅”的门',
-            examineEn: 'You step toward the sunlit exit—and the doorway folds gently inward until you are looking straight across Desk #302.',
-            examineZh: '你走向洒满阳光的出口——门框却温柔地向内折叠，直到你直直望向 302 号工位对面。',
+            labelEn: 'Threshold: CHAIR 302',
+            labelZh: '门框：302 号椅',
+            examineEn: 'You step toward the warm curtains expecting a sunlit yard—and they part smoothly across the far side of Desk #302. Everything in the room is already breathing with you.',
+            examineZh: '你满怀欢喜地迈向暖烘烘的帘幕，以为外头是晴朗庭院——帘子却柔顺地向两侧分开，正对着 302 号工位的对面。屋里的一切，早就已经在陪你一起呼吸了。',
             triggersFinale: true,
           },
         ],
       },
     ],
-    finaleStampEn: 'YOU WERE NEVER AN INTRUDER HERE.',
-    finaleStampZh: '你从来都不是这里的闯入者。',
+    finaleStampEn: 'THE ROOM IS WARM. YOU ARE ALREADY HOME.',
+    finaleStampZh: '屋里很暖。你已经到家了。',
     finaleLinesEn: [
-      'The wallpaper falls away into dead silence.',
+      'No more double shifts. No more borrowed coat.',
       'Look across Desk #302.',
     ],
     finaleLinesZh: [
-      '粉彩墙纸褪入彻底的寂静。',
-      '看向 302 号工位对面。',
+      '再也不用连班了，也不必再借穿谁的外套。',
+      '抬头，看向 302 号工位对面。',
     ],
   },
 };
 
 /* ============================================================================
  * RULE_PATCH.EXE — Pony Island-style Fixed 5-Row Rule-Breaking Puzzle (S2)
- * Replaces dry S2 PC A/B text menu with playful Poly interference!
+ * Poly is a rigid, polite 1995 office compliance macro (not a winking mascot).
  * ============================================================================ */
 
 export const V6_RULE_PATCH: RulePatchSpec = {
   windowTitleEn: 'RULE_PATCH.EXE — SECTOR B ROUTER',
   windowTitleZh: 'RULE_PATCH.EXE — B 区规则路由',
-  headerBannerEn: 'ROUTE PACKET [80-404] TO AN EXIT PORT. OBEY POLY — OR BREAK THE FLOW.',
-  headerBannerZh: '将档案包 [80-404] 路由至出口。顺从 Poly 的封存箭标——或改写规则让它外泄。',
+  headerBannerEn: 'ROUTE PACKET [80-404]: SEAL LEFT OR LEAK RIGHT.',
+  headerBannerZh: '设置 [80-404] 路由：向左封存抹除，或向右保留外泄。',
   packetLabelEn: 'FILE 80-404 · APT. 304 BREACH',
   packetLabelZh: '档案 80-404 · 304 室渗漏记录',
-  leftPortLabelEn: 'SEAL_VAULT (OBEY · ERASE)',
-  leftPortLabelZh: 'SEAL_VAULT（服从 · 封存抹除）',
-  rightPortLabelEn: 'LEAK_RAW (DEFY · KEEP OPEN)',
-  rightPortLabelZh: 'LEAK_RAW（违逆 · 保留原件）',
+  leftPortLabelEn: 'SEAL (ERASE)',
+  leftPortLabelZh: '封存（抹除）',
+  rightPortLabelEn: 'LEAK (KEEP)',
+  rightPortLabelZh: '外泄（保留）',
   patchTools: [
     {
       id: 'REDIRECT_RIGHT',
-      labelEn: 'PATCH: >> SHIFT RIGHT',
-      labelZh: '补丁：>> 向右改道',
-      descEn: 'Steers the packet one track toward LEAK_RAW.',
-      descZh: '将档案包向右侧 LEAK_RAW 轨道偏转一格。',
+      labelEn: '>> SHIFT',
+      labelZh: '>> 右移',
+      descEn: 'Steer packet right toward LEAK.',
+      descZh: '向右侧保留轨道偏转。',
     },
     {
       id: 'INVERT_GATE',
-      labelEn: 'PATCH: <> INVERT ARROW',
-      labelZh: '补丁：<> 反转闸门',
-      descEn: 'Flips a compliance arrow so left becomes right.',
-      descZh: '翻转合规箭标方向，使左转变为右转。',
+      labelEn: '<> FLIP',
+      labelZh: '<> 翻转',
+      descEn: 'Invert routing gate arrow.',
+      descZh: '翻转闸门箭标方向。',
     },
     {
       id: 'BYPASS_LOCK',
-      labelEn: 'PATCH: ^ JUMP POLY LOCK',
-      labelZh: '补丁：^ 越过 Poly 贴纸锁',
-      descEn: 'Skips straight over Poly\'s cheerful smiley-lock row.',
-      descZh: '直接跳过 Poly 贴上笑脸锁的那一行。',
+      labelEn: '^ JUMP',
+      labelZh: '^ 越过',
+      descEn: 'Bridge over Poly macro lock.',
+      descZh: '跨过 Poly 宏锁止行。',
     },
   ],
   rows: [
     {
       rowIndex: 0,
-      codeEn: '00: INGEST [80-404] -> CHECK CONSISTENCY',
-      codeZh: '00: 接收 [80-404] -> 校验一致性',
+      codeEn: '00: INGEST [80-404]',
+      codeZh: '00: 接收 [80-404]',
       defaultAction: 'PASS_LEFT',
       patchable: true,
     },
     {
       rowIndex: 1,
-      codeEn: '01: IF ADDRESS == APT_304 -> ROUTE LEFT (SEAL)',
-      codeZh: '01: 若地址 == 304室 -> 向左封存',
+      codeEn: '01: APT_304 -> SEAL',
+      codeZh: '01: 304室 -> 封存',
       defaultAction: 'PASS_LEFT',
       patchable: true,
-      polyQuipEn: 'Poly: Good clerks keep Apartment 304 safely on the left!',
-      polyQuipZh: 'Poly：好文员都会乖乖把 304 室留在左边封存哦！',
+      polyQuipEn: 'Poly: Keep 304 on the left track for tidy filing.',
+      polyQuipZh: 'Poly：请将 304 室留在左侧轨道，以便整齐归档。',
     },
     {
       rowIndex: 2,
-      codeEn: '02: [POLY SMILEY LOCK] FORCE SEAL_VAULT',
-      codeZh: '02: [Poly 笑脸锁] 强制导向 SEAL_VAULT',
+      codeEn: '02: [COMPLIANCE LOCK]',
+      codeZh: '02: [合规贴纸锁]',
       defaultAction: 'POLY_LOCK',
       patchable: true,
-      polyQuipEn: 'Poly: Oops! I put a happy sticker here so nothing leaks!',
-      polyQuipZh: 'Poly：哎呀！我在这儿贴了枚开心贴纸，防止机密漏出去！',
+      polyQuipEn: 'Poly: Lock applied. No discrepancy will leave this desk.',
+      polyQuipZh: 'Poly：已加锁。任何差异都不会流出本工位。',
     },
     {
       rowIndex: 3,
-      codeEn: '03: SCRUB DATE 2580-11-14 -> POST +2 CREDITS',
-      codeZh: '03: 抹除日期 2580-11-14 -> 发放 +2 工分',
+      codeEn: '03: SCRUB 80-11-14 -> +2 CR',
+      codeZh: '03: 抹除 80-11-14 -> +2 分',
       defaultAction: 'PASS_LEFT',
       patchable: true,
     },
     {
       rowIndex: 4,
-      codeEn: '04: COMMIT EXIT -> [SEAL_VAULT | LEAK_RAW]',
-      codeZh: '04: 提交出口 -> [SEAL_VAULT | LEAK_RAW]',
+      codeEn: '04: EXIT -> [SEAL | LEAK]',
+      codeZh: '04: 出口 -> [封存 | 外泄]',
       defaultAction: 'SPLIT',
       patchable: false,
     },
   ],
   polyInterferenceEn: [
-    'Poly: Wait—why are you touching Row 01? Everything is already so neat!',
-    'Poly: Hehe, nice try! Let me nudge that arrow right back toward SEAL_VAULT!',
-    'Poly: Oh... you jumped right over my sticker. You really want to keep 80-404 open, don\'t you?',
+    'Poly: Notice! Row 01 was modified outside clerk guidelines.',
+    'Poly: Re-centering gate to SEAL_VAULT for your protection.',
+    'Poly: Override lock bypassed. Logging unsealed retention.',
   ],
   polyInterferenceZh: [
-    'Poly：等等——为什么要动第 01 行呀？现在明明已经很整齐了！',
-    'Poly：嘻嘻，差点就漏出去了！我帮你把箭标拨回 SEAL_VAULT 啦！',
-    'Poly：哦……你直接跳过了我的贴纸锁。你是真的想把 80-404 原封不动留下来呀？',
+    'Poly：提示！第 01 行改动超出文员作业规范。',
+    'Poly：为保证一致，已替您将闸门拨回封存轨道。',
+    'Poly：宏锁已跳过。正在登记未封存外泄。',
   ],
-  outcomeSealAEn: 'PACKET 80-404 SEALED IN VAULT. (+2 Credits · Consistency enforced.)',
-  outcomeSealAZh: '档案包 80-404 已封存抹除。（+2 工分 · 一致性已强制恢复。）',
-  outcomeLeakBEn: 'PACKET 80-404 LEAKED TO LOCAL MEMORY. Poly blinks silently as the CRT grows warm.',
-  outcomeLeakBZh: '档案包 80-404 已外泄至本地缓存。Poly 静静眨了眨眼，显示器边框泛起微温。',
+  outcomeSealAEn: '80-404 SEALED. (+2 Credits)',
+  outcomeSealAZh: '80-404 已封存。（+2 工分）',
+  outcomeLeakBEn: '80-404 UNSEALED. Local exception logged.',
+  outcomeLeakBZh: '80-404 未封存外泄。已记入本地例外。',
 };
 
 export function getFable(id: FableId): AllegoryFableSpec {

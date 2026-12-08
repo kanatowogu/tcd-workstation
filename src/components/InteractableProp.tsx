@@ -415,6 +415,178 @@ const MUG_PROFILE = [
   [0.04, 0.092], [0.037, 0.021], [0.032, 0.014], [0, 0.014],
 ].map(([radius, height]) => new THREE.Vector2(radius, height));
 
+function useSupplyLabel(kind: 'mint' | 'coffee' | 'biscuit') {
+  const texture = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    const [base, ink, title, line] = {
+      mint: ['#286966', '#e2edcf', 'SEA BREEZE', 'POCKET MINTS'],
+      coffee: ['#683426', '#ffe2ab', 'CAT BRAND', 'COFFEE'],
+      biscuit: ['#b58d53', '#39281c', 'LITTLE REED', 'WAFER BISCUITS'],
+    }[kind];
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, 128, 64);
+    ctx.fillStyle = ink;
+    ctx.fillRect(0, 6, 128, 2);
+    ctx.fillRect(0, 55, 128, 2);
+    ctx.textAlign = 'center';
+    for (const x of kind === 'coffee' ? [32, 96] : [64]) {
+      ctx.font = kind === 'coffee' ? 'bold 9px serif' : 'bold 15px serif';
+      if (kind === 'mint') {
+        ctx.fillStyle = '#153d39';
+        ctx.fillText(title, x + 1, 32);
+        ctx.fillStyle = ink;
+      }
+      ctx.fillText(title, x, 30);
+      ctx.font = 'bold 8px monospace';
+      ctx.fillText(line, x, 45);
+    }
+    ctx.fillStyle = '#ffffff18';
+    for (let i = 0; i < 190; i++) ctx.fillRect((i * 53) % 128, (i * 19 + Math.floor(i / 3)) % 64, 2, 1);
+    const result = new THREE.CanvasTexture(canvas);
+    result.colorSpace = THREE.SRGBColorSpace;
+    result.magFilter = result.minFilter = THREE.NearestFilter;
+    return result;
+  }, [kind]);
+  useEffect(() => () => texture.dispose(), [texture]);
+  return texture;
+}
+
+export function ReedWaferMesh({ bites = 0 }: { bites?: number }) {
+  return <group>
+    {[0, 1, 2].slice(bites).map((section) => (
+      <group key={section} position={[0, 0, (section - 1) * 0.033]}>
+        {[0, 1, 2].map((layer) => (
+          <mesh key={layer} position={[0, layer * 0.003, 0]}>
+            <boxGeometry args={[0.064, 0.003, 0.033]} />
+            <meshStandardMaterial color={layer === 1 ? '#6e4529' : '#d6a351'} flatShading />
+          </mesh>
+        ))}
+        {Array.from({ length: 7 }, (_, ridge) => (
+          <mesh key={ridge} position={[(ridge - 3) * 0.008, 0.008, 0]} rotation={[0, 0, Math.PI / 4]}>
+            <boxGeometry args={[0.003, 0.003, 0.032]} />
+            <meshStandardMaterial color="#edc474" flatShading />
+          </mesh>
+        ))}
+      </group>
+    ))}
+  </group>;
+}
+
+export function ReedBiscuitPackMesh({ highlighted = false }: { highlighted?: boolean }) {
+  const map = useSupplyLabel('biscuit');
+  return <group rotation={[0, Math.PI / 2, 0]}>
+    <mesh position={[0, 0.002, 0]}>
+      <boxGeometry args={[0.076, 0.012, 0.132]} />
+      <meshStandardMaterial color="#ad8354" flatShading />
+    </mesh>
+    <group position={[0, 0.013, 0.013]}><ReedWaferMesh /></group>
+    <mesh position={[0, 0.026, -0.024]}>
+      <boxGeometry args={[0.078, 0.004, 0.084]} />
+      <meshStandardMaterial color="#c7a170" flatShading />
+    </mesh>
+    <mesh position={[0, 0.029, -0.024]} rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[0.077, 0.083]} />
+      <meshStandardMaterial map={map} emissive="#bc924b" emissiveIntensity={highlighted ? 0.28 : 0} />
+    </mesh>
+    {[-1, 1].map((side) => (
+      <mesh key={side} position={[side * 0.037, 0.013, 0.028]} rotation={[0.2, side * 0.12, side * 0.46]}>
+        <boxGeometry args={[0.017, 0.002, 0.072]} />
+        <meshStandardMaterial color="#d2c6ac" metalness={0.72} roughness={0.37} flatShading />
+      </mesh>
+    ))}
+    {Array.from({ length: 6 }, (_, fold) => (
+      <mesh key={fold} position={[(fold - 2.5) * 0.012, 0.03, 0.018 + (fold % 2) * 0.003]}
+        rotation={[-0.5, 0, (fold % 2 - 0.5) * 0.25]}>
+        <boxGeometry args={[0.014, 0.002, 0.016]} />
+        <meshStandardMaterial color={fold % 2 ? '#a89983' : '#e4d9bb'} metalness={0.65} roughness={0.34} />
+      </mesh>
+    ))}
+  </group>;
+}
+
+const TIN_MINTS = [[-1, -1], [0, -1], [1, -1], [-1, 1], [0, 1], [1, 1]];
+export function SeaBreezeTinMesh({ actStage, route, mintUseCount, open = false, taken = false, empty = false }: {
+  actStage: ActStage; route: 'neutral' | 'A' | 'B'; mintUseCount: number; open?: boolean; taken?: boolean; empty?: boolean;
+}) {
+  const label = useSupplyLabel('mint');
+  const lid = useRef<THREE.Group>(null);
+  const variant = actStage >= 3 && route !== 'neutral' ? route : actStage >= 2 && mintUseCount > 0 ? 'veined' : 'clean';
+  const color = { A: '#9c5263', B: '#f9cfbd', veined: '#99d8c1', clean: '#e2edcd' }[variant];
+  useFrame((_, dt) => {
+    if (lid.current) lid.current.rotation.x = THREE.MathUtils.damp(lid.current.rotation.x, (open || empty) ? -1.94 : 0, 15, dt);
+  });
+  return <group>
+    <mesh position={[0, 0.01, 0]}>
+      <primitive object={tinBaseGeometry} attach="geometry" />
+      <meshStandardMaterial color="#7c9890" metalness={0.65} roughness={0.31} flatShading />
+    </mesh>
+    <mesh position={[0, 0.02, 0]}>
+      <boxGeometry args={[0.108, 0.003, 0.064]} />
+      <meshStandardMaterial color="#253e37" metalness={0.3} roughness={0.55} />
+    </mesh>
+    {TIN_MINTS.slice(empty ? TIN_MINTS.length : taken ? 1 : 0).map(([x, z]) => (
+      <group key={x + ':' + z} position={[x * 0.03, 0.024, z * 0.016]}>
+        <mesh scale={[1, variant === 'clean' ? 0.42 : 0.68, 0.85]}>
+          <icosahedronGeometry args={[0.011, variant === 'clean' ? 1 : 0]} />
+          <meshStandardMaterial color={color} roughness={variant === 'B' ? 0.18 : 0.44}
+            metalness={variant === 'B' ? 0.36 : 0} transparent={variant === 'veined'} opacity={variant === 'veined' ? 0.76 : 1} flatShading />
+        </mesh>
+        {(variant === 'A' || variant === 'veined') && <mesh position={[0, 0.005, 0]} rotation={[0, 0.38, 0.16]}>
+          <boxGeometry args={[0.015, 0.001, 0.0016]} />
+          <meshStandardMaterial color={variant === 'A' ? '#4e222d' : '#5c8a76'} />
+        </mesh>}
+      </group>
+    ))}
+    <mesh position={[0, 0.027, -0.037]} rotation={[0, 0, Math.PI / 2]}>
+      <cylinderGeometry args={[0.0035, 0.0035, 0.103, 8]} />
+      <meshStandardMaterial color="#adc3b7" metalness={0.82} roughness={0.3} />
+    </mesh>
+    <group ref={lid} position={[0, 0.032, -0.037]}>
+      <mesh position={[0, 0, 0.037]}>
+        <primitive object={tinLidGeometry} attach="geometry" />
+        <meshStandardMaterial color="#9aafa6" metalness={0.8} roughness={0.32} />
+      </mesh>
+      <mesh position={[0, 0.0052, 0.037]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.102, 0.061]} />
+        <meshStandardMaterial map={label} roughness={0.47} />
+      </mesh>
+    </group>
+  </group>;
+}
+const tinBaseGeometry = new RoundedBoxGeometry(0.117, 0.018, 0.075, 1, 0.008);
+const tinLidGeometry = new RoundedBoxGeometry(0.122, 0.01, 0.079, 1, 0.004);
+
+export function CatCoffeeCanMesh() {
+  const label = useSupplyLabel('coffee');
+  return <group>
+    <mesh position={[0, 0.051, 0]}>
+      <cylinderGeometry args={[0.032, 0.032, 0.094, 12]} />
+      <meshStandardMaterial map={label} roughness={0.52} flatShading />
+    </mesh>
+    {[0.005, 0.009, 0.014, 0.091, 0.096, 0.1].map((y) => (
+      <mesh key={y} position={[0, y, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.031, 0.0019, 4, 12]} />
+        <meshStandardMaterial color="#c2b8a2" metalness={0.85} roughness={0.31} flatShading />
+      </mesh>
+    ))}
+    <mesh position={[0, 0.1, 0]}>
+      <cylinderGeometry args={[0.031, 0.031, 0.002, 12]} />
+      <meshStandardMaterial color="#a59f91" metalness={0.74} roughness={0.35} flatShading />
+    </mesh>
+    <mesh position={[0, 0.102, 0.012]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.71, 1, 1]}>
+      <circleGeometry args={[0.012, 8]} />
+      <meshStandardMaterial color="#292425" />
+    </mesh>
+    <mesh position={[0, 0.104, -0.008]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.71, 1, 1]}>
+      <torusGeometry args={[0.008, 0.002, 5, 8]} />
+      <meshStandardMaterial color="#ddd6c1" metalness={0.7} roughness={0.27} />
+    </mesh>
+  </group>;
+}
+
 export const CoffeeMugMesh: React.FC<{
   lensBroken: boolean;
   actStage?: 1 | 2 | 3 | 4;
@@ -443,6 +615,12 @@ export const CoffeeMugMesh: React.FC<{
           color={isS3B ? '#8f3045' : isS3A || lensBroken ? '#38060b' : '#3a271b'}
           roughness={0.27}
         />
+      </mesh>
+
+      <mesh position={[0, 0.0725, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.037, 0.0405, 12, 1, Math.PI * 0.21, Math.PI * 0.87]} />
+        <meshStandardMaterial color={isS3A ? '#5a2224' : isS3B ? '#d88087' : '#775341'}
+          roughness={0.32} transparent opacity={0.69} />
       </mesh>
 
       {/* S3-A Rim Maggots / Hairline Crack OR S3-B Blooming Fleshy Calyx & Petals */}
@@ -852,8 +1030,8 @@ const DrawerInteriorItem: React.FC<{
       ) : itemId === 'memo_archive_index' ? (
         <MemoSlipMesh code="83-C" subtitle="ARCHIVE INDEX CARD" />
       ) : (
-        <DossierFolderMesh
-          num={
+        <group scale={0.53}>
+          <DossierFolderMesh num={
             itemId === 'file01'
               ? '#01'
               : itemId === 'file02'
@@ -864,8 +1042,9 @@ const DrawerInteriorItem: React.FC<{
               ? '#04'
               : '#05'
           }
-          status="normal"
-        />
+            status="normal"
+          />
+        </group>
       )}
     </group>
   );
@@ -1137,7 +1316,10 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                       itemId === 'prop_cassette' ||
                       itemId === 'prop_photo_scrap' ||
                       itemId === 'prop_stamp';
-                    const slotPos: [number, number, number] = isDrawerEvidence(itemId)
+                    const dossierIndex = ['file01', 'file02', 'file03'].indexOf(itemId);
+                    const slotPos: [number, number, number] = dossierIndex >= 0
+                      ? [(dossierIndex - 1) * 0.13, -0.103, idx === 0 ? -0.085 : -0.068]
+                      : isDrawerEvidence(itemId)
                       ? [(itemIdx - 1) * 0.132, -0.104, 0.035]
                       : isProp
                       ? [

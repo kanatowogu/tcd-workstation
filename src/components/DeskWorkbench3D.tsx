@@ -1,3 +1,5 @@
+import type { ConsumableItemId } from '../types';
+import { CatCoffeeCanMesh, ReedBiscuitPackMesh, SeaBreezeTinMesh } from './InteractableProp';
 import { withBase } from '../utils/withBase';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ThreeEvent, useFrame, useThree } from '@react-three/fiber';
@@ -22,7 +24,6 @@ import {
 import {
   compositeFamilyPhotoCanvas,
   createArthurNoteTexture,
-  createBiscuitPackTexture,
   createBlurredPhotoOffscreen,
   createFolderTabTexture,
   drawChiselStrokePath,
@@ -80,7 +81,6 @@ export interface DeskWorkbench3DProps {
   onMagnifierEvade?: () => void;
   onInspectStickyNote?: () => void;
   onEatDeskBiscuit?: () => void;
-  onPocketDeskBiscuits?: () => void;
   onOpenManual?: () => void;
 }
 
@@ -138,9 +138,9 @@ const INITIAL_LAYOUT: Record<SurfaceItemKey, SurfaceItemLayout> = {
   family_photo: { x: -0.39, z: 0.25, w: PHOTO_3D_W, h: PHOTO_3D_H, order: 3 },
   ref101: { x: -0.14, z: 0.28, w: REF_3D_W, h: REF_3D_H, order: 5 },
   ref102: { x: -0.14, z: 0.28, w: REF_3D_W, h: REF_3D_H, order: 4 },
-  d103: { x: 0.24, z: 0.28, w: DOSSIER_3D_W, h: DOSSIER_3D_H, order: 6 },
-  d102: { x: 0.24, z: 0.28, w: DOSSIER_3D_W, h: DOSSIER_3D_H, order: 7 },
-  d101: { x: 0.24, z: 0.28, w: DOSSIER_3D_W, h: DOSSIER_3D_H, order: 8 },
+  d103: { x: 0.28, z: 0.28, w: DOSSIER_3D_W, h: DOSSIER_3D_H, order: 6 },
+  d102: { x: 0.28, z: 0.28, w: DOSSIER_3D_W, h: DOSSIER_3D_H, order: 7 },
+  d101: { x: 0.28, z: 0.28, w: DOSSIER_3D_W, h: DOSSIER_3D_H, order: 8 },
 };
 
 const ALL_DOSSIERS: Ch01DocId[] = ['d101', 'd102', 'd103'];
@@ -148,12 +148,12 @@ const ALL_REFS: Ch01RefId[] = ['ref101', 'ref102'];
 const FOLDER_TABS = {
   ref101: { label: 'REF 1', x: -0.225 },
   ref102: { label: 'REF 2', x: -0.155 },
-  d101: { label: '101', x: 0.145 },
-  d102: { label: '102', x: 0.215 },
-  d103: { label: '103', x: 0.285 },
+  d101: { label: '101', x: 0.185 },
+  d102: { label: '102', x: 0.255 },
+  d103: { label: '103', x: 0.325 },
 };
 const PAPER_FACE = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 };
-const CHUTE_RADIUS = 0.22;
+const CHUTE_RADIUS = 0.24;
 const HAND_HEIGHT = DESK_TOP_Y + 0.044;
 const SLIP_Y_OFFSET = 0.0032;
 const CLIP_Y_OFFSET = 0.0052;
@@ -186,6 +186,7 @@ const PneumaticStation3D: React.FC<{
   isOverheadDocs: boolean;
   hatchOpen: boolean;
   processing: boolean;
+  delivery?: ConsumableItemId;
   onEnterDocs: () => void;
   onHoverLabel: (label: string | null) => void;
 }> = ({
@@ -194,15 +195,52 @@ const PneumaticStation3D: React.FC<{
   isOverheadDocs,
   hatchOpen,
   processing,
+  delivery,
   onEnterDocs,
   onHoverLabel,
 }) => {
   const [hovered, setHovered] = useState(false);
   const lidPivotRef = useRef<THREE.Group>(null);
   const stationRef = useRef<THREE.Group>(null);
+  const capsule = useRef<THREE.Group>(null);
+  const capsuleLid = useRef<THREE.Group>(null);
+  const parcel = useRef<THREE.Group>(null);
+  const deliveryStarted = useRef(0);
+  const landed = useRef(false);
+  useEffect(() => {
+    if (!delivery) return;
+    deliveryStarted.current = performance.now();
+    landed.current = false;
+  }, [delivery]);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
+    if (delivery && capsule.current && capsuleLid.current) {
+      const elapsed = (performance.now() - deliveryStarted.current) / 1000;
+      const rise = THREE.MathUtils.smoothstep(elapsed, 0.22, 0.59);
+      const tip = THREE.MathUtils.smoothstep(elapsed, 0.59, 0.84);
+      const open = THREE.MathUtils.smoothstep(elapsed, 0.84, 1.14);
+      const retract = THREE.MathUtils.smoothstep(elapsed, 1.62, 2);
+      capsule.current.position.set(-0.046 * tip, -0.13 + rise * 0.18 - retract * 0.18, -0.006);
+      capsule.current.rotation.z = tip * 0.73 * (1 - retract);
+      capsuleLid.current.rotation.x = open * (1 - retract) * -1.8;
+      if (parcel.current) {
+        const tray = delivery === 'item_biscuits' ? [-0.48, 0.51]
+          : delivery === 'item_coffee' ? [0.67, 0.55] : [0.77, 0.45];
+        const unload = THREE.MathUtils.smoothstep(elapsed, 1.04, 1.96);
+        parcel.current.visible = elapsed >= 1.04;
+        parcel.current.position.set(
+          THREE.MathUtils.lerp(-0.045, tray[0] - PNEUMATIC_POS[0], unload),
+          (1 - unload) * 0.125 + Math.sin(Math.PI * unload) * 0.05,
+          THREE.MathUtils.lerp(-0.006, tray[1] - PNEUMATIC_POS[2], unload)
+        );
+        parcel.current.scale.setScalar(THREE.MathUtils.lerp(0.54, 1, unload));
+      }
+      if (elapsed >= 0.59 && !landed.current) {
+        landed.current = true;
+        soundEngine.playDeliveryThud();
+      }
+    }
     if (lidPivotRef.current) {
       const targetRot = hatchOpen || processing ? -1.45 : 0;
       lidPivotRef.current.rotation.x = THREE.MathUtils.lerp(
@@ -280,13 +318,51 @@ const PneumaticStation3D: React.FC<{
       <mesh position={[0, 0.04, -0.006]}>
         <cylinderGeometry args={[0.064, 0.068, 0.01, 12]} />
         <meshStandardMaterial
-          color={hatchOpen ? '#cfa957' : '#9c8248'}
+          color={hatchOpen ? '#ffcd72' : '#9c8248'}
+          emissive="#ffb23f" emissiveIntensity={hatchOpen ? 1.3 : 0}
           metalness={0.78}
           roughness={0.32}
           flatShading
         />
       </mesh>
 
+      {hatchOpen && (
+        <mesh position={[0, 0.052, -0.006]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.067, 0.084, 16]} />
+          <meshBasicMaterial color="#ffce79" toneMapped={false} transparent opacity={0.68} />
+        </mesh>
+      )}
+      {delivery && (
+        <group ref={capsule} position={[0, -0.13, -0.006]}>
+          <mesh>
+            <cylinderGeometry args={[0.043, 0.04, 0.118, 12]} />
+            <meshStandardMaterial color="#8e9189" metalness={0.71} roughness={0.3} flatShading />
+          </mesh>
+          {[-0.051, 0.046].map((y) => (
+            <mesh key={y} position={[0, y, 0]}>
+              <cylinderGeometry args={[0.045, 0.045, 0.012, 12]} />
+              <meshStandardMaterial color="#b18b50" metalness={0.74} roughness={0.31} flatShading />
+            </mesh>
+          ))}
+          <mesh position={[0, 0.06, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <circleGeometry args={[0.038, 12]} />
+            <meshBasicMaterial color="#211e17" />
+          </mesh>
+          <group ref={capsuleLid} position={[0, 0.066, -0.042]}>
+            <mesh position={[0, 0, 0.042]}>
+              <cylinderGeometry args={[0.043, 0.043, 0.009, 12]} />
+              <meshStandardMaterial color="#c09d58" metalness={0.72} roughness={0.29} flatShading />
+            </mesh>
+          </group>
+        </group>
+      )}
+      {delivery && (
+        <group ref={parcel} visible={false}>
+          {delivery === 'item_biscuits' ? <ReedBiscuitPackMesh />
+            : delivery === 'item_coffee' ? <CatCoffeeCanMesh />
+            : <SeaBreezeTinMesh actStage={1} route="neutral" mintUseCount={0} />}
+        </group>
+      )}
       {/* Recessed Dark Carrier Canister Bore Hole */}
       <mesh position={[0, 0.039, -0.006]}>
         <cylinderGeometry args={[0.052, 0.052, 0.014, 12]} />
@@ -524,6 +600,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   actStage,
   photoPeelAt,
   hasMagnifierOnDesk,
+  activeDeskFiles,
   deskBiscuitsCount,
   isDeskIdle,
   isOverheadDocs,
@@ -548,10 +625,10 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   onMagnifierEvade,
   onInspectStickyNote,
   onEatDeskBiscuit,
-  onPocketDeskBiscuits,
   onOpenManual,
 }) => {
   const { camera, gl } = useThree();
+  const [biscuitHovered, setBiscuitHovered] = useState(false);
   const [referenceSelection, setReferenceSelection] = useState<{ stage: ActStage; id: Ch01RefId }>();
   const [dossierSelection, setDossierSelection] = useState<{
     stage: ActStage;
@@ -559,7 +636,8 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     reviewingApproved: boolean;
   }>();
   const visibleRefs = actStage < 3 ? ALL_REFS : [];
-  const visibleDossiers = ALL_DOSSIERS.filter((slot) =>
+  const visibleDossiers = ALL_DOSSIERS.filter((slot, index) =>
+    activeDeskFiles.includes((['file01', 'file02', 'file03'] as const)[index]) &&
     (actStage === 1 || campaignDossierAt(actStage, slot, lang)) &&
     (actStage < 3 || slot !== 'd102' || (dossiers.d101.status === 'approved' && !sealedDossierHeld))
   );
@@ -598,7 +676,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     const keys: SurfaceItemKey[] = ['arthur_note', 'family_photo', ...visibleRefs,
       ...visibleDossiers.filter((key) => dossiers[key].status !== 'processing')];
     return keys.sort((a, b) => layoutRef.current[a].order - layoutRef.current[b].order);
-  }, [actStage, sealedDossierHeld, dossiers, lang, layoutTick]);
+  }, [actStage, activeDeskFiles, sealedDossierHeld, dossiers, lang, layoutTick]);
   const sheetYMapRef = useRef<Partial<Record<SurfaceItemKey, number>>>({});
   const activeSheetRef = useRef<SurfaceItemKey | null>(null);
   const activeTagRef = useRef<string | null>(null);
@@ -608,8 +686,6 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   const tagGroupRefs = useRef<Record<string, THREE.Group | null>>({});
 
   // Biscuit pack 3D position on desk mat
-  const biscuitPosRef = useRef<{ x: number; z: number }>({ x: -0.48, z: 0.51 });
-  const biscuitGroupRef = useRef<THREE.Group>(null);
 
   // Group refs for smooth 60fps dragging without React re-renders
   const itemGroupRefs = useRef<Record<string, THREE.Group | null>>({});
@@ -646,7 +722,9 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     finish: (canceled: boolean) => void
   ) => {
     const onMove = (event: PointerEvent) => {
-      if (event.pointerId === pointerId) move(event);
+      if (event.pointerId !== pointerId) return;
+      if (event.pointerType === 'mouse' && !(event.buttons & 1)) cancel();
+      else move(event);
     };
     const cancel = () => end(true);
     const onCancel = (event: PointerEvent) => {
@@ -759,7 +837,6 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
 
   // 3. Arthur Note, Biscuit Pack, Manual Cover
   const arthurNoteTex = useMemo(() => createArthurNoteTexture(lang), [lang]);
-  const biscuitTex = useMemo(() => createBiscuitPackTexture(lang), [lang]);
   const manualCoverTex = useMemo(() => createManualCoverTexture(lang), [lang]);
 
   // 4. Physical Family Photo (1024x820 real image + glossy eye/mouth strokes + dynamic evading blur)
@@ -1029,6 +1106,10 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   }, [selectedDossier]);
 
   useEffect(() => {
+    if (visibleRefs.includes(selectedRef)) bringSheetForward(selectedRef);
+  }, [selectedRef, actStage]);
+
+  useEffect(() => {
     if (!markerMode && !altHeldRef.current && strokeRef.current) dragSessionRef.current?.();
   }, [markerMode]);
 
@@ -1267,8 +1348,15 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       return;
     }
 
+    if (key === 'ref101' || key === 'ref102') {
+      bringSheetForward(key);
+      setReferenceSelection({ stage: actStage, id: key });
+      soundEngine.playPaperRustle();
+      return;
+    }
+
     const item = layoutRef.current[key];
-    const startHit = raycastToDesk(event.clientX, event.clientY);
+    const startHit = raycastToDesk(event.clientX, event.clientY, HAND_HEIGHT);
     if (!startHit) return;
     const startX = startHit.x;
     const startZ = startHit.z;
@@ -1284,17 +1372,15 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     if (isDossier) {
       setDossierSelection({ stage: actStage, id: key, reviewingApproved: dState?.status === 'approved' });
       onInspectDossier?.(key);
-    } else if (key === 'ref101' || key === 'ref102') {
-      setReferenceSelection({ stage: actStage, id: key });
     }
     soundEngine.playPaperRustle();
     document.body.style.cursor = 'grabbing';
 
-    const minX = -0.56 + item.w * 0.5;
-    const matRight = 0.70 - item.w * 0.5;
+    const minX = (isDossier ? 0.065 : -0.57) + item.w * 0.5;
+    const maxX = (isDossier ? 1.02 : 0.065) - item.w * 0.5;
     const minZ = 0.07 + item.h * 0.175;
     const maxZ = 0.55 - item.h * 0.175;
-    const overChute = () => Math.hypot(item.x - PNEUMATIC_POS[0], item.z - PNEUMATIC_POS[2]) < Math.max(CHUTE_RADIUS, 0.24);
+    const overChute = () => Math.hypot(item.x - PNEUMATIC_POS[0], item.z - PNEUMATIC_POS[2]) < CHUTE_RADIUS;
     const setHatchHover = (hover: boolean) => {
       if (chuteDragHoverRef.current === hover) return;
       chuteDragHoverRef.current = hover;
@@ -1303,10 +1389,10 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
 
     let lastX = item.x;
     beginPointerSession(event.pointerId, (move) => {
-      const hit = raycastToDesk(move.clientX, move.clientY);
+      const hit = raycastToDesk(move.clientX, move.clientY, HAND_HEIGHT);
       if (!hit) return;
-      const nextX = THREE.MathUtils.clamp(origX + hit.x - startX, minX, canSubmit ? 0.86 : matRight);
       const nextZ = THREE.MathUtils.clamp(origZ + hit.z - startZ, minZ, maxZ);
+      const nextX = THREE.MathUtils.clamp(origX + hit.x - startX, minX, maxX);
       const vx = nextX - lastX;
       lastX = nextX;
       item.x = nextX;
@@ -1333,10 +1419,13 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
           startAt: performance.now(),
           fromX: item.x,
           fromZ: item.z,
-          returnX: matRight,
+          returnX: origX,
         };
-      } else if (item.x > matRight) {
-        item.returnX = matRight;
+      } else if (canceled) {
+        item.returnX = origX;
+        item.z = origZ;
+        const group = itemGroupRefs.current[key];
+        if (group) group.position.z = origZ;
       }
       if (key === 'family_photo') photoPointerRef.current.active = false;
     });
@@ -1732,8 +1821,9 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
         lang={lang}
         isDeskIdle={isDeskIdle}
         isOverheadDocs={isOverheadDocs}
-        hatchOpen={chuteDragHover}
+        hatchOpen={chuteDragHover || chuteIntakeRef.current !== null}
         processing={activeChuteOp !== null}
+        delivery={activeChuteOp?.kind === 'delivery' ? activeChuteOp.itemId : undefined}
         onEnterDocs={onEnterDocsFocus}
         onHoverLabel={onHoverLabel}
       />
@@ -1945,66 +2035,27 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
         </mesh>
       </group>
 
-      {/* 7. PHYSICAL "LITTLE REED" BISCUIT PACK (LMB = POCKET, RMB = EAT 1; ZERO POPUPS!) */}
       {deskBiscuitsCount > 0 && (
         <group
-          ref={biscuitGroupRef}
-          position={[biscuitPosRef.current.x, DESK_TOP_Y + 0.012, biscuitPosRef.current.z]}
+          position={[-0.48, DESK_TOP_Y + 0.004, 0.51]}
           rotation={[0, 0.04, 0]}
-          onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+          onPointerOver={(event) => {
             if (!isDeskIdle && !isOverheadDocs) return;
-            e.stopPropagation();
-            onHoverLabel(
-              isOverheadDocs
-                ? lang === 'zh'
-                  ? `「小芦苇」饼干（左键收起 / 右键吃一块 · 余 ${deskBiscuitsCount}）`
-                  : `"Little Reed" Biscuits (LMB Pocket / RMB Eat · ${deskBiscuitsCount} left)`
-                : lang === 'zh'
-                ? '「小芦苇」饼干'
-                : '"Little Reed" Biscuits'
-            );
+            event.stopPropagation();
+            setBiscuitHovered(true);
             document.body.style.cursor = 'pointer';
           }}
-          onPointerOut={(e: ThreeEvent<PointerEvent>) => {
-            e.stopPropagation();
-            onHoverLabel(null);
+          onPointerOut={() => {
+            setBiscuitHovered(false);
             document.body.style.cursor = 'default';
           }}
-          onClick={(e: ThreeEvent<MouseEvent>) => {
+          onClick={(event) => {
             if (!isDeskIdle && !isOverheadDocs) return;
-            e.stopPropagation();
-            if (isDeskIdle) {
-              onEnterDocsFocus();
-              return;
-            }
-            onPocketDeskBiscuits?.();
-          }}
-          onContextMenu={(e: ThreeEvent<MouseEvent>) => {
-            if (!isOverheadDocs) return;
-            e.stopPropagation();
-            e.nativeEvent.preventDefault();
+            event.stopPropagation();
             onEatDeskBiscuit?.();
           }}
         >
-          {/* Main Waxed-Paper Biscuit Packet Body */}
-          <mesh castShadow receiveShadow>
-            <boxGeometry args={[0.118, 0.022, 0.082]} />
-            <meshStandardMaterial color="#d8c398" roughness={0.78} flatShading />
-          </mesh>
-          {/* Crimped Waxed-Paper End Flanges */}
-          <mesh position={[-0.064, 0, 0]}>
-            <boxGeometry args={[0.012, 0.005, 0.08]} />
-            <meshStandardMaterial color="#c4ae80" roughness={0.82} flatShading />
-          </mesh>
-          <mesh position={[0.064, 0, 0]}>
-            <boxGeometry args={[0.012, 0.005, 0.08]} />
-            <meshStandardMaterial color="#c4ae80" roughness={0.82} flatShading />
-          </mesh>
-          {/* High-Res Printed Wrapper Top Face */}
-          <mesh position={[0, 0.0116, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[0.116, 0.08]} />
-            <meshStandardMaterial {...PAPER_FACE} map={biscuitTex} roughness={0.72} />
-          </mesh>
+          <ReedBiscuitPackMesh highlighted={biscuitHovered} />
         </group>
       )}
 

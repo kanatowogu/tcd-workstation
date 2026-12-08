@@ -1,7 +1,6 @@
 import { horrorEventEngine } from '../../utils/horrorEventEngine';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getCampaignScript } from '../../data/campaignScript';
-import { getV5Script } from '../../data/v5EndingsAndSetpieces';
 import {
   ActStage,
   ActiveChuteOp,
@@ -75,6 +74,15 @@ interface TcdOsDesktopProps {
   onEmitSubtitle: (text: string, source: string) => void;
   onResetGame: () => void;
 }
+
+const ARCHIVE_NOTICES = {
+  close: {
+    en: 'Archive session active. Please complete review before closing.',
+    zh: '归档会话运行中。请完成核验后再关闭。',
+  },
+  discrepancy: { en: 'Record discrepancy.', zh: '记录不一致。' },
+  hijack: { en: 'Consistency restored. Please remain at workstation 302.', zh: '一致性已恢复。请留在 302 号工位。' },
+};
 
 const DESKTOP_ICONS: DesktopIconDef[] = [
   {
@@ -324,97 +332,134 @@ function createInitialWindows(): Record<OsAppId, OsWindowState> {
   };
 }
 
-function PolyIntervention({ lang, route, canShow }: {
-  lang: Language;
-  route: 'A' | 'B';
-  canShow: boolean;
-}) {
-  const script = getV5Script(lang).setpieces.s3PolyIntervention;
-  const branch = route === 'A' ? script.routeA : script.routeB;
-  const [open, setOpen] = useState(true);
-  const [stepIndex, setStepIndex] = useState(0);
-  const [responding, setResponding] = useState(false);
-  const step = branch.steps[stepIndex];
-  const visible = open && canShow;
-  const anchorRef = useRef<HTMLDivElement>(null);
-  const trayRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!visible) return;
-    const collapse = (event: PointerEvent) => {
-      if (event.target instanceof Node && !anchorRef.current?.contains(event.target)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', collapse, true);
-    return () => document.removeEventListener('pointerdown', collapse, true);
-  }, [visible]);
-
-  const dismiss = () => {
-    soundEngine.playKeyClick();
-    setOpen(false);
-    trayRef.current?.focus();
-  };
-
-  const advance = () => {
-    soundEngine.playKeyClick();
-    setResponding(false);
-    setStepIndex(stepIndex + 1);
-  };
+const DesktopWallpaper = React.memo(function DesktopWallpaper({ stage, route }: { stage: ActStage; route?: 'A' | 'B' | null }) {
+  const id = React.useId();
+  if (stage > 3) return null;
+  const theme = stage === 3 && route === 'B' ? 'bloom'
+    : stage === 3 && route === 'A' ? 'rot' : stage === 2 ? 'blueprint' : 'archive';
 
   return (
-    <div className="os-v5-poly-tray" ref={anchorRef}>
-      <button ref={trayRef} type="button" className="tcd-tray-btn" aria-expanded={visible}
-        aria-controls={visible ? 'v5-poly-popup' : undefined} onClick={() => {
-          soundEngine.playKeyClick();
-          setOpen(!open);
-        }}>
-        {script.assistantName}
-      </button>
-      {visible && (
-        <section id="v5-poly-popup" className="os-v5-poly" aria-labelledby="v5-poly-title"
-          data-testid="v5-poly-intervention" data-route={route} data-step={stepIndex + 1}>
-          <header>
-            <strong id="v5-poly-title">{branch.windowTitle}</strong>
-            <button type="button" className="os-retro-btn" onClick={dismiss}>×</button>
-          </header>
-          <div className="os-v5-poly-content">
-            <span className="os-v5-poly-icon" aria-hidden="true">
-              {route === 'B' && <span className="os-v5-poly-petals" />}
-              <span className="os-v5-poly-face"><i /><i />
-                {route === 'B' && stepIndex >= 1 && <><i /><i /></>}
-              </span>
-            </span>
-            <div aria-live="polite">
-              {step ? (
-                responding ? <p>{step.responseText}</p> : <>
-                  <strong>{step.greeting}</strong>
-                  <p>{step.question}</p>
-                </>
-              ) : <p>{branch.closingToast}</p>}
-            </div>
-          </div>
-          {step && (
-            <footer>
-              <button type="button" className="os-retro-btn" onClick={() => {
-                if (responding) {
-                  advance();
-                } else {
-                  soundEngine.playKeyClick();
-                  setResponding(true);
-                }
-              }}>{responding ? '→' : step.buttonText}</button>
-              {!responding && (
-                <button type="button" className="os-retro-btn" onClick={() => {
-                  if (stepIndex === branch.steps.length - 1) dismiss();
-                  else advance();
-                }}>⊘</button>
-              )}
-            </footer>
-          )}
-        </section>
+    <svg className={`os-wallpaper-svg os-wallpaper--${theme}`} viewBox="0 0 1024 570" aria-hidden="true">
+      {theme === 'archive' && (
+        <g transform="translate(747 287)" className="os-wallpaper-seal" fill="none" stroke="currentColor">
+          <circle r="118" strokeWidth="2" /><circle r="105" /><circle r="76" strokeWidth="2" />
+          <path d="M-48 42H48M-54 49H54M-45-26L0-53l45 27zM-41-17H41M-36-11V29M-18-11V29M0-11V29M18-11V29M36-11V29M-43 30H43" strokeWidth="4" />
+          <path d="M-86 0l7-7 7 7-7 7zM72 0l7-7 7 7-7 7zM-26 91h52M-22-91h44" strokeWidth="2" />
+        </g>
       )}
-    </div>
+      {theme === 'blueprint' && (
+        <>
+          <g fill="none" stroke="#719eab" opacity=".23">
+            {Array.from({ length: 29 }, (_, i) => {
+              const x = i * 38 - 26;
+              return <path key={i} d={`M${x} -12Q${x + Math.sin(i) * 28} 236 ${x + 10} 355T${x - 6} 585`} />;
+            })}
+            {Array.from({ length: 17 }, (_, i) => {
+              const y = i * 36 - 10;
+              return <path key={i} d={`M-12 ${y}C299 ${y + 8} 625 ${y + Math.cos(i * .7) * 17} 1040 ${y + 3}`} />;
+            })}
+          </g>
+          <g fill="none" stroke="#9cb9b9" opacity=".38">
+            <path strokeWidth="3" d="M305 117h566v343H617V319H305zM317 129h541v318H631V306H317zM631 129v33m0 31v113M737 129v318M737 277h121M317 210h177v96M494 210v-81M529 306v-38h102" />
+            <path strokeDasharray="5 6" d="M475 81v414m278-414v414M270 227h626m-626 70h626M270 485h626" />
+            <path d="M631 193h31a31 31 0 0 0-31-31M733 336a29 29 0 0 0-29 29h29M520 406h88m-88-5v10m88-10v10M341 256h127m-127-5v10m127-10v10" />
+            <circle cx="808" cy="350" r="32" /><circle cx="808" cy="350" r="25" />
+          </g>
+          <path className="os-blueprint-seep" d="M0 0H355C276 23 399 99 343 148c-19 16-34 52-36 91-4 103-72 82-83 139-13 67-86 79-78 192H0zm1024 309c-123 44-112 65-167 79-98 25-53 116-218 182h385z" fill="#080d15" />
+        </>
+      )}
+      {theme === 'rot' && (
+        <>
+          <defs>
+            <radialGradient id={`${id}-iris`}>
+              <stop stopColor="#be695e" /><stop offset=".54" stopColor="#6d303c" />
+              <stop offset="1" stopColor="#1a121a" />
+            </radialGradient>
+            <linearGradient id={`${id}-fascia`} x2="100%" y2="100%">
+              <stop stopColor="#303440" /><stop offset=".46" stopColor="#79404e" />
+              <stop offset="1" stopColor="#291720" />
+            </linearGradient>
+          </defs>
+          {Array.from({ length: 34 }, (_, i) => {
+            const y = i * 20 - 29;
+            const pull = Math.sin(i * .48) * 28;
+            const fibers = `M-28 ${y + 80}C194 ${y + 152} 418 ${y - 99 + pull} 622 ${y - 77}S894 ${y + 12} 1054 ${y - 90}`;
+            return (
+              <g key={i} fill="none">
+                <path d={fibers} stroke="#160f1a" strokeWidth="15" opacity=".7" />
+                <path d={fibers} stroke={`url(#${id}-fascia)`} strokeWidth={5 + i % 5} opacity=".75" transform="translate(0 -3)" />
+                <path d={fibers} stroke="#d18583" strokeWidth=".65" opacity=".26" transform="translate(0 -6)" />
+              </g>
+            );
+          })}
+          {Array.from({ length: 148 }, (_, i) => {
+            const x = (i * 113) % 997 + 13;
+            const y = (i * i * 29 + i * 83) % 551;
+            return (
+              <g key={i} transform={`translate(${x} ${y}) rotate(${i % 91 - 60})`}>
+                <ellipse rx={2.2 + i % 4} ry={1.2 + i % 3 * .45} fill="#170e18" opacity=".76" />
+                <path d="M-2-1q2-2 4 0" fill="none" stroke="#ba747b" strokeWidth=".75" opacity=".5" />
+              </g>
+            );
+          })}
+          <g transform="translate(730 286)">
+            <path d="M-149 13Q-97-49-32-42Q56-64 141-13Q93 50 28 43Q-51 57-149 13Z" fill="#23131c" stroke="#714754" strokeWidth="3" opacity=".66" />
+            <g className="os-rot-eye">
+              <path d="M-110 5C-43-35 40-43 104-9C48 26-36 40-110 5Z" fill={`url(#${id}-iris)`} opacity=".84" />
+              <path d="M5-27Q17-6 5 24Q-5 1 5-27Z" fill="#110d14" />
+              <path d="M-89 8Q-37 24 7 20" fill="none" stroke="#b97e7c" strokeWidth="1.5" opacity=".38" />
+            </g>
+            <path d="M-153 16Q-48-30-14-30Q59-47 140-15M-133 28Q1 63 119 11" fill="none" stroke="#a35f68" strokeWidth="2" opacity=".41" />
+          </g>
+        </>
+      )}
+      {theme === 'bloom' && (
+        <>
+          <defs>
+            <linearGradient id={`${id}-cloud`} x2="0" y2="100%">
+              <stop stopColor="#fff9e9" /><stop offset="1" stopColor="#f2c8d2" />
+            </linearGradient>
+            <radialGradient id={`${id}-sun`} cx=".4" cy=".35" r=".65">
+              <stop stopColor="#fff6b0" /><stop offset="1" stopColor="#eab362" />
+            </radialGradient>
+            <g id={`${id}-tiny-eye`}>
+              <path d="M-8 0Q0-7 8 0Q0 6-8 0Z" fill="#fff4e1" stroke="#c18492" />
+              <ellipse rx="1.6" ry="3" fill="#905768" />
+            </g>
+          </defs>
+          <g fill="none" opacity=".74">
+            {['#f4aeb4', '#f6c69e', '#fff0af', '#bce3b6', '#a3d8e2', '#c3bfeb'].map((color, i) =>
+              <path key={color} d={`M${142 + i * 15} 570a${415 - i * 15} ${367 - i * 15} 0 0 1 ${830 - i * 30} 0`} stroke={color} strokeWidth="16" />)}
+          </g>
+          <g transform="translate(812 151)">
+            {Array.from({ length: 12 }, (_, i) => (
+              <g key={i} transform={`rotate(${i * 30})`}>
+                <path d="M-12-55Q-15-74 1-94Q16-74 12-56Z" fill={i % 2 ? '#f5d984' : '#f4c67b'} stroke="#d39875" />
+                <path d="M0-57L1-85m-1 16-6-6m7 1 5-6" fill="none" stroke="#be7078" opacity=".52" />
+                {i % 4 === 1 && <g transform="translate(0 -71) scale(.65)">
+                  <use href={`#${id}-tiny-eye`} className="os-bloom-eye" style={{ animationDelay: `${i * -.6}s` }} />
+                </g>}
+              </g>
+            ))}
+            <circle r="57" fill={`url(#${id}-sun)`} stroke="#d49c66" strokeWidth="2" />
+            <path d="M-30-13q9-11 18 0M12-13q9-11 18 0M-21 9q21 26 42 0" fill="none" stroke="#81544e" strokeLinecap="round" strokeWidth="3" />
+            <ellipse cx="-31" cy="7" rx="9" ry="4" fill="#eaa293" /><ellipse cx="31" cy="7" rx="9" ry="4" fill="#eaa293" />
+          </g>
+          {[[210, 102, .9], [436, 69, 1.13], [611, 426, 1.46], [320, 481, 1.04], [948, 330, 1.1]].map(([x, y, scale], i) => (
+            <g key={x} transform={`translate(${x} ${y}) scale(${scale})`} opacity=".89">
+              <path d="M-69 15q1-18 24-17Q-30-33-5-21Q22-41 43-12q28-4 35 19q23 15 3 27H-59q-27-2-10-19Z"
+                fill={`url(#${id}-cloud)`} stroke="#ddb4c6" />
+              <path d="M-59 28Q-22 28 1 11T48-3M1 11l-5-17M20 4l14 9M-26 23l-10-12" fill="none" stroke="#bf7e90" opacity=".5" />
+              <g transform="translate(27 18)">
+                <use href={`#${id}-tiny-eye`} className="os-bloom-eye" style={{ animationDelay: `${i * -1.7}s` }} />
+              </g>
+            </g>
+          ))}
+        </>
+      )}
+    </svg>
   );
-}
+});
 
 export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   lang,
@@ -469,6 +514,68 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   const stgLines = getCampaignScript(lang).stage1.stgReactions;
   useEffect(() => () => stgTimers.current.forEach((timer) => window.clearTimeout(timer)), []);
   const [sessionSeconds, setSessionSeconds] = useState<number>(0);
+  const [notice, setNotice] = useState<{ kind: keyof typeof ARCHIVE_NOTICES; stage: ActStage } | null>(null);
+  const [clockDrift, setClockDrift] = useState<'23:00' | 'SHIFT 1095' | null>(null);
+  const hesitatedStages = useRef(new Set<ActStage>());
+  const roomToneTimer = useRef<number | undefined>(undefined);
+  // Match the ambient levels applied by App for the current shift.
+  const roomToneLevel = actStage === 1 || endingChoice === 'A' ? 0 : actStage === 2 ? 0.022 : 0.036;
+
+  const restoreRoomTone = useCallback(() => {
+    if (roomToneTimer.current === undefined) return;
+    window.clearTimeout(roomToneTimer.current);
+    roomToneTimer.current = undefined;
+    soundEngine.setRoomTone(roomToneLevel);
+  }, [roomToneLevel]);
+
+  const dropRoomTone = useCallback(() => {
+    window.clearTimeout(roomToneTimer.current);
+    soundEngine.setRoomTone(0);
+    roomToneTimer.current = window.setTimeout(restoreRoomTone, 400);
+  }, [restoreRoomTone]);
+
+  useEffect(() => restoreRoomTone, [restoreRoomTone]);
+
+  useEffect(() => horrorEventEngine.subscribe((event) => {
+    if (actStage < 2 || (event !== 'hijack' && event !== 'discrepancy')) return;
+    setNotice({ kind: event, stage: actStage });
+  }), [actStage]);
+
+  const canShowAnomaly = actStage >= 2 && isScreenVisible && peelStage < 2;
+  const visibleNotice = canShowAnomaly && notice?.stage === actStage ? notice : null;
+  useEffect(() => {
+    if (!visibleNotice) return;
+    dropRoomTone();
+    const timer = window.setTimeout(() => setNotice(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [visibleNotice, dropRoomTone]);
+
+  const canDriftClock = canShowAnomaly && isMonitorFocused;
+  useEffect(() => {
+    setClockDrift(null);
+    if (!canDriftClock) return;
+
+    let nextDrift: '23:00' | 'SHIFT 1095' = '23:00';
+    let resetTimer: number | undefined;
+    const driftTimer = window.setInterval(() => {
+      setClockDrift(nextDrift);
+      nextDrift = nextDrift === '23:00' ? 'SHIFT 1095' : '23:00';
+      dropRoomTone();
+      resetTimer = window.setTimeout(() => setClockDrift(null), 6500);
+    }, 45000);
+
+    return () => {
+      window.clearInterval(driftTimer);
+      window.clearTimeout(resetTimer);
+    };
+  }, [actStage, canDriftClock, dropRoomTone]);
+
+  const isFirstClose = (target: EventTarget) => {
+    if (actStage < 2 || hesitatedStages.current.has(actStage) || !(target instanceof Element)) return false;
+    const closeButton = target.closest('.tcd-win-titlebar .tcd-win-close');
+    const appId = closeButton?.closest<HTMLElement>('.tcd-win')?.dataset.winId;
+    return Boolean(appId && appId !== 'audit');
+  };
 
   const handleTriggerStgCrash = useCallback(() => {
     soundEngine.playBsodCrash();
@@ -568,6 +675,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
       [appId]: { ...prev[appId], isOpen: false, isMaximized: false },
     }));
     setActiveApp((cur) => (cur === appId ? null : cur));
+    setNotice((cur) => cur?.kind === 'close' ? null : cur);
   }, []);
 
   const moveApp = useCallback((appId: OsAppId, x: number, y: number) => {
@@ -666,57 +774,10 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   const route = lockedRoute ?? endingChoice;
   const isCheerfulAct3 = actStage === 3 && route === 'B';
   const isClinical = actStage === 3 && route === 'A';
-  const [helper, setHelper] = useState(false);
-  const [noDodged, setNoDodged] = useState(false);
-  const [pendingDiscrepancy, setPendingDiscrepancy] = useState(false);
-  const [sync, setSync] = useState<{ text: string; id: number } | null>(null);
-  const [hauntedIcon, setHauntedIcon] = useState<{ id: OsAppId; label?: string } | null>(null);
-  const iconTimer = useRef(0);
-  const iconCooldown = useRef(0);
-
-  useEffect(() => {
-    let timer = 0;
-    const unsubscribe = horrorEventEngine.subscribe(event => {
-      if (event === 'discrepancy') setPendingDiscrepancy(true);
-      if (event !== 'hijack') return;
-      setHelper(true);
-      setNoDodged(false);
-      setSync({ id: performance.now(), text: '' });
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => setSync(current => current?.text ? current : null), 220);
-    });
-    return () => { unsubscribe(); window.clearTimeout(timer); };
-  }, []);
-
-  useEffect(() => {
-    if (!pendingDiscrepancy || !isScreenVisible || actStage !== 2) return;
-    setSync({ id: performance.now(), text: lang === 'zh' ? '记录不一致' : 'RECORD DISCREPANCY' });
-    const timer = window.setTimeout(() => { setSync(null); setPendingDiscrepancy(false); }, 1050);
-    return () => { window.clearTimeout(timer); setSync(null); };
-  }, [pendingDiscrepancy, isScreenVisible, actStage, lang]);
-
-  useEffect(() => () => window.clearTimeout(iconTimer.current), []);
-  const disturbIcon = (id: OsAppId) => {
-    const now = performance.now();
-    if (actStage < 2 || !isMonitorFocused || (id !== 'recycle' && id !== 'archivedb') ||
-        now < iconCooldown.current || Math.random() >= .43) return;
-    iconCooldown.current = now + 10500;
-    const labels = lang === 'zh' ? ['别看', '留下', '304'] : ["DON'T LOOK", 'STAY', '304'];
-    setHauntedIcon({ id, label: Math.random() < .5 ? labels[Math.floor(Math.random() * labels.length)] : undefined });
-    iconTimer.current = window.setTimeout(() => setHauntedIcon(null), 650);
-  };
-  const windowAnomaly = () => {
-    if (isMonitorFocused && actStage === 2 && !helper) horrorEventEngine.trigger('hijack', actStage, { chance: .24 });
-  };
   const isAct4DarkMode = isEffectiveLensBroken && actStage >= 4;
   const showCorruptedBadge =
     isAct4DarkMode && !(endingChoice === 'A' && endingARedacted.length >= 2);
 
-  // Four-Stage Visual Palette Progression:
-  // Act 1 (or restored Branch A) -> Authentic 1990s Win 3.1 Teal (#008080)
-  // Act 2 -> Pony Island Subversive Bleed (#133336 + scratched tally marks + RGB icon shift)
-  // Act 3 -> Clean, Sunny, Wholesome Model-Office Desktop
-  // Act 4 -> Dark Crimson Interrogation Desktop (AUDIT_302.EXE)
   const isAct2BleedMode = actStage === 2;
   const paletteClass = isCheerfulAct3
     ? 'theme-act3-fairytale'
@@ -743,16 +804,6 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
       <div className="crt-scanline-layer" aria-hidden="true" />
       <div className="crt-aperture-grille" aria-hidden="true" />
       <div className="crt-glass-curvature" aria-hidden="true" />
-      {(isClinical || isCheerfulAct3) && <div className="crt-phosphor-ghost" aria-hidden="true">
-        {isClinical ? '302-47 // DO NOT VERIFY' : 'WELCOME HOME · 302'}
-      </div>}
-      {sync && <div key={sync.id} className="crt-sync-twitch" aria-hidden="true">{sync.text}</div>}
-      {actStage >= 2 && actStage <= 3 && <div className={`crt-surface ${isCheerfulAct3 ? 'dew' : 'etched'}`} aria-hidden="true">
-        {!isCheerfulAct3 && <svg viewBox="0 0 1024 604" preserveAspectRatio="none">
-          {[0, 1, 2, 3, 4].map(i => <path key={i} transform={`translate(${943 + (i % 2) * 5} ${66 + i * 38}) rotate(${i % 3 - 2})`}
-            d="M0 0l1 24 M8 -1l1 26 M16 0v24 M24 1l1 24 M-4 23L29 2" />)}
-        </svg>}
-      </div>}
       <div
         className={`crt-disco-reflection ${
           isAct4DarkMode && !isBranchB ? 'disco-active' : ''
@@ -766,114 +817,21 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
       {/* TCD-OS 2.3 GRAPHICAL SHELL (Fixed 1024x604 virtual workspace) */}
       <div
         ref={desktopRef}
+        onPointerDownCapture={(event) => {
+          // The window's pointer-down focus handler plays a key click.
+          if (event.button === 0 && isFirstClose(event.target)) event.stopPropagation();
+        }}
+        onClickCapture={(event) => {
+          if (!isFirstClose(event.target)) return;
+          event.stopPropagation();
+          hesitatedStages.current.add(actStage);
+          setNotice({ kind: 'close', stage: actStage });
+        }}
         className={`tcd-os-workspace ${
           isBranchB && peelStage >= 3 ? 'shell-unmounted' : ''
         }`}
       >
-        {/* ACT 3: Clean, Sunny, Wholesome Model-Office Clouds, Rainbow & Cheerful Sun */}
-        {isCheerfulAct3 && (
-          <svg
-            className="os-wallpaper-svg os-act3-fairytale-bg"
-            viewBox="0 0 1024 570"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            <defs>
-              <g id="wallpaper-daisy">
-                {[0, 60, 120, 180, 240, 300].map(angle => <ellipse key={angle} cy="-9" rx="4.5" ry="6" fill="#fffcdf" transform={`rotate(${angle})`} />)}
-                <circle r="5" fill="#e0a649" />
-              </g>
-            </defs>
-            {[[203, 255], [350, 117], [655, 208], [868, 358], [527, 415], [964, 248]].map(([x, y], i) =>
-              <use key={i} href="#wallpaper-daisy" x={x} y={y} opacity=".75" />)}
-            {/* Sunny Pastel Rainbow Arch */}
-            <path
-              d="M 140 570 A 420 390 0 0 1 980 570"
-              fill="none"
-              stroke="rgba(130, 212, 255, 0.36)"
-              strokeWidth="26"
-            />
-            <path
-              d="M 166 570 A 394 364 0 0 1 954 570"
-              fill="none"
-              stroke="rgba(255, 224, 118, 0.44)"
-              strokeWidth="26"
-            />
-            <path
-              d="M 192 570 A 368 338 0 0 1 928 570"
-              fill="none"
-              stroke="rgba(255, 198, 222, 0.32)"
-              strokeWidth="26"
-            />
-
-            {/* Smiling Sunshine Badge (positioned neatly below top-right stage bar) */}
-            <g transform="translate(840, 128)">
-              <circle cx="0" cy="0" r="40" fill="#ffe66d" stroke="#f0a830" strokeWidth="4" />
-              {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
-                <rect
-                  key={deg}
-                  x="-5"
-                  y="-60"
-                  width="10"
-                  height="13"
-                  fill="#ffcf4d"
-                  transform={`rotate(${deg})`}
-                />
-              ))}
-              {/* Cheerful eyes, rosy cheeks & friendly smile */}
-              <rect x="-15" y="-12" width="7" height="7" fill="#3a2810" />
-              <rect x="8" y="-12" width="7" height="7" fill="#3a2810" />
-              <circle cx="-21" cy="4" r="5" fill="#ff9bb5" opacity="0.7" />
-              <circle cx="21" cy="4" r="5" fill="#ff9bb5" opacity="0.7" />
-              <path
-                d="M -16 6 Q 0 22 16 6"
-                fill="none"
-                stroke="#3a2810"
-                strokeWidth="4"
-                strokeLinecap="round"
-              />
-            </g>
-
-            {/* Fluffy Pixel-Art Clouds */}
-            {[
-              [220, 90, 1],
-              [540, 62, 0.85],
-              [780, 445, 1.1],
-              [290, 470, 0.9],
-            ].map(([cx, cy, sc], idx) => (
-              <g
-                key={`cloud-${idx}`}
-                transform={`translate(${cx}, ${cy}) scale(${sc})`}
-                fill="#ffffff"
-                opacity="0.88"
-              >
-                <rect x="0" y="16" width="110" height="24" />
-                <rect x="16" y="4" width="76" height="20" />
-                <rect x="32" y="-6" width="42" height="14" />
-              </g>
-            ))}
-
-            {/* Cheerful Sunshine Sparkles */}
-            {[
-              [140, 220],
-              [935, 225],
-              [950, 345],
-              [180, 390],
-            ].map(([sx, sy], idx) => (
-              <text
-                key={`sparkle-${idx}`}
-                x={sx}
-                y={sy}
-                fill="#f0a830"
-                fontSize="20"
-                fontFamily="monospace"
-                opacity="0.85"
-              >
-                {idx % 2 === 0 ? '★' : '✦'}
-              </text>
-            ))}
-          </svg>
-        )}
+        <DesktopWallpaper stage={actStage} route={route} />
 
         {/* Desktop Watermark / Act 3 Wholesome Commendation Badge */}
         <div
@@ -886,8 +844,8 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             <div className="tcd-fairytale-slogan-card">
               <div className="fairytale-slogan-title">
                 {lang === 'zh'
-                  ? '☀ 综合档案更正署 · 示范工作站 ☀'
-                  : '☀ ARCHIVE CORRECTION BUREAU · MODEL STATION ☀'}
+                  ? '☀ Poly 友善部 ☀'
+                  : '☀ POLY FRIENDLY DEPARTMENT ☀'}
               </div>
               <div className="fairytale-slogan-sub">
                 {lang === 'zh'
@@ -913,10 +871,9 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               key={icon.id}
               type="button"
               data-testid={`desktop-icon-${icon.id}`}
-              onPointerEnter={() => disturbIcon(icon.id)}
               className={`tcd-desktop-icon ${
                 selectedIcon === icon.id ? 'icon-selected' : ''
-              } ${icon.id === 'audit' ? 'icon-alert' : ''} ${hauntedIcon?.id === icon.id && !hauntedIcon.label ? 'icon-reluctant' : ''}`}
+              } ${icon.id === 'audit' ? 'icon-alert' : ''}`}
               onClick={(e) => {
                 e.stopPropagation();
                 if (e.detail === 0) {
@@ -940,7 +897,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 <PixelAppIcon id={icon.id} size={32} />
               </span>
               <span className="tcd-icon-label">
-                {(hauntedIcon?.id === icon.id && hauntedIcon.label) || (lang === 'zh' ? icon.labelZh : icon.labelEn)}
+                {lang === 'zh' ? icon.labelZh : icon.labelEn}
               </span>
             </button>
           ))}
@@ -973,8 +930,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             }
             containerRef={desktopRef}
             onFocus={() => openOrFocusApp(win.id)}
-            onClose={() => { closeApp(win.id); windowAnomaly(); }}
-            onDragEnd={windowAnomaly}
+            onClose={() => closeApp(win.id)}
             onToggleMaximize={() => toggleMaximizeApp(win.id)}
             onMove={(nx, ny) => moveApp(win.id, nx, ny)}
             onResize={(nw, nh) => resizeApp(win.id, nw, nh)}
@@ -1001,19 +957,19 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               <PonyStgApp
                 lang={lang}
                 actStage={actStage}
-                routeBias={endingChoice ?? 'neutral'}
+                routeBias={route ?? 'neutral'}
                 isActive={activeApp === 'pony' && isMonitorFocused}
                 onTriggerBossCrash={handleTriggerStgCrash}
               />
             )}
             {win.id === 'fable' && (
-              <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: '#0e1110' }}>
-                <div style={{ display: 'flex', gap: 6, padding: '4px 8px', background: '#1c241e', borderBottom: '1px solid #3c4a3e', flexWrap: 'wrap' }}>
+              <div className="os-fable-reel">
+                <nav className="os-fable-reel__reels" aria-label={lang === 'zh' ? '寓言卷' : 'Fable reels'}>
                   {getFableList().map((f) => (
                     <button
                       key={f.id}
                       type="button"
-                      className={`os-retro-btn ${activeFableId === f.id ? 'active' : ''}`}
+                      aria-pressed={activeFableId === f.id}
                       data-testid={`fable-tab-${f.id}`}
                       onClick={() => {
                         soundEngine.playKeyClick();
@@ -1023,8 +979,8 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                       {getFableTitle(f, lang)}
                     </button>
                   ))}
-                </div>
-                <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
+                </nav>
+                <div className="os-fable-reel__game">
                   <AllegoryRpgEngine
                     key={activeFableId}
                     fableId={activeFableId}
@@ -1038,6 +994,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               <RulePatchApp
                 lang={lang}
                 resolvedRoute={routeDecisions?.pc_choice_archive_s2 ?? null}
+                onClose={() => closeApp('rulepatch')}
                 onResolveRoute={(r, feedback) => {
                   onRecordRouteChoice?.('pc_choice_archive_s2', r, 2, feedback);
                   onEmitSubtitle(feedback, 'RULE_PATCH.EXE');
@@ -1146,19 +1103,6 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
           </div>
         )}
 
-        {actStage === 2 && helper && peelStage === 0 && <section className="os-horror-helper" role="dialog" aria-labelledby="horror-helper-title"
-          onClick={event => event.stopPropagation()}>
-          <header>
-            <strong id="horror-helper-title">{lang === 'zh' ? '一致性已恢复' : 'Consistency Restored'}</strong>
-            <button type="button" aria-label={lang === 'zh' ? '关闭' : 'Close'} onClick={() => setHelper(false)}>×</button>
-          </header>
-          <p>{lang === 'zh' ? '请勿离开 302 号座椅。' : 'Please do not leave Chair #302.'}</p>
-          <footer>
-            <button type="button" className="os-retro-btn" onClick={() => setHelper(false)}>{lang === 'zh' ? '确定' : 'OK'}</button>
-            <button type="button" className={`os-retro-btn ${noDodged ? 'helper-dodged' : ''}`}
-              onPointerEnter={() => setNoDodged(true)} onClick={() => setHelper(false)}>{lang === 'zh' ? '否' : 'No'}</button>
-          </footer>
-        </section>}
         {/* Bottom Retro Taskbar / Status Bar */}
         <footer
           className={`tcd-taskbar ${
@@ -1198,11 +1142,10 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             ))}
           </div>
 
+          <div className="tcd-archive-notice" role="status">
+            {visibleNotice ? ARCHIVE_NOTICES[visibleNotice.kind][lang] : null}
+          </div>
           <div className="tcd-task-tray">
-            {actStage >= 3 && (
-              <PolyIntervention key={route ?? 'A'} lang={lang} route={route ?? 'A'}
-                canShow={isMonitorFocused && isScreenVisible && !startMenuOpen && activeApp !== 'audit' && peelStage < 2} />
-            )}
             <span
               className="os-corrupted-id"
               title={lang === 'zh' ? '当前操作员' : 'Active Operator'}
@@ -1221,9 +1164,12 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               {lang === 'zh' ? '中文' : 'EN'}
             </button>
             <span className="tcd-tray-clock">
-              {lang === 'zh'
-                ? `2583年11月13日 ${clockText}`
-                : `Nov 13, 2583 ${clockText}`}
+              {canDriftClock && clockDrift === 'SHIFT 1095' ? clockDrift : (
+                <>
+                  {lang === 'zh' ? '2583年11月13日' : 'Nov 13, 2583'}{' '}
+                  {canDriftClock && clockDrift ? clockDrift : clockText}
+                </>
+              )}
             </span>
           </div>
         </footer>

@@ -58,12 +58,12 @@
   box-sizing: border-box;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 8px;
+  gap: 4px;
   width: 100%;
   height: 100%;
   min-width: 0;
   min-height: 0;
-  padding: clamp(5px, 2cqh, 12px);
+  padding: 4px clamp(6px, 1.4cqh, 10px) 6px;
 }
 
 .allegory-rpg__header,
@@ -75,9 +75,8 @@
 }
 
 .allegory-rpg__header {
-  min-height: 28px;
-  border-bottom: 1px solid var(--rpg-border);
-  padding-bottom: 5px;
+  min-height: 23px;
+  padding-inline: 4px;
 }
 
 .allegory-rpg__header h2,
@@ -87,8 +86,8 @@
 }
 
 .allegory-rpg__header h2 {
-  font-size: clamp(12px, 2.8cqh, 16px);
-  letter-spacing: 0.045em;
+  font-size: clamp(11px, 2.65cqh, 14px);
+  letter-spacing: .025em;
 }
 
 .allegory-rpg__viewport {
@@ -119,18 +118,24 @@
   box-sizing: border-box;
   display: grid;
   align-items: center;
-  min-height: clamp(60px, 18cqh, 102px);
-  max-height: 38cqh;
+  min-height: clamp(44px, 12cqh, 66px);
+  max-height: 33cqh;
   overflow: auto;
 }
 
-.allegory-rpg__dialogue,
 .allegory-rpg__card {
   box-sizing: border-box;
   border: 2px solid var(--rpg-border);
   box-shadow: inset 0 0 0 2px var(--rpg-bg);
   background: var(--rpg-panel);
   padding: 9px 12px;
+}
+
+.allegory-rpg__dialogue {
+  padding: 5px 8px;
+  background: var(--rpg-panel);
+  border-top: 1px solid var(--rpg-border);
+  line-height: 1.29;
 }
 
 .allegory-rpg__speech {
@@ -140,13 +145,14 @@
 
 .allegory-rpg__speech strong {
   display: block;
-  margin-bottom: 3px;
+  margin-bottom: 1px;
   color: var(--rpg-accent);
 }
 
 .allegory-rpg .allegory-rpg__hint {
-  padding: 0 10px;
+  padding: 0 8px;
   color: var(--rpg-ink);
+  font-size: 12px;
 }
 
 .allegory-rpg__ending {
@@ -190,6 +196,20 @@
   color: var(--rpg-ink);
   font: inherit;
   cursor: pointer;
+}
+
+.allegory-rpg button.allegory-rpg__exit {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 2px 4px;
+  font-size: 12px;
+}
+
+.allegory-rpg__dialogue button {
+  box-shadow: none;
+  color: var(--rpg-accent);
+  padding: 3px 7px;
 }
 
 .allegory-rpg button:hover:not(:disabled) {

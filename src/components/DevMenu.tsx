@@ -26,12 +26,12 @@ const stagePresets: { id: DevPresetId; label: string }[] = [
 const branchAScenes: { id: string; label: string; target: Omit<EndingAJumpTarget, 'nonce'> }[] = [
   { id: 'a-erasure', label: 'A: 1 Erasure', target: { phase: 'phase1_erasure', sceneIndex: 0 } },
   { id: 'a-crimson', label: 'A: 2 Crimson CG', target: { phase: 'phase2_crimson', sceneIndex: 0 } },
-  { id: 'a-loop', label: 'A: 3 Loop 23:00', target: { phase: 'phase3_loop', sceneIndex: 0 } },
+  { id: 'a-loop', label: 'A: 3 3D Loop 23:00', target: { phase: 'phase3_loop', sceneIndex: 0 } },
 ];
 
 const branchBScenes: { id: string; label: string; target: Omit<EndingBJumpTarget, 'nonce'> }[] = [
-  { id: 'b-primer', label: 'B: 1 Primer', target: { phase: 'act1_primer', sceneIndex: 0 } },
-  { id: 'b-curdle', label: 'B: 2 Curdle', target: { phase: 'act2_curdle', sceneIndex: 0 } },
+  { id: 'b-primer', label: 'B: 1-2 Playable RPG', target: { phase: 'act1_primer', sceneIndex: 0 } },
+  { id: 'b-curdle', label: 'B: 2 Playable RPG (Curdle)', target: { phase: 'act2_curdle', sceneIndex: 0 } },
   { id: 'b-dread', label: 'B: 3 1-Bit Dread', target: { phase: 'act3_dread', sceneIndex: 0 } },
   { id: 'b-reveal', label: 'B: 4 Reverse CG', target: { phase: 'act4_reveal', sceneIndex: 0 } },
 ];
@@ -61,10 +61,15 @@ interface DevMenuProps {
   routeTag?: string;
   focusTarget: FocusTarget;
   credits: number;
+  reducedMotion: boolean;
   onToggle: () => void;
   onClose: () => void;
   onJumpPreset: (preset: DevPresetId) => void;
   onLaunchSetpiece: (setpiece: DevSetpieceId) => void;
+  onOpenStartupDiorama: () => void;
+  onTestGlassEngulfment: () => void;
+  onReplayPrologue: () => void;
+  onToggleReducedMotion: () => void;
   onHorrorEvent: (event: HorrorEvent) => void;
   onOpenHorrorApp: (app: OsAppId) => void;
   onEndingA: (target: Omit<EndingAJumpTarget, 'nonce'>) => void;
@@ -83,10 +88,15 @@ export function DevMenu({
   routeTag = 'NEUTRAL',
   focusTarget,
   credits,
+  reducedMotion,
   onToggle,
   onClose,
   onJumpPreset,
   onLaunchSetpiece,
+  onOpenStartupDiorama,
+  onTestGlassEngulfment,
+  onReplayPrologue,
+  onToggleReducedMotion,
   onHorrorEvent,
   onOpenHorrorApp,
   onEndingA,
@@ -125,7 +135,7 @@ export function DevMenu({
       {open && (
         <aside className="dev-menu-panel" id="dev-menu-panel" aria-labelledby="dev-menu-title">
           <header>
-            <h2 id="dev-menu-title">TCD v6.0 DEBUG <kbd>[F9]</kbd></h2>
+            <h2 id="dev-menu-title">TCD v9.0 DEBUG <kbd>[F9]</kbd></h2>
             <button
               ref={closeRef}
               type="button"
@@ -152,6 +162,23 @@ export function DevMenu({
                   {label}
                 </button>
               ))}
+            </div>
+          </section>
+          <section>
+            <h3>v9.0 Intro &amp; Effects</h3>
+            <div className="dev-menu-grid">
+              <button type="button" data-testid="dev-startup-diorama" onClick={onOpenStartupDiorama}>
+                Startup Diorama
+              </button>
+              <button type="button" data-testid="dev-glass-engulfment" onClick={onTestGlassEngulfment}>
+                Test Glass Engulfment
+              </button>
+              <button type="button" data-testid="dev-replay-prologue" onClick={onReplayPrologue}>
+                Replay Prologue
+              </button>
+              <button type="button" data-testid="dev-reduced-motion" onClick={onToggleReducedMotion}>
+                Reduced Motion: {reducedMotion ? 'ON' : 'OFF'}
+              </button>
             </div>
           </section>
           <section>

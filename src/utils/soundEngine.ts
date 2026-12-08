@@ -567,6 +567,66 @@ class SoundEngine {
     }
   }
 
+  public playBiscuitCrunch() {
+    this.playConsume('biscuit');
+  }
+
+  public playTinSlide() {
+    this.playSupplyMetal([780, 1600, 1170], 0.037, 0.042);
+  }
+
+  public playMintRattle() {
+    this.playSupplyMetal([1300, 1070, 1790, 890], 0.027, 0.027);
+    this.playConsume('mint');
+  }
+
+  public playDeliveryThud() {
+    this.playSupplyMetal([98, 280, 610], 0.012, 0.105);
+  }
+
+  public playSip() {
+    this.playConsume('coffee');
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const start = ctx.currentTime + 0.17;
+      const swallow = ctx.createOscillator();
+      const envelope = ctx.createGain();
+      swallow.frequency.setValueAtTime(188, start);
+      swallow.frequency.exponentialRampToValueAtTime(62, start + 0.14);
+      envelope.gain.setValueAtTime(0.001, start);
+      envelope.gain.linearRampToValueAtTime(0.052, start + 0.044);
+      envelope.gain.exponentialRampToValueAtTime(0.001, start + 0.17);
+      swallow.connect(envelope).connect(ctx.destination);
+      swallow.start(start);
+      swallow.stop(start + 0.18);
+    } catch {
+      // Audio is optional.
+    }
+  }
+
+  private playSupplyMetal(frequencies: number[], spacing: number, volume: number) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      frequencies.forEach((frequency, index) => {
+        const time = ctx.currentTime + index * spacing;
+        const oscillator = ctx.createOscillator();
+        oscillator.type = 'triangle';
+        oscillator.frequency.setValueAtTime(frequency, time);
+        oscillator.frequency.exponentialRampToValueAtTime(frequency * 0.69, time + 0.09);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(volume / (1 + index * 0.6), time);
+        gain.gain.exponentialRampToValueAtTime(0.001, time + 0.12);
+        oscillator.connect(gain).connect(ctx.destination);
+        oscillator.start(time);
+        oscillator.stop(time + 0.13);
+      });
+    } catch {
+      // Audio is optional.
+    }
+  }
+
   public playConsume(kind: 'biscuit' | 'mint' | 'coffee') {
     const ctx = this.getContext();
     if (!ctx) return;
@@ -926,6 +986,168 @@ class SoundEngine {
       osc.stop(now + 0.04);
     } catch {
       // ignore
+    }
+  }
+
+  public playGlassEngulfment(reducedMotion = false) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      if (reducedMotion) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(62, now);
+        osc.frequency.exponentialRampToValueAtTime(38, now + 0.9);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.06, now + 0.25);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.98);
+        return;
+      }
+
+      // 1. Rising low sub-bass swell (48Hz -> 34Hz) over ~2.3s cutting cleanly to silence
+      const sub = ctx.createOscillator();
+      const subGain = ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(48, now);
+      sub.frequency.exponentialRampToValueAtTime(34, now + 2.25);
+      subGain.gain.setValueAtTime(0.001, now);
+      subGain.gain.linearRampToValueAtTime(0.14, now + 1.4);
+      subGain.gain.linearRampToValueAtTime(0.18, now + 2.15);
+      subGain.gain.exponentialRampToValueAtTime(0.0008, now + 2.35);
+      sub.connect(subGain).connect(ctx.destination);
+      sub.start(now);
+      sub.stop(now + 2.38);
+
+      // 2. Subtle glass-pressure creak (slow pitch-bent triangle stress groan)
+      const creak = ctx.createOscillator();
+      const creakFilter = ctx.createBiquadFilter();
+      const creakGain = ctx.createGain();
+      creak.type = 'sawtooth';
+      creak.frequency.setValueAtTime(145, now + 0.35);
+      creak.frequency.exponentialRampToValueAtTime(92, now + 1.2);
+      creak.frequency.exponentialRampToValueAtTime(118, now + 1.9);
+      creakFilter.type = 'bandpass';
+      creakFilter.frequency.setValueAtTime(520, now + 0.35);
+      creakFilter.Q.setValueAtTime(6.5, now + 0.35);
+      creakGain.gain.setValueAtTime(0.001, now + 0.35);
+      creakGain.gain.linearRampToValueAtTime(0.045, now + 1.05);
+      creakGain.gain.exponentialRampToValueAtTime(0.0008, now + 2.22);
+      creak.connect(creakFilter).connect(creakGain).connect(ctx.destination);
+      creak.start(now + 0.35);
+      creak.stop(now + 2.26);
+
+      // 3. Tactile wet suction squelches (resonant swept bandpass noise bursts)
+      const squelchTimes = [0.12, 0.58, 1.08, 1.54, 1.92];
+      for (let i = 0; i < squelchTimes.length; i++) {
+        const start = now + squelchTimes[i];
+        const dur = 0.28 + (i % 2) * 0.1;
+        const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let k = 0; k < data.length; k++) data[k] = Math.random() * 2 - 1;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.setValueAtTime(5.2, start);
+        bp.frequency.setValueAtTime(280 + i * 75, start);
+        bp.frequency.exponentialRampToValueAtTime(840 - i * 60, start + dur * 0.55);
+        bp.frequency.exponentialRampToValueAtTime(190, start + dur);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.001, start);
+        g.gain.linearRampToValueAtTime(0.085, start + dur * 0.35);
+        g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+        src.connect(bp).connect(g).connect(ctx.destination);
+        src.start(start);
+      }
+    } catch {
+      // ignore audio errors
+    }
+  }
+
+  public playPrologueBeat(beat: 'elevator_tick' | 'steel_door' | 'footstep' | 'chair_hiss' | 'lamp_click') {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      if (beat === 'elevator_tick') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(640, now);
+        osc.frequency.exponentialRampToValueAtTime(210, now + 0.045);
+        gain.gain.setValueAtTime(0.04, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.06);
+      } else if (beat === 'steel_door') {
+        const dur = 0.28;
+        const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(240, now);
+        lp.frequency.exponentialRampToValueAtTime(75, now + dur);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.18, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        src.connect(lp).connect(g).connect(ctx.destination);
+        src.start(now);
+      } else if (beat === 'footstep') {
+        const dur = 0.11;
+        const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(320, now);
+        lp.frequency.exponentialRampToValueAtTime(110, now + dur);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.11, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        src.connect(lp).connect(g).connect(ctx.destination);
+        src.start(now);
+      } else if (beat === 'chair_hiss') {
+        const dur = 0.34;
+        const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(1100, now);
+        bp.frequency.exponentialRampToValueAtTime(480, now + dur);
+        bp.Q.setValueAtTime(2.4, now);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.055, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        src.connect(bp).connect(g).connect(ctx.destination);
+        src.start(now);
+      } else if (beat === 'lamp_click') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(2200, now);
+        osc.frequency.exponentialRampToValueAtTime(520, now + 0.032);
+        gain.gain.setValueAtTime(0.09, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.038);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.042);
+      }
+    } catch {
+      // ignore audio errors
     }
   }
 }

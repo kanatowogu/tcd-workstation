@@ -7,7 +7,9 @@ import { EndingA, EndingB, type EndingAJumpTarget, type EndingBJumpTarget } from
 import { DevMenu, type DevPresetId, type DevSetpieceId } from './components/DevMenu';
 import { DeskScene } from './components/DeskScene';
 import { EmployeeManualDrawer } from './components/EmployeeManualDrawer';
-import { PocketBar, PocketContextAction } from './components/PocketBar';
+import { GlassEngulfment3D, type GlassEngulfmentVariant } from './components/GlassEngulfment3D';
+import { PrologueSequence } from './components/PrologueSequence';
+import { StartupDiorama3D } from './components/StartupDiorama3D';
 import { TcdOsDesktop } from './components/os/TcdOsDesktop';
 import { SubtitleHUD } from './components/SubtitleHUD';
 import { TRANSFERABLE_ITEMS_CATALOG } from './data/bureaucraticDocs';
@@ -114,8 +116,8 @@ const INITIAL_GAME_STATE: GameState = {
   loadedCassetteId: null,
   tapeDeckLidOpen: false,
   tapeTransport: 'stopped',
-  activeDeskFiles: ['manual', 'file01', 'file02', 'file03'],
-  drawerContents: [['prop_magnifier', 'prop_cassette'], getCampaignScript('zh').drawer2Evidences.map((entry) => entry.id), []],
+  activeDeskFiles: ['manual'],
+  drawerContents: [['prop_magnifier', 'prop_cassette', 'file01', 'file02', 'file03'], getCampaignScript('zh').drawer2Evidences.map((entry) => entry.id), []],
   deskPropItems: [],
   pocketItems: [],
   tapeCassetteInserted: false,
@@ -156,7 +158,9 @@ const INITIAL_GAME_STATE: GameState = {
   stgCrashedAndRemoved: false,
 };
 
+const dossierFiles: DrawerItemId[] = ['file01', 'file02', 'file03'];
 const resetDeskDocuments = {
+  activeDeskFiles: INITIAL_GAME_STATE.activeDeskFiles,
   dossiers: INITIAL_GAME_STATE.dossiers,
   redactionHistory: INITIAL_GAME_STATE.redactionHistory,
   lastMarkedDocId: null,
@@ -181,7 +185,21 @@ type InnerVoiceState =
   | { kind: 'endingB_final' };
 
 const BRIGHTNESS_STORAGE_KEY = 'tcd_scene_brightness';
+const REDUCED_MOTION_STORAGE_KEY = 'tcd_reduced_motion';
 const DEFAULT_BRIGHTNESS = 1.0;
+
+type IntroPhase = 'startup' | 'prologue' | 'gameplay';
+
+function loadInitialReducedMotion(): boolean {
+  try {
+    const raw = window.localStorage.getItem(REDUCED_MOTION_STORAGE_KEY);
+    if (raw === '1') return true;
+    if (raw === '0') return false;
+    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  } catch {
+    return false;
+  }
+}
 
 function loadInitialBrightness(): number {
   try {
@@ -196,12 +214,21 @@ function loadInitialBrightness(): number {
 }
 
 export const App: React.FC = () => {
-  const [seating, setSeating] = useState(true);
+  const query = new URLSearchParams(window.location.search);
+  const skipIntroOnBoot = query.get('skip-intro') === '1' || query.get('skipIntro') === '1';
+  const [introPhase, setIntroPhase] = useState<IntroPhase>(skipIntroOnBoot ? 'gameplay' : 'startup');
+  const [startupInteractivePreview, setStartupInteractivePreview] = useState<boolean>(false);
+  const [reducedMotion, setReducedMotion] = useState<boolean>(loadInitialReducedMotion);
+  const [glassEngulfment, setGlassEngulfment] = useState<{
+    active: boolean;
+    variant: GlassEngulfmentVariant;
+  }>({ active: false, variant: 'mixed' });
+  const glassEngulfmentDoneRef = useRef<(() => void) | null>(null);
+  const [seating, setSeating] = useState(skipIntroOnBoot);
   const [evidenceId, setEvidenceId] = useState<DrawerEvidenceId | null>(null);
   const [photoPeelAt, setPhotoPeelAt] = useState<number | null>(null);
   const [shiftRevision, setShiftRevision] = useState(0);
-  const query = new URLSearchParams(window.location.search);
-  const devModeEnabled = true; // F9 / DEV toggle always accessible for v4.0 testing
+  const devModeEnabled = true; // F9 / DEV toggle always accessible for v4.0+ testing
   const [devMenuOpen, setDevMenuOpen] = useState(
     query.get('dev') === '1' || query.get('demo') === '1'
   );
@@ -246,17 +273,11 @@ export const App: React.FC = () => {
   const [blinkCut, setBlinkCut] = useState<boolean>(false);
   const [manualOpen, setManualOpen] = useState<boolean>(false);
   const [consumingItem, setConsumingItem] = useState<ConsumableItemId | null>(null);
-  const [transferToast, setTransferToast] = useState<string | null>(null);
 
   const screenOverlayRef = useRef<HTMLDivElement>(null);
-  const worldDropHandlerRef = useRef<
-    ((itemId: PocketItemId, clientX: number, clientY: number) => void) | null
-  >(null);
   const peelTimersRef = useRef<number[]>([]);
   const cassetteTimersRef = useRef<number[]>([]);
   const chuteTimerRef = useRef<number | null>(null);
-  const consumeTimerRef = useRef<number | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
   const blinkTimersRef = useRef<number[]>([]);
   const subtitleLagTimerRef = useRef<number | null>(null);
 
@@ -275,7 +296,7 @@ export const App: React.FC = () => {
   }, [clearBlink]);
 
   useEffect(() => {
-    if (!seating) return;
+    if (!seating || introPhase !== 'gameplay') return;
     const duration = getCampaignScript('zh').stage1.introSequence.durationMs;
     let timer = window.setTimeout(() => setSeating(false), duration);
     const play = () => {
@@ -292,13 +313,7 @@ export const App: React.FC = () => {
       window.removeEventListener('pointerdown', play);
       window.removeEventListener('keydown', play);
     };
-  }, [seating]);
-
-  const showToast = useCallback((msg: string) => {
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    setTransferToast(msg);
-    toastTimerRef.current = window.setTimeout(() => setTransferToast(null), 1800);
-  }, []);
+  }, [seating, introPhase]);
 
   const bundle = getNarrativeBundle(lang);
   const campaign = getCampaignScript(lang);
@@ -347,6 +362,34 @@ export const App: React.FC = () => {
     setLang((prev) => (prev === 'zh' ? 'en' : 'zh'));
   }, [bumpInteraction]);
 
+  const handleToggleReducedMotion = useCallback(() => {
+    setReducedMotion((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(REDUCED_MOTION_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const triggerGlassEngulfment = useCallback(
+    (variant: GlassEngulfmentVariant, onDone?: () => void) => {
+      glassEngulfmentDoneRef.current = onDone ?? null;
+      soundEngine.playGlassEngulfment(reducedMotion);
+      setGlassEngulfment({ active: true, variant });
+    },
+    [reducedMotion]
+  );
+
+  const handleGlassEngulfmentComplete = useCallback(() => {
+    setGlassEngulfment((prev) => ({ ...prev, active: false }));
+    const cb = glassEngulfmentDoneRef.current;
+    glassEngulfmentDoneRef.current = null;
+    cb?.();
+  }, []);
+
   // Persist scene brightness
   useEffect(() => {
     try {
@@ -374,8 +417,6 @@ export const App: React.FC = () => {
       peelTimersRef.current.forEach((t) => window.clearTimeout(t));
       cassetteTimersRef.current.forEach((t) => window.clearTimeout(t));
       if (chuteTimerRef.current) window.clearTimeout(chuteTimerRef.current);
-      if (consumeTimerRef.current) window.clearTimeout(consumeTimerRef.current);
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       if (subtitleLagTimerRef.current !== null) window.clearTimeout(subtitleLagTimerRef.current);
       clearBlink();
       soundEngine.stopCassetteAudio();
@@ -390,17 +431,19 @@ export const App: React.FC = () => {
   }), []);
 
   const resetShiftView = useCallback((stage: ActStage) => {
+    setIntroPhase('gameplay');
+    setStartupInteractivePreview(false);
+    setGlassEngulfment((prev) => (prev.active ? { ...prev, active: false } : prev));
+    glassEngulfmentDoneRef.current = null;
     horrorEventEngine.reset();
     openedBefore.current.clear();
     for (const timer of [...peelTimersRef.current, ...cassetteTimersRef.current,
-      chuteTimerRef.current, consumeTimerRef.current, toastTimerRef.current, subtitleLagTimerRef.current]) {
+      chuteTimerRef.current, subtitleLagTimerRef.current]) {
       if (timer !== null) window.clearTimeout(timer);
     }
     peelTimersRef.current = [];
     cassetteTimersRef.current = [];
     chuteTimerRef.current = null;
-    consumeTimerRef.current = null;
-    toastTimerRef.current = null;
     subtitleLagTimerRef.current = null;
     clearBlink();
     stageAnomaliesRef.current = { inkSpread: false, magnifierEvade: false };
@@ -419,7 +462,6 @@ export const App: React.FC = () => {
     setTapeInsertTrigger(0);
     setIsDeskLampOn(stage !== 4);
     setConsumingItem(null);
-    setTransferToast(null);
     setBlinkCut(false);
     setSubtitleLagging(false);
     setPropClickCounts({ prop_glass: 0, prop_lunchbox: 0, prop_mug: 0, polaroid: 0 });
@@ -430,6 +472,7 @@ export const App: React.FC = () => {
       endingChoice: stage === 4 ? 'B' : null,
       lensBroken: stage >= 3,
       ...(stage >= 2 ? {
+        activeDeskFiles: ['manual', 'file01', 'file02'],
         drawerLocks: [false, false, true], unlockedDrawers: [0, 1],
         drawerContents: [[], stage === 2 ? INITIAL_GAME_STATE.drawerContents[1] : [], []],
         magnifierOnDesk: true,
@@ -850,8 +893,13 @@ export const App: React.FC = () => {
               : 'A';
         }
 
+        const drawerContents = prev.drawerContents.map((contents) => contents.filter(
+          (item) => !dossierFiles.includes(item)
+        )) as GameState['drawerContents'];
+        if (advancesToTwo || advancesToThree) drawerContents[drawerIdx].push('file01', 'file02');
         return {
           ...prev,
+          ...((advancesToTwo || advancesToThree) ? { drawerContents } : {}),
           ...(advancesToTwo ? {
             ...resetDeskDocuments,
             actStage: 2 as const,
@@ -901,6 +949,7 @@ export const App: React.FC = () => {
         });
         return;
       }
+      if (!gameState.drawerContents[drawerIdx].includes(itemId) || gameState.drawerLocks[drawerIdx]) return;
       const meta = TRANSFERABLE_ITEMS_CATALOG[itemId];
       if (isDeskPropItem(itemId) || isPocketItem(itemId)) {
         soundEngine.playKeyClick();
@@ -923,8 +972,13 @@ export const App: React.FC = () => {
             ...prev,
             drawerContents: nextContents,
             discoveredCassettes: nextDiscovered,
-            pocketInventory: addToPocket(prev.pocketInventory, itemId, 1),
-            hasAcquiredPocketItem: true,
+            ...(itemId === 'prop_magnifier'
+              ? { magnifierOnDesk: true }
+              : itemId === 'item_biscuits'
+              ? { deskBiscuitsCount: prev.deskBiscuitsCount + 1 }
+              : itemId === 'prop_cassette'
+              ? {}
+              : { pocketInventory: addToPocket(prev.pocketInventory, itemId, 1) }),
           };
         }
 
@@ -949,11 +1003,18 @@ export const App: React.FC = () => {
         };
       });
 
-      showToast(
-        lang === 'zh'
-          ? `已放入随身口袋：${meta.titleZh}`
-          : `Added to Pocket: ${meta.titleEn}`
-      );
+      if (itemId === 'prop_cassette' && !gameState.isTapePlaying) {
+        setGameState((prev) => ({
+          ...prev,
+          loadedCassetteId: 'tape_personal',
+          tapeDeckLidOpen: false,
+          tapeCassetteInserted: true,
+        }));
+        setTapeInsertTrigger((trigger) => trigger + 1);
+        setFocusTarget('tape_deck');
+        return;
+      }
+      if (dossierFiles.includes(itemId)) return;
       setVoiceState({
         kind: 'custom',
         textZh: meta.descZh,
@@ -962,49 +1023,7 @@ export const App: React.FC = () => {
         sourceEn: meta.titleEn,
       });
     },
-    [bumpInteraction, gameState.drawerLocks, gameState.drawerContents, lang, showToast]
-  );
-
-  const handleDropItemToWorld = useCallback(
-    (itemId: PocketItemId, clientX: number, clientY: number) => {
-      if (focusTarget === 'desk_docs') {
-        if (itemId === 'prop_magnifier' && clientY > 110) {
-          soundEngine.playKeyClick();
-          setGameState((prev) => ({
-            ...prev,
-            pocketInventory: removeFromPocket(prev.pocketInventory, 'prop_magnifier', 1),
-            magnifierOnDesk: true,
-          }));
-          showToast(lang === 'zh' ? '放大镜已放到桌面' : 'Magnifier placed on desk');
-          return;
-        }
-        if (
-          (itemId === 'item_biscuits' ||
-            itemId === 'item_mints' ||
-            itemId === 'item_coffee') &&
-          clientY > 110
-        ) {
-          const kind =
-            itemId === 'item_biscuits'
-              ? 'biscuit'
-              : itemId === 'item_mints'
-              ? 'mint'
-              : 'coffee';
-          soundEngine.playConsume(kind);
-      if (kind === 'mint') horrorEventEngine.trigger('mint', gameState.actStage);
-          setGameState((prev) => ({
-            ...prev,
-            pocketInventory: removeFromPocket(prev.pocketInventory, itemId, 1),
-          }));
-          if (consumeTimerRef.current) window.clearTimeout(consumeTimerRef.current);
-          setConsumingItem(itemId);
-          consumeTimerRef.current = window.setTimeout(() => setConsumingItem(null), 1350);
-          return;
-        }
-      }
-      worldDropHandlerRef.current?.(itemId, clientX, clientY);
-    },
-    [focusTarget, lang, showToast]
+    [bumpInteraction, gameState.drawerLocks, gameState.drawerContents, gameState.isTapePlaying, lang]
   );
 
   const stopCassettePlaybackInternal = useCallback(() => {
@@ -1155,26 +1174,8 @@ export const App: React.FC = () => {
     ]
   );
 
-  const handleDropCassetteOnDeck = useCallback(() => {
-    bumpInteraction();
-    setGameState((prev) => ({
-      ...prev,
-      pocketInventory: removeFromPocket(prev.pocketInventory, 'prop_cassette', 1),
-      discoveredCassettes: prev.discoveredCassettes.includes('tape_personal')
-        ? prev.discoveredCassettes
-        : [...prev.discoveredCassettes, 'tape_personal'],
-      loadedCassetteId: 'tape_personal',
-      tapeDeckLidOpen: false,
-      tapeCassetteInserted: true,
-      cassettePlayed: true,
-    }));
-    setFocusTarget('tape_deck');
-    setTapeInsertTrigger((t) => t + 1);
-    showToast(lang === 'zh' ? '私人录音带已装入录音机' : 'Personal tape loaded into deck');
-  }, [bumpInteraction, lang, showToast]);
-
   const handleCassetteInsertComplete = useCallback(() => {
-    // Only auto-play when triggered via pocket-drop of the personal cassette
+    // Auto-play after the drawer cassette is inserted into the deck.
     const targetId = gameState.loadedCassetteId ?? 'tape_personal';
     soundEngine.playTapeMechanism(true);
     setGameState((prev) => ({
@@ -1186,60 +1187,6 @@ export const App: React.FC = () => {
     startCassettePlaybackSequence(targetId);
   }, [gameState.loadedCassetteId, startCassettePlaybackSequence]);
 
-  const handleDropMagnifierOnDesk = useCallback(() => {
-    bumpInteraction();
-    soundEngine.playKeyClick();
-    setGameState((prev) => ({
-      ...prev,
-      pocketInventory: removeFromPocket(prev.pocketInventory, 'prop_magnifier', 1),
-      magnifierOnDesk: true,
-    }));
-    showToast(lang === 'zh' ? '放大镜已放到桌面' : 'Magnifier placed on desk');
-  }, [bumpInteraction, lang, showToast]);
-
-  const handleConsumePocketItem = useCallback(
-    (itemId: PocketItemId) => {
-      if (
-        itemId !== 'item_biscuits' &&
-        itemId !== 'item_mints' &&
-        itemId !== 'item_coffee'
-      ) {
-        return;
-      }
-      bumpInteraction();
-      const kind =
-        itemId === 'item_biscuits'
-          ? 'biscuit'
-          : itemId === 'item_mints'
-          ? 'mint'
-          : 'coffee';
-      soundEngine.playConsume(kind);
-      const snack = campaign.snacks[itemId];
-      setVoiceState({ kind: 'direct', source: 'desk-campaign', text: gameState.actStage === 1
-        ? snack.stage1EatSubtitle : gameState.actStage === 2 ? snack.stage2EatSubtitle : snack.stage3EatSubtitle });
-      setGameState((prev) => ({
-        ...prev,
-        pocketInventory: removeFromPocket(prev.pocketInventory, itemId, 1),
-      }));
-      if (consumeTimerRef.current) window.clearTimeout(consumeTimerRef.current);
-      setConsumingItem(itemId);
-      consumeTimerRef.current = window.setTimeout(() => setConsumingItem(null), 1350);
-    },
-    [bumpInteraction, campaign, gameState.actStage]
-  );
-
-  const handleUsePocketItem = useCallback(
-    (itemId: PocketItemId, action: PocketContextAction) => {
-      if (action === 'play_cassette') {
-        handleDropCassetteOnDeck();
-      } else if (action === 'place_magnifier') {
-        handleDropMagnifierOnDesk();
-      } else if (action === 'consume') {
-        handleConsumePocketItem(itemId);
-      }
-    },
-    [handleConsumePocketItem, handleDropCassetteOnDeck, handleDropMagnifierOnDesk]
-  );
 
   const handleToggleMarkerMode = useCallback(() => {
     setMarkerMode((m) => !m);
@@ -1732,6 +1679,7 @@ export const App: React.FC = () => {
       const qty =
         itemId === 'item_biscuits' ? 10 : itemId === 'item_mints' ? 3 : 1;
 
+      handleSelectFocus('desk_docs');
       soundEngine.playPneumaticSuction();
       setGameState((prev) => ({
         ...prev,
@@ -1742,63 +1690,20 @@ export const App: React.FC = () => {
       if (chuteTimerRef.current) window.clearTimeout(chuteTimerRef.current);
       chuteTimerRef.current = window.setTimeout(() => {
         chuteTimerRef.current = null;
-        soundEngine.playPneumaticReturn();
         setGameState((prev) => ({
           ...prev,
           activeChuteOp: null,
-          pocketInventory: addToPocket(prev.pocketInventory, itemId, qty),
-          hasAcquiredPocketItem: true,
+          ...(itemId === 'item_biscuits'
+            ? { deskBiscuitsCount: prev.deskBiscuitsCount + qty }
+            : { pocketInventory: addToPocket(prev.pocketInventory, itemId, qty) }),
         }));
-        const meta = TRANSFERABLE_ITEMS_CATALOG[itemId];
         if (gameState.actStage === 2 && itemId === 'item_coffee') {
           setVoiceState({ kind: 'direct', source: 'desk-campaign', text: campaign.stage2SyncAnomalies.spoiledDeliverySubtitle });
-          return;
         }
-        showToast(
-          lang === 'zh'
-            ? `气动管送达：${meta.titleZh} ×${qty}`
-            : `Delivered via Chute: ${meta.titleEn} x${qty}`
-        );
       }, 2000);
     },
-    [bumpInteraction, campaign, gameState.actStage, gameState.activeChuteOp, gameState.workCredits, lang, showToast]
+    [bumpInteraction, campaign, gameState.actStage, gameState.activeChuteOp, gameState.workCredits, handleSelectFocus]
   );
-
-  const handleEatDeskBiscuit = useCallback(() => {
-    bumpInteraction();
-    soundEngine.playConsume('biscuit');
-    const snack = campaign.snacks.item_biscuits;
-    setVoiceState({ kind: 'direct', source: 'desk-campaign', text: gameState.actStage === 1
-      ? snack.stage1EatSubtitle : gameState.actStage === 2 ? snack.stage2EatSubtitle : snack.stage3EatSubtitle });
-    setGameState((prev) => ({
-      ...prev,
-      deskBiscuitsCount: Math.max(0, prev.deskBiscuitsCount - 1),
-    }));
-    if (consumeTimerRef.current) window.clearTimeout(consumeTimerRef.current);
-    setConsumingItem('item_biscuits');
-    consumeTimerRef.current = window.setTimeout(() => setConsumingItem(null), 1350);
-  }, [bumpInteraction, campaign, gameState.actStage]);
-
-  const handlePocketDeskBiscuits = useCallback(() => {
-    bumpInteraction();
-    soundEngine.playKeyClick();
-    setGameState((prev) => {
-      if (prev.deskBiscuitsCount <= 0) return prev;
-      return {
-        ...prev,
-        pocketInventory: addToPocket(
-          prev.pocketInventory,
-          'item_biscuits',
-          prev.deskBiscuitsCount
-        ),
-        hasAcquiredPocketItem: true,
-        deskBiscuitsCount: 0,
-      };
-    });
-    showToast(
-      lang === 'zh' ? '小芦苇饼干已放入随身口袋' : 'Little Reed Biscuits added to Pocket'
-    );
-  }, [bumpInteraction, lang, showToast]);
 
   // Intranet Shift Handover Acknowledgement
   const handleAcknowledgeShift = () => {
@@ -1984,6 +1889,7 @@ export const App: React.FC = () => {
       setGameState((prev) => ({
         ...prev,
         actStage: 3,
+        activeDeskFiles: ['manual', 'file01', 'file02'],
         lockedRoute: 'A',
         endingChoice: 'A',
         lensBroken: true,
@@ -2004,6 +1910,7 @@ export const App: React.FC = () => {
       setGameState((prev) => ({
         ...prev,
         actStage: 3,
+        activeDeskFiles: ['manual', 'file01', 'file02'],
         lockedRoute: 'B',
         endingChoice: 'B',
         lensBroken: true,
@@ -2074,27 +1981,42 @@ export const App: React.FC = () => {
     [bumpInteraction]
   );
 
-  const handleUseMintTin = useCallback(() => {
+  const mintStock = (gameState.actStage >= 2 ? Math.max(0, 4 - gameState.mintUseCount) : 0)
+    + (gameState.pocketInventory.find(({ id }) => id === 'item_mints')?.count ?? 0);
+
+  const startConsumption = (item: ConsumableItemId) => {
+    if (item === 'item_mints' && mintStock === 0) return;
+    setHoveredPropLabel(null);
+    setConsumingItem(item);
+  };
+
+  const commitConsumption = () => {
+    if (!consumingItem) return;
     bumpInteraction();
-    horrorEventEngine.trigger('mint', gameState.actStage);
-    soundEngine.playKeyClick();
-    setGameState((prev) => {
-      const nextCount = prev.mintUseCount + 1;
-      const route = prev.lockedRoute ?? prev.endingChoice;
-      const mintSpec =
-        prev.actStage >= 3 && route === 'A'
-          ? campaign.v4.mintTin.s3aOverride
-          : prev.actStage >= 3 && route === 'B'
-          ? campaign.v4.mintTin.s3bOverride
-          : campaign.v4.mintTin.baseStages[Math.min(3, nextCount) as 0 | 1 | 2 | 3];
-      setVoiceState({
-        kind: 'direct',
-        text: mintSpec.eatSubtitle,
-        source: mintSpec.lidLabel,
-      });
-      return { ...prev, mintUseCount: nextCount };
-    });
-  }, [bumpInteraction, campaign, gameState.actStage]);
+    const item = consumingItem;
+    if (item === 'item_mints') {
+      horrorEventEngine.trigger('mint', gameState.actStage);
+      const route = gameState.lockedRoute ?? gameState.endingChoice;
+      const count = Math.min(3, gameState.mintUseCount + 1) as 0 | 1 | 2 | 3;
+      const spec = gameState.actStage >= 3 && route
+        ? route === 'A' ? campaign.v4.mintTin.s3aOverride : campaign.v4.mintTin.s3bOverride
+        : campaign.v4.mintTin.baseStages[count];
+      setVoiceState({ kind: 'direct', text: spec.eatSubtitle, source: spec.lidLabel });
+    } else {
+      const snack = campaign.snacks[item];
+      const stage = gameState.actStage;
+      setVoiceState({ kind: 'direct', source: 'desk-campaign', text: stage === 1
+        ? snack.stage1EatSubtitle : stage === 2 ? snack.stage2EatSubtitle : snack.stage3EatSubtitle });
+    }
+    setGameState((prev) => ({
+      ...prev,
+      deskBiscuitsCount: item === 'item_biscuits' && !prev.pocketInventory.some(({ id }) => id === item)
+        ? Math.max(0, prev.deskBiscuitsCount - 1) : prev.deskBiscuitsCount,
+      mintUseCount: prev.mintUseCount + (item === 'item_mints' ? 1 : 0),
+      pocketInventory: item === 'item_mints' && prev.actStage >= 2 && prev.mintUseCount < 4
+        ? prev.pocketInventory : removeFromPocket(prev.pocketInventory, item, 1),
+    }));
+  };
 
   const handleDevHorror = (event: HorrorEvent) => {
     setDevMenuVisibility(false);
@@ -2204,6 +2126,11 @@ export const App: React.FC = () => {
         ...prev,
         ...(drawer === 1 && prev.actStage === 1 ? {
           ...resetDeskDocuments,
+          drawerContents: [
+            prev.drawerContents[0].filter((item) => !dossierFiles.includes(item)),
+            [...prev.drawerContents[1], 'file01', 'file02'],
+            prev.drawerContents[2],
+          ] as GameState['drawerContents'],
           actStage: 2 as const,
           activeChuteOp: prev.activeChuteOp?.kind === 'submission' ? null : prev.activeChuteOp,
         } : {}),
@@ -2229,12 +2156,28 @@ export const App: React.FC = () => {
     ...prev,
     discoveredCassettes: prev.discoveredCassettes.includes('tape_personal')
       ? prev.discoveredCassettes : [...prev.discoveredCassettes, 'tape_personal'],
-    pocketInventory: prev.pocketInventory.some((item) => item.id === 'prop_cassette')
-      ? prev.pocketInventory : addToPocket(prev.pocketInventory, 'prop_cassette', 1),
-    hasAcquiredPocketItem: true,
   }));
 
+  const handleDevOpenStartupDiorama = useCallback(() => {
+    setDevMenuVisibility(false);
+    setStartupInteractivePreview(true);
+    setIntroPhase('startup');
+  }, [setDevMenuVisibility]);
+
+  const handleDevTestGlassEngulfment = useCallback(() => {
+    setDevMenuVisibility(false);
+    const variant: GlassEngulfmentVariant =
+      gameState.lockedRoute === 'B' ? 'bloom' : gameState.lockedRoute === 'A' ? 'rot' : 'mixed';
+    triggerGlassEngulfment(variant);
+  }, [gameState.lockedRoute, setDevMenuVisibility, triggerGlassEngulfment]);
+
+  const handleDevReplayPrologue = useCallback(() => {
+    setDevMenuVisibility(false);
+    setIntroPhase('prologue');
+  }, [setDevMenuVisibility]);
+
   const handleDevFocus = (target: FocusTarget) => {
+    setIntroPhase('gameplay');
     clearBlink();
     setBlinkCut(false);
     setSeating(false);
@@ -2276,19 +2219,10 @@ export const App: React.FC = () => {
       className={`game-3d-root ${
         isEffectiveLensBroken ? 'theme-crimson-broken' : 'theme-sepia-archival'
       }`}
+      data-reduced-motion={reducedMotion ? 'true' : 'false'}
     >
       {/* Dimmed Backdrop when Holding a 3D Prop in Front of Camera (pointer-events: none for 360° drag) */}
       {isPropInspecting && <div className="prop-inspect-vignette" />}
-
-      {/* Auto-Hide Top-Edge Pocket Inventory Bar */}
-      <PocketBar
-        lang={lang}
-        items={gameState.pocketInventory}
-        hasAcquiredPocketItem={gameState.hasAcquiredPocketItem}
-        onDropItemToWorld={handleDropItemToWorld}
-        onUseItem={handleUsePocketItem}
-        onHoverLabel={setHoveredPropLabel}
-      />
 
       {/* Fullscreen First-Person 3D Low-Poly Office Desk Scene (Includes True 3D Overhead Desk & Tape Deck Close-Up) */}
       <PerceptualAlienationLayer
@@ -2308,14 +2242,22 @@ export const App: React.FC = () => {
         endingChoice={gameState.endingChoice}
         lockedRoute={gameState.lockedRoute}
         mintUseCount={gameState.mintUseCount}
-        onUseMintTin={handleUseMintTin}
+        mintStock={mintStock}
+        coffeeStock={gameState.pocketInventory.find(({ id }) => id === 'item_coffee')?.count ?? 0}
+        onUseMintTin={() => startConsumption('item_mints')}
+        onDrinkCoffee={() => startConsumption('item_coffee')}
+        onEatDeskBiscuit={() => startConsumption('item_biscuits')}
         endingARedactedCount={
           gameState.endingChoice === 'A' ? gameState.endingARedacted.length : 0
         }
         brightness={brightness}
         drawerLocks={gameState.drawerLocks}
         openDrawers={gameState.openDrawers}
-        drawerContents={gameState.drawerContents}
+        drawerContents={gameState.actStage === 3 &&
+          (gameState.dossiers.d101.status !== 'approved' || guiltLineIndex !== null)
+          ? [gameState.drawerContents[0], gameState.drawerContents[1],
+            gameState.drawerContents[2].filter((id) => id !== 'file02')]
+          : gameState.drawerContents}
         dialDigits={dialDigits}
         passcodes={DRAWER_PASSCODES}
         isTapePlaying={gameState.isTapePlaying}
@@ -2323,8 +2265,8 @@ export const App: React.FC = () => {
         isDeskLampOn={!seating && isDeskLampOn}
         activeDeskFiles={gameState.activeDeskFiles}
         deskPropItems={gameState.deskPropItems}
-        magnifierOnDesk={gameState.magnifierOnDesk}
-        deskBiscuitsCount={gameState.deskBiscuitsCount}
+        magnifierOnDesk={gameState.magnifierOnDesk || gameState.pocketInventory.some(({ id }) => id === 'prop_magnifier')}
+        deskBiscuitsCount={gameState.deskBiscuitsCount + (gameState.pocketInventory.find(({ id }) => id === 'item_biscuits')?.count ?? 0)}
         chuteProcessing={gameState.activeChuteOp !== null}
         markerMode={markerMode}
         redactedTargets={gameState.redactedDocTargets}
@@ -2337,7 +2279,6 @@ export const App: React.FC = () => {
         tapeDeckLidOpen={gameState.tapeDeckLidOpen}
         tapeTransport={gameState.tapeTransport}
         screenOverlayRef={screenOverlayRef}
-        worldDropHandlerRef={worldDropHandlerRef}
         onSelectFocus={handleSelectFocus}
         onToggleDrawer={handleToggleDrawer}
         onFocusLock={handleFocusLock}
@@ -2346,9 +2287,6 @@ export const App: React.FC = () => {
         onPickDrawerItem={handleTakeOutFromDrawer}
         onToggleTape={handleToggleTape}
         onCassetteInsertComplete={handleCassetteInsertComplete}
-        onDropCassetteOnDeck={handleDropCassetteOnDeck}
-        onDropMagnifierOnDesk={handleDropMagnifierOnDesk}
-        onDropConsumableToConsume={handleConsumePocketItem}
         onInspectPlant={handleInspectPlant}
         onToggleDeskLamp={handleToggleDeskLamp}
         onInspectCalendar={handleInspectCalendar}
@@ -2365,8 +2303,6 @@ export const App: React.FC = () => {
         sealedDossierHeld={guiltLineIndex !== null}
         onMagnifierEvade={handleMagnifierEvade}
         onInspectStickyNote={() => setVoiceState({ kind: 'direct', source: 'desk-campaign', text: campaign.stage1.arthurStickyNote.onReadSubtitle })}
-        onEatDeskBiscuit={handleEatDeskBiscuit}
-        onPocketDeskBiscuits={handlePocketDeskBiscuits}
         onOpenManual={() => {
           soundEngine.playManualFlip();
           setManualOpen(true);
@@ -2459,10 +2395,15 @@ export const App: React.FC = () => {
           routeTag={gameState.endingChoice ? `ROUTE ${gameState.endingChoice}` : 'NEUTRAL'}
           focusTarget={focusTarget}
           credits={gameState.workCredits}
+          reducedMotion={reducedMotion}
           onToggle={() => setDevMenuVisibility(!devMenuOpenRef.current)}
           onClose={() => setDevMenuVisibility(false)}
           onJumpPreset={handleDevJumpPreset}
           onLaunchSetpiece={handleDevLaunchSetpiece}
+          onOpenStartupDiorama={handleDevOpenStartupDiorama}
+          onTestGlassEngulfment={handleDevTestGlassEngulfment}
+          onReplayPrologue={handleDevReplayPrologue}
+          onToggleReducedMotion={handleToggleReducedMotion}
           onHorrorEvent={handleDevHorror}
           onOpenHorrorApp={handleDevOpenHorrorApp}
           onEndingA={handleDevEndingA}
@@ -2476,18 +2417,51 @@ export const App: React.FC = () => {
         />
       )}
       {/* Consumable Bite/Sip Animation Overlay */}
-      <ConsumeOverlay lang={lang} actStage={gameState.actStage} item={consumingItem} />
+      <ConsumeOverlay
+        lang={lang}
+        actStage={gameState.actStage}
+        route={gameState.lockedRoute ?? gameState.endingChoice ?? 'neutral'}
+        lensBroken={isEffectiveLensBroken}
+        mintUseCount={gameState.mintUseCount}
+        item={consumingItem}
+        onConsume={commitConsumption}
+        onDismiss={() => setConsumingItem(null)}
+      />
 
-      {/* Transfer Feedback Toast */}
-      {transferToast && (
-        <div className="transfer-toast-pill" role="status">
-          {transferToast}
-        </div>
-      )}
+
 
       {/* Fast ~0.15s Blink-Cut Transition Veil */}
       {blinkCut && <div className="blink-cut-veil" aria-hidden="true" />}
-      {seating && <div className="seating-blackout" aria-hidden="true" />}
+      {seating && introPhase === 'gameplay' && <div className="seating-blackout" aria-hidden="true" />}
+      {introPhase === 'startup' && (
+        <StartupDiorama3D
+          lang={lang}
+          reducedMotion={reducedMotion}
+          interactivePreview={startupInteractivePreview}
+          onToggleLang={toggleLanguage}
+          onToggleReducedMotion={handleToggleReducedMotion}
+          onComplete={() => {
+            setStartupInteractivePreview(false);
+            setIntroPhase('prologue');
+          }}
+        />
+      )}
+      {introPhase === 'prologue' && (
+        <PrologueSequence
+          lang={lang}
+          reducedMotion={reducedMotion}
+          onComplete={() => {
+            setSeating(false);
+            setIntroPhase('gameplay');
+          }}
+        />
+      )}
+      <GlassEngulfment3D
+        active={glassEngulfment.active}
+        reducedMotion={reducedMotion}
+        variant={glassEngulfment.variant}
+        onComplete={handleGlassEngulfmentComplete}
+      />
       {gameState.actStage === 4 && gameState.endingChoice === 'A' && (
         <EndingA key={`ending-a-${shiftRevision}`} initialJump={endingAJump} script={campaign.branchA} lang={lang} onReplay={handleResetGame} />
       )}

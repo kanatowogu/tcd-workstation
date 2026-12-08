@@ -17,6 +17,51 @@ interface StageProps {
 
 const TAU = Math.PI * 2;
 const noRaycast = () => null;
+const { clamp, damp, smoothstep } = THREE.MathUtils;
+
+function createEcosystemPointer() {
+  return {
+    active: false, ray: new THREE.Ray(), viewProjection: new THREE.Matrix4(),
+    projected: new THREE.Vector3(), bloom: false,
+  };
+}
+
+type EcosystemPointer = ReturnType<typeof createEcosystemPointer>;
+const ecosystemPointers = new WeakMap<HTMLCanvasElement, EcosystemPointer>();
+
+function useEcosystemPointer() {
+  const canvas = useThree(state => state.gl.domElement);
+  let pointer = ecosystemPointers.get(canvas);
+  if (!pointer) {
+    pointer = createEcosystemPointer();
+    ecosystemPointers.set(canvas, pointer);
+  }
+  return pointer;
+}
+
+function onScreen(projected: THREE.Vector3, limit = 1) {
+  return projected.z > -1 && projected.z < 1
+    && Math.abs(projected.x) < limit && Math.abs(projected.y) < limit;
+}
+
+function pointerProximity(pointer: EcosystemPointer, point: THREE.Vector3, radius: number) {
+  if (!pointer.active) return 0;
+  const distanceSq = pointer.ray.distanceSqToPoint(point);
+  if (distanceSq >= radius * radius || !onScreen(pointer.projected.copy(point).applyMatrix4(pointer.viewProjection))) return 0;
+  return 1 - smoothstep(Math.sqrt(distanceSq), radius * .15, radius);
+}
+
+function startledThrob(motion: { near: boolean; age: number }, near: boolean, delta: number) {
+  motion.age = near && !motion.near ? 0 : motion.age + delta;
+  motion.near = near;
+  const age = motion.age;
+  if (age < .23) return .15 * Math.sin(Math.PI * age / .23) ** 2;
+  return age < .52 ? .095 * Math.sin(Math.PI * (age - .23) / .29) ** 2 : 0;
+}
+
+function wetShudder(age: number, t: number) {
+  return Math.sin(t * 47) * .043 * (1 - smoothstep(age, .04, .64));
+}
 
 function bakeOrganicAO(geometry: THREE.BufferGeometry, center: Position,
   contactDistance: (vertex: THREE.Vector3, u: number, v: number) => number,
@@ -351,59 +396,106 @@ function strandGeometry({ points, radius, ribs = 0 }: Strand) {
 function Tendons({ strands, materials, phase = 0 }: {
   strands: Strand[]; materials: TissueMaterials; phase?: number;
 }) {
+  const pointer = useEcosystemPointer();
+  const group = useRef<THREE.Group>(null);
+  const scratch = useMemo(() => ({
+    point: new THREE.Vector3(), closest: new THREE.Vector3(), target: new THREE.Vector3(), inverse: new THREE.Matrix4(),
+  }), []);
   const meshes = useMemo(() => {
-    const batches = new Map<Tissue, THREE.BufferGeometry[]>();
+    const batches = new Map<Tissue, { geometry: THREE.BufferGeometry; samples: THREE.Vector3[]; reach: number }[]>();
     strands.forEach((strand, index) => {
       const geometry = strandGeometry(strand);
       const uv = geometry.attributes.uv;
-      const wave = new Float32Array(uv.count * 2);
+      const wave = new Float32Array(uv.count * 3);
       for (let i = 0; i < uv.count; i++) {
         const u = uv.getX(i);
-        wave[i * 2] = Math.sin(Math.PI * u) * strand.radius * 0.15;
-        wave[i * 2 + 1] = -u * 9 + index + phase;
+        wave[i * 3] = Math.sin(Math.PI * u) * strand.radius * 0.15;
+        wave[i * 3 + 1] = -u * 9 + index + phase;
+        wave[i * 3 + 2] = 4 * u * (1 - u);
       }
       geometry.setAttribute('wave', new THREE.BufferAttribute(wave, 2));
+      const samples = strand.points.slice(1).map(point => new THREE.Vector3(...point));
+      const reach = clamp(samples[0].distanceTo(samples[samples.length - 1]) * .24, .008, .078);
+      const strandPart = { geometry, samples, reach };
       const batch = batches.get(strand.material);
-      if (batch) batch.push(geometry);
-      else batches.set(strand.material, [geometry]);
+      if (batch) batch.push(strandPart);
+      else batches.set(strand.material, [strandPart]);
     });
     return Array.from(batches, ([kind, batch]) => {
-      const geometry = mergeGeometries(batch)!;
-      batch.forEach(part => part.dispose());
+      const geometry = mergeGeometries(batch.map(part => part.geometry))!;
+      let start = 0;
+      const runs = batch.map(({ geometry: part, samples, reach }) => {
+        const end = start + part.attributes.position.count;
+        const run = { start, end, samples, reach, bend: new THREE.Vector3(), age: Infinity, near: false };
+        start = end;
+        part.dispose();
+        return run;
+      });
       const wave = geometry.attributes.wave.array as Float32Array;
       geometry.deleteAttribute('wave');
       const position = geometry.getAttribute('position') as THREE.BufferAttribute;
       position.setUsage(THREE.DynamicDrawUsage);
       geometry.computeBoundingSphere();
-      if (geometry.boundingSphere) geometry.boundingSphere.radius += 0.01;
+      if (geometry.boundingSphere) geometry.boundingSphere.radius += .10;
       return {
-        geometry, wave, rest: (position.array as Float32Array).slice(),
+        geometry, wave, runs, rest: (position.array as Float32Array).slice(),
         material: materials[kind],
       };
     });
   }, [strands, materials, phase]);
   useEffect(() => () => meshes.forEach(({ geometry }) => geometry.dispose()), [meshes]);
-  const nextPulse = useRef(0);
+  const lastPulse = useRef(-1);
   useFrame(({ clock }) => {
-    if (clock.elapsedTime < nextPulse.current) return;
-    nextPulse.current = clock.elapsedTime + 1 / 28;
-    const t = clock.elapsedTime * 1.75;
-    for (const { geometry, rest, wave } of meshes) {
+    const root = group.current;
+    const now = clock.elapsedTime;
+    const dt = now - lastPulse.current;
+    if (!root || dt < 1 / 28) return;
+    lastPulse.current = now;
+    const { point, closest, target, inverse } = scratch;
+    const t = now * 1.75;
+    const bloom = pointer.bloom;
+    const step = Math.min(dt, .075);
+    root.updateWorldMatrix(true, false);
+    if (pointer.active) inverse.copy(root.matrixWorld).invert();
+    const curlTime = t * (bloom ? 1.5 : 4);
+    for (const { geometry, rest, wave, runs } of meshes) {
       const position = geometry.attributes.position;
       const normals = geometry.attributes.normal.array as Float32Array;
       const values = position.array as Float32Array;
-      for (let i = 0; i < position.count; i++) {
-        const pulse = Math.sin(t + wave[i * 2 + 1]) * wave[i * 2];
-        const offset = i * 3;
-        values[offset] = rest[offset] + normals[offset] * pulse;
-        values[offset + 1] = rest[offset + 1] + normals[offset + 1] * pulse;
-        values[offset + 2] = rest[offset + 2] + normals[offset + 2] * pulse;
+      for (const run of runs) {
+        let strength = 0;
+        target.set(0, 0, 0);
+        if (pointer.active) {
+          for (const sample of run.samples) {
+            point.copy(sample).applyMatrix4(root.matrixWorld);
+            const proximity = pointerProximity(pointer, point, .23);
+            if (proximity <= strength) continue;
+            strength = proximity;
+            pointer.ray.closestPointToPoint(point, closest).applyMatrix4(inverse);
+            target.subVectors(closest, sample).multiplyScalar(1 / Math.max(.035, target.length()));
+          }
+        }
+        const near = strength > .12;
+        run.age = near && !run.near ? 0 : run.age + step;
+        run.near = near;
+        const whip = 1 + .8 * (1 - smoothstep(run.age, .05, .26));
+        target.multiplyScalar(run.reach * strength * (bloom ? 1 : -.76 * whip));
+        run.bend.lerp(target, 1 - Math.exp(-step * (near ? bloom ? 3.2 : 15 : 4.2)));
+        const curl = .84 + .16 * Math.sin(curlTime + run.start);
+        for (let i = run.start; i < run.end; i++) {
+          const pulse = Math.sin(t + wave[i * 3 + 1]) * wave[i * 3];
+          const flex = wave[i * 3 + 2] * curl;
+          const offset = i * 3;
+          values[offset] = rest[offset] + normals[offset] * pulse + run.bend.x * flex;
+          values[offset + 1] = rest[offset + 1] + normals[offset + 1] * pulse + run.bend.y * flex;
+          values[offset + 2] = rest[offset + 2] + normals[offset + 2] * pulse + run.bend.z * flex;
+        }
       }
       position.needsUpdate = true;
     }
   });
-  return <>{meshes.map(({ geometry, material }, i) =>
-    <mesh key={i} geometry={geometry} material={material} castShadow={false} raycast={noRaycast} />)}</>;
+  return <group ref={group}>{meshes.map(({ geometry, material }, i) =>
+    <mesh key={i} geometry={geometry} material={material} castShadow={false} raycast={noRaycast} />)}</group>;
 }
 
 const tinVein: Position[] = [[-0.044, 0.013, 0.029], [-0.030, 0.016, 0.031],
@@ -509,6 +601,9 @@ const noduleVeins: Strand[] = [
 
 function WeepingNodules({ materials }: { materials: TissueMaterials }) {
   const group = useRef<THREE.Group>(null);
+  const pointer = useEcosystemPointer();
+  const center = useMemo(() => new THREE.Vector3(), []);
+  const reactions = useMemo(() => Array.from({ length: 3 }, () => ({ near: false, age: Infinity })), []);
   const geometry = useMemo(() => {
     const mesh = new THREE.SphereGeometry(1, 12, 8);
     const positions = mesh.attributes.position;
@@ -521,9 +616,20 @@ function WeepingNodules({ materials }: { materials: TissueMaterials }) {
     return mesh;
   }, []);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  useFrame(({ clock }) => {
-    group.current?.children.forEach((mesh, i) => {
-      mesh.scale.y = (0.027 - i * 0.0029) * (1 + 0.09 * Math.sin(clock.elapsedTime * 1.9 - i));
+  useFrame(({ clock }, delta) => {
+    const root = group.current;
+    if (!root) return;
+    root.updateWorldMatrix(true, false);
+    root.children.forEach((mesh, i) => {
+      center.copy(mesh.position).applyMatrix4(root.matrixWorld);
+      const motion = reactions[i];
+      const near = pointerProximity(pointer, center, motion.near ? .21 : .18) > 0;
+      const beat = startledThrob(motion, near, delta);
+      const t = clock.elapsedTime;
+      mesh.scale.set((.031 - i * .003) * (1 + beat * .62),
+        (.027 - i * .0029) * (1 + .09 * Math.sin(t * 1.9 - i) + beat),
+        (.031 + i % 2 * .008) * (1 + beat * .77));
+      mesh.rotation.x = i * .21 + wetShudder(motion.age, t + i);
     });
   });
   return <>
@@ -554,34 +660,58 @@ export function DrawerSeamSinew({ drawers }: { drawers: React.RefObject<(THREE.G
   const material = useMemo(() => new THREE.MeshStandardMaterial({
     color: '#6d3828', emissive: '#8c2415', roughness: 0.23, metalness: 0.13,
   }), []);
+  const pointer = useEcosystemPointer();
+  const group = useRef<THREE.Group>(null);
+  const point = useMemo(() => new THREE.Vector3(), []);
+  const closest = useMemo(() => new THREE.Vector3(), []);
+  const inverse = useMemo(() => new THREE.Matrix4(), []);
   const strands = useMemo(() => drawerStrands.map(strand => {
     const geometry = strandGeometry(strand);
-    return { geometry, rest: (geometry.attributes.position.array as Float32Array).slice() };
+    return {
+      geometry, rest: (geometry.attributes.position.array as Float32Array).slice(),
+      center: new THREE.Vector3(...strand.points[2]), bend: new THREE.Vector3(),
+    };
   }), []);
   useEffect(() => () => {
     material.dispose();
     strands.forEach(({ geometry }) => geometry.dispose());
   }, [material, strands]);
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, delta) => {
+    const root = group.current;
+    if (!root) return;
     const t = clock.elapsedTime;
     material.emissiveIntensity = 0.18 + Math.sin(t * 1.4) * 0.07;
-    strands.forEach(({ geometry, rest }, strand) => {
+    if (pointer.active) {
+      root.updateWorldMatrix(true, false);
+      inverse.copy(root.matrixWorld).invert();
+    }
+    strands.forEach(({ geometry, rest, center, bend }, strand) => {
       const drawer = drawers.current?.[Math.floor(strand / 3)];
       if (!drawer) return;
+      closest.set(0, 0, 0);
+      if (pointer.active) {
+        point.copy(center).addScaledVector(drawer.position, .5).applyMatrix4(root.matrixWorld);
+        const near = pointerProximity(pointer, point, .125);
+        if (near > 0) {
+          pointer.ray.closestPointToPoint(point, closest);
+          closest.sub(point).transformDirection(inverse).multiplyScalar(near * .012);
+        }
+      }
+      bend.lerp(closest, 1 - Math.exp(-Math.min(delta, .05) * (closest.lengthSq() > 0 ? 16 : 4)));
       const position = geometry.attributes.position;
       for (let i = 0; i < position.count; i++) {
         const u = geometry.attributes.uv.getX(i);
         const slack = Math.sin(u * Math.PI);
-        position.setXYZ(i, rest[i * 3] + drawer.position.x * u,
+        position.setXYZ(i, rest[i * 3] + drawer.position.x * u + slack * bend.x,
           rest[i * 3 + 1] - slack * Math.max(0, drawer.position.z) * 0.095
-            + slack * Math.sin(t * 2 - u * 8 + strand) * 0.002,
-          rest[i * 3 + 2] + drawer.position.z * u);
+            + slack * (Math.sin(t * 2 - u * 8 + strand) * .002 + bend.y),
+          rest[i * 3 + 2] + drawer.position.z * u + slack * Math.max(0, bend.z));
       }
       position.needsUpdate = true;
     });
   });
-  return <>{strands.map(({ geometry }, i) =>
-    <mesh key={i} geometry={geometry} material={material} frustumCulled={false} raycast={noRaycast} castShadow={false} />)}</>;
+  return <group ref={group}>{strands.map(({ geometry }, i) =>
+    <mesh key={i} geometry={geometry} material={material} frustumCulled={false} raycast={noRaycast} castShadow={false} />)}</group>;
 }
 
 const cabinetRoots: Strand[] = [-1, 1].flatMap(side => {
@@ -681,11 +811,31 @@ const deskRoots: Strand[] = [
 
 type BloomSpecies = 'calyx' | 'orchid' | 'mug';
 
+function leanBloom(pointer: EcosystemPointer, center: THREE.Vector3, orientation: THREE.Quaternion,
+  lean: THREE.Vector3, offset: THREE.Vector3, inverse: THREE.Quaternion, delta: number, radius: number) {
+  const near = pointerProximity(pointer, center, radius);
+  offset.set(0, 0, 0);
+  if (near > 0) {
+    pointer.ray.closestPointToPoint(center, offset).sub(center);
+    offset.applyQuaternion(inverse.copy(orientation).invert()).multiplyScalar(1 / Math.max(.055, offset.length()));
+  }
+  lean.x = damp(lean.x, offset.z * near * .34, 3.3, delta);
+  lean.y = damp(lean.y, near, 3.8, delta);
+  lean.z = damp(lean.z, -offset.x * near * .34, 3.3, delta);
+}
+
 function FloraOrgan({ position, scale, rotation = [0, 0, 0], species, materials }: {
   position: Position; scale: number; rotation?: Position; species: BloomSpecies; materials: TissueMaterials;
 }) {
   const core = useRef<THREE.Group>(null);
   const petals = useRef<THREE.Group>(null);
+  const base = useRef<THREE.Group>(null);
+  const crown = useRef<THREE.Group>(null);
+  const pointer = useEcosystemPointer();
+  const reaction = useMemo(() => ({
+    center: new THREE.Vector3(), orientation: new THREE.Quaternion(), lean: new THREE.Vector3(),
+    offset: new THREE.Vector3(), inverse: new THREE.Quaternion(),
+  }), []);
   const stamens = useRef<THREE.InstancedMesh>(null);
   const count = species === 'calyx' ? 7 : species === 'orchid' ? 5 : 11;
   const geometry = useMemo(() => Array.from({ length: count }, (_, petal) => {
@@ -724,33 +874,43 @@ function FloraOrgan({ position, scale, rotation = [0, 0, 0], species, materials 
     }
     mesh.instanceMatrix.needsUpdate = true;
   }, [stamenCount]);
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, delta) => {
     const t = clock.elapsedTime;
+    const { center, orientation, lean, offset, inverse } = reaction;
+    if (base.current && crown.current) {
+      base.current.getWorldPosition(center);
+      base.current.getWorldQuaternion(orientation);
+      leanBloom(pointer, center, orientation, lean, offset, inverse, delta, Math.max(.14, scale * 2.5));
+      crown.current.rotation.set(lean.x, 0, lean.z);
+    }
     core.current?.scale.set(1 + 0.07 * Math.sin(t * 2), 1 + 0.14 * Math.sin(t * 2.4), 1);
     petals.current?.children.forEach((petal, i) => {
-      petal.rotation.x = 0.08 * Math.sin(t * 1.6 - i * 0.71) + (species === 'mug' && i % 2 === 1 ? -0.26 : 0);
+      petal.rotation.x = .08 * Math.sin(t * 1.6 - i * .71) - .29 * lean.y
+        + (species === 'mug' && i % 2 === 1 ? -.26 : 0);
     });
   });
-  return <group position={position} scale={scale} rotation={rotation}>
+  return <group ref={base} position={position} scale={scale} rotation={rotation}>
     <mesh material={materials.root} scale={[0.29, 0.22, 0.29]} raycast={noRaycast}>
       <sphereGeometry args={[1, 11, 6]} />
     </mesh>
-    <group ref={petals}>
-      {geometry.map((mesh, i) => <mesh key={i} geometry={mesh}
-        material={species === 'mug' || (species === 'orchid' && i === 0) ? materials.velvet : materials.petal}
-        rotation={[0, i * TAU / count, 0]} scale={[1, 0.8 + i % 3 * 0.12, 0.82 + 0.19 * Math.sin(i * 2)]}
-        raycast={noRaycast} castShadow={false} />)}
-    </group>
-    <group ref={core}>
-      <mesh position={[0, 0.22, 0]} scale={[0.18, 0.32, 0.16]} material={materials.fascia} raycast={noRaycast}>
-        <sphereGeometry args={[1, 9, 6]} />
-      </mesh>
-      <instancedMesh ref={stamens} args={[undefined, undefined, stamenCount]}
-        frustumCulled={false} raycast={noRaycast} castShadow={false}>
-        <sphereGeometry args={[1, 7, 5]} />
-        <meshStandardMaterial color={species === 'orchid' ? '#efbf73' : '#fa9f87'}
-          emissive={species === 'orchid' ? '#cc681f' : '#a72340'} emissiveIntensity={0.22} roughness={0.24} />
-      </instancedMesh>
+    <group ref={crown}>
+      <group ref={petals}>
+        {geometry.map((mesh, i) => <mesh key={i} geometry={mesh}
+          material={species === 'mug' || (species === 'orchid' && i === 0) ? materials.velvet : materials.petal}
+          rotation={[0, i * TAU / count, 0]} scale={[1, 0.8 + i % 3 * 0.12, 0.82 + 0.19 * Math.sin(i * 2)]}
+          raycast={noRaycast} castShadow={false} />)}
+      </group>
+      <group ref={core}>
+        <mesh position={[0, 0.22, 0]} scale={[0.18, 0.32, 0.16]} material={materials.fascia} raycast={noRaycast}>
+          <sphereGeometry args={[1, 9, 6]} />
+        </mesh>
+        <instancedMesh ref={stamens} args={[undefined, undefined, stamenCount]}
+          frustumCulled={false} raycast={noRaycast} castShadow={false}>
+          <sphereGeometry args={[1, 7, 5]} />
+          <meshStandardMaterial color={species === 'orchid' ? '#efbf73' : '#fa9f87'}
+            emissive={species === 'orchid' ? '#cc681f' : '#a72340'} emissiveIntensity={0.22} roughness={0.24} />
+        </instancedMesh>
+      </group>
     </group>
   </group>;
 }
@@ -818,15 +978,59 @@ function deskInsectY(paper: PaperSamplerRef, x: number, z: number) {
   return DESK_TOP_Y + 0.004 + (paper.current?.(x, z) ?? 0);
 }
 
-type CrawlerState = 'crawl' | 'pause' | 'antennae-twitch' | 'turn' | 'flee';
+type CrawlerState = 'crawl' | 'pause' | 'antennae-twitch' | 'turn' | 'startle' | 'flee';
+type CrawlSurface = 'desk' | 'cabinet-top' | 'cabinet-side';
 interface Crawler {
   x: number; z: number; direction: number; target: number; state: CrawlerState; cooldown: number;
   phase: number; feelers: number; pace: number; size: number; side: number; bodyY: number;
+  surface: CrawlSurface; alerted: boolean; speed: number;
 }
-const crawlerSeeds = [
-  [-0.48, 0.17], [0.46, 0.53], [0.54, 0.12], [-0.41, 0.56], [0.16, 0.58], [-0.24, 0.06],
-  [0.23, 0.51], [0.46, 0.32], [0.237, 0.84], [-0.237, 0.61],
+
+const crawlerSeeds: [number, number, CrawlSurface?, number?][] = [
+  [-.45, .17], [.46, .53], [.54, .12], [-.41, .56], [.16, .58], [-.24, .06],
+  [.23, .51], [.46, .32], [.17, .84, 'cabinet-side', 1], [.17, .61, 'cabinet-side', -1],
+  [-.34, .045], [.17, .234, 'cabinet-top'], [-.77, .59],
 ];
+const cabinetYaw = .08;
+const cabinetCos = Math.cos(cabinetYaw), cabinetSin = Math.sin(cabinetYaw);
+const escapeAngles = [0, .55, -.55, 1.1, -1.1, Math.PI / 2, -Math.PI / 2, 2.3, -2.3, Math.PI];
+
+function crawlerClear(bug: Crawler, x: number, z: number) {
+  const margin = .034 * bug.size;
+  if (bug.surface === 'desk') return deskClear(x, z, margin + .012);
+  if (bug.surface === 'cabinet-side') return Math.abs(x) < .28 - margin && z > .1 && z < 1.23;
+  // The archive boxes and planter occupy the center. Leave a clear corridor around the front lip.
+  return Math.abs(x) < .25 - margin && Math.abs(z) < .28 - margin
+    && (z > .216 || (x < -.034 - margin && z > .068 + margin));
+}
+
+function placeCrawler(bug: Crawler, paper: PaperSamplerRef, position: THREE.Vector3, delta: number) {
+  if (bug.surface === 'desk') {
+    const surface = deskInsectY(paper, bug.x, bug.z);
+    bug.bodyY = Math.max(surface, damp(bug.bodyY, surface, 34, delta));
+    position.set(bug.x, bug.bodyY, bug.z);
+  } else {
+    const side = bug.surface === 'cabinet-side';
+    const x = side ? .254 * bug.side : bug.x;
+    const z = side ? bug.x : bug.z;
+    position.set(-1.15 + x * cabinetCos + z * cabinetSin, side ? bug.z : 1.284,
+      -.06 - x * cabinetSin + z * cabinetCos);
+  }
+}
+
+function fleeHeading(bug: Crawler, ray: THREE.Ray, point: THREE.Vector3,
+  normal: THREE.Vector3, plane: THREE.Plane, offset: THREE.Vector3) {
+  if (bug.surface === 'cabinet-side') normal.set(cabinetCos * bug.side, 0, -cabinetSin * bug.side);
+  else normal.set(0, 1, 0);
+  plane.setFromNormalAndCoplanarPoint(normal, point);
+  if (!ray.intersectPlane(plane, offset)) ray.closestPointToPoint(point, offset);
+  offset.subVectors(point, offset);
+  const alongZ = offset.x * cabinetSin + offset.z * cabinetCos;
+  const x = bug.surface === 'desk' ? offset.x : bug.surface === 'cabinet-side'
+    ? alongZ : offset.x * cabinetCos - offset.z * cabinetSin;
+  const z = bug.surface === 'desk' ? offset.z : bug.surface === 'cabinet-side' ? offset.y : alongZ;
+  return Math.hypot(x, z) > .001 ? Math.atan2(x, z) : bug.direction + Math.PI;
+}
 
 function paintChitin(ctx: CanvasRenderingContext2D) {
   const amber = ctx.createLinearGradient(0, 0, 64, 0);
@@ -844,35 +1048,21 @@ function paintChitin(ctx: CanvasRenderingContext2D) {
   }
 }
 
-const roachPerches: Position[] = [crtPerch(-.31, -.108), cabinet(.18, 1.28, .246), [-.798, .759, .653]];
-
-function Crawlers({ paper, active }: { paper: PaperSamplerRef; active: boolean }) {
+function Crawlers({ paper }: { paper: PaperSamplerRef }) {
   const map = useCanvasTexture(64, paintChitin);
   const shells = useRef<THREE.InstancedMesh>(null);
   const legs = useRef<THREE.InstancedMesh>(null);
   const color = useMemo(() => new THREE.Color(), []);
-  const pointerRay = useMemo(() => new THREE.Raycaster(), []);
-  const pointerPresent = useRef(false);
-  const canvas = useThree(state => state.gl.domElement);
-  useEffect(() => {
-    const enter = () => { pointerPresent.current = true; };
-    const leave = () => { pointerPresent.current = false; };
-    canvas.addEventListener('pointermove', enter);
-    canvas.addEventListener('pointerleave', leave);
-    return () => {
-      canvas.removeEventListener('pointermove', enter);
-      canvas.removeEventListener('pointerleave', leave);
-    };
-  }, [canvas]);
+  const pointer = useEcosystemPointer();
   const scratch = useMemo(() => ({
     root: new THREE.Object3D(), part: new THREE.Object3D(), start: new THREE.Vector3(),
     end: new THREE.Vector3(), joint: new THREE.Vector3(), direction: new THREE.Vector3(),
-    closest: new THREE.Vector3(), origin: new THREE.Vector3(), matrix: new THREE.Matrix4(),
+    closest: new THREE.Vector3(), normal: new THREE.Vector3(), plane: new THREE.Plane(), matrix: new THREE.Matrix4(),
   }), []);
-  const insects = useMemo(() => [...crawlerSeeds, ...roachPerches.map(([x, , z]): [number, number] => [x, z])]
-    .map(([x, z], i): Crawler => ({
-    x, z, direction: i * 1.41, target: 0, state: 'crawl', cooldown: 1.3 + i * 0.37,
-    phase: i * 2, feelers: 0, pace: 0, size: 0.80 + i % 5 * 0.117, side: i >= 8 ? Math.sign(x) : 0, bodyY: DESK_TOP_Y + 0.004,
+  const insects = useMemo(() => crawlerSeeds.map(([x, z, surface = 'desk', side = 0], i): Crawler => ({
+    x, z, surface, side, direction: i * 1.41, target: 0, state: 'crawl', cooldown: 1.3 + i * .37,
+    phase: i * 2, feelers: 0, pace: 0, size: .80 + i % 5 * .117, bodyY: DESK_TOP_Y + .004,
+    alerted: false, speed: 0,
   })), []);
   useEffect(() => {
     const mesh = shells.current;
@@ -887,77 +1077,83 @@ function Crawlers({ paper, active }: { paper: PaperSamplerRef; active: boolean }
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }, [color, insects]);
 
-  useFrame(({ pointer, camera, clock }, delta) => {
+  useFrame(({ clock }, delta) => {
     const shellMesh = shells.current;
     const legMesh = legs.current;
     if (!shellMesh || !legMesh) return;
-    const { root, part, start, end, joint, direction, closest, origin, matrix } = scratch;
+    const { root, part, start, end, joint, direction, closest, normal, plane, matrix } = scratch;
     const t = clock.elapsedTime;
-    const dt = Math.min(delta, 0.045);
-    const watchPointer = active && pointerPresent.current;
-    if (watchPointer) pointerRay.setFromCamera(pointer, camera);
+    const dt = Math.min(delta, .045);
     insects.forEach((bug, i) => {
-      const perch = roachPerches[i - crawlerSeeds.length];
-      const wall = !perch && bug.side !== 0;
-      if (perch) root.position.set(...perch);
-      else if (wall) {
-        root.position.set(0.237 * bug.side, bug.z, 0.285).applyAxisAngle(THREE.Object3D.DEFAULT_UP, 0.08);
-        root.position.add(origin.set(-1.15, 0, -0.06));
-      } else {
-        const surface = deskInsectY(paper, bug.x, bug.z);
-        bug.bodyY = Math.max(surface, THREE.MathUtils.damp(bug.bodyY, surface, 34, dt));
-        root.position.set(bug.x, bug.bodyY, bug.z);
-      }
-      const near = watchPointer && pointerRay.ray.distanceSqToPoint(root.position) < 0.10 ** 2;
+      placeCrawler(bug, paper, root.position, 0);
+      const near = pointerProximity(pointer, root.position, bug.alerted ? .122 : .10) > 0;
       bug.cooldown -= dt;
-      if (perch) {
-        bug.direction = i * 1.3 + .18 * Math.sin(t * 1.6 + i);
-        bug.state = Math.sin(t * 1.27 + i) > .3 ? 'antennae-twitch' : 'pause';
-      } else if (near && bug.state !== 'flee') {
-        pointerRay.ray.closestPointToPoint(root.position, closest);
-        bug.state = 'flee';
-        bug.cooldown = 0.65;
-        bug.target = wall ? (root.position.y > closest.y ? 0 : Math.PI)
-          : Math.atan2(root.position.x - closest.x, root.position.z - closest.z);
+      if (near && !bug.alerted && bug.state !== 'flee' && bug.state !== 'startle') {
+        bug.state = 'startle';
+        bug.cooldown = .15 + i % 3 * .04;
+        bug.target = fleeHeading(bug, pointer.ray, root.position, normal, plane, closest);
+        bug.speed = 0;
       } else if (bug.cooldown < 0) {
         switch (bug.state) {
-          case 'crawl': bug.state = 'pause'; bug.cooldown = 0.23 + i % 3 * 0.15; break;
-          case 'pause': bug.state = 'antennae-twitch'; bug.cooldown = 0.62; break;
-          case 'antennae-twitch':
-          case 'flee':
-            bug.state = 'turn';
-            bug.target = wall ? Math.PI - bug.direction : bug.direction + Math.sin(t * 1.6 + i * 4) * 1.84;
-            bug.cooldown = 0.46;
+          case 'startle':
+            bug.state = 'flee';
+            bug.cooldown = .46 + i % 4 * .04;
             break;
-          case 'turn': bug.state = 'crawl'; bug.cooldown = 1.7 + 1.2 * Math.sin(i + t) ** 2; break;
+          case 'flee':
+          case 'turn':
+            bug.state = 'crawl';
+            bug.cooldown = 1.7 + 1.2 * Math.sin(i + t) ** 2;
+            break;
+          case 'crawl': bug.state = 'pause'; bug.cooldown = .23 + i % 3 * .15; break;
+          case 'pause': bug.state = 'antennae-twitch'; bug.cooldown = .62; break;
+          case 'antennae-twitch':
+            bug.state = 'turn';
+            bug.target = bug.direction + Math.sin(t * 1.6 + i * 4) * 1.84;
+            bug.cooldown = .46;
+            break;
         }
       }
-      if (bug.state === 'turn' || bug.state === 'flee') {
-        const error = Math.atan2(Math.sin(bug.target - bug.direction), Math.cos(bug.target - bug.direction));
-        bug.direction += THREE.MathUtils.clamp(error, -dt * 14, dt * 14);
+      bug.alerted = near;
+
+      const darting = bug.state === 'flee';
+      const moving = darting || bug.state === 'crawl';
+      const speed = moving ? (darting ? .35 : .045 + i % 4 * .009) : 0;
+      bug.speed = damp(bug.speed, speed, darting ? 20 : 12, dt);
+      let heading = bug.direction;
+      if (darting) {
+        // Try directions nearest the escape bearing first so obstacles deflect the scurry.
+        const step = Math.max(.007, bug.speed * dt);
+        for (const angle of escapeAngles) {
+          heading = bug.target + angle;
+          if (crawlerClear(bug, bug.x + step * Math.sin(heading), bug.z + step * Math.cos(heading))) break;
+        }
+        bug.direction = heading;
+      } else if (bug.state === 'turn') {
+        const error = Math.atan2(Math.sin(bug.target - heading), Math.cos(bug.target - heading));
+        bug.direction += clamp(error, -dt * 14, dt * 14);
       }
-      const moving = bug.state === 'crawl' || bug.state === 'flee';
-      const speed = moving ? (bug.state === 'flee' ? 0.21 : 0.045 + i % 4 * 0.009) : 0;
-      const nextX = wall ? bug.x : bug.x + Math.sin(bug.direction) * speed * dt;
-      const nextZ = bug.z + Math.cos(bug.direction) * speed * dt;
-      if (moving && (wall ? nextZ > 0.12 && nextZ < 1.21 : deskClear(nextX, nextZ, 0.023))) {
+      const nextX = bug.x + Math.sin(heading) * bug.speed * dt;
+      const nextZ = bug.z + Math.cos(heading) * bug.speed * dt;
+      if (moving && crawlerClear(bug, nextX, nextZ)) {
         bug.x = nextX;
         bug.z = nextZ;
-      } else if (moving) {
-        bug.target = bug.direction + (wall ? Math.PI : Math.PI * (0.53 + 0.25 * Math.sin(t + i)));
+      } else if (bug.state === 'crawl') {
+        bug.target = heading + Math.PI * (.65 + .25 * Math.sin(t + i));
         bug.state = 'turn';
-        bug.cooldown = 0.37;
+        bug.cooldown = .37;
       }
-      bug.pace = THREE.MathUtils.damp(bug.pace, moving ? (speed > 0.1 ? 1 : 0.7) : 0.03, 15, dt);
-      bug.phase += dt * (speed > 0.1 ? 38 : 23) * bug.pace;
-      bug.feelers = THREE.MathUtils.damp(bug.feelers, bug.state === 'antennae-twitch' ? 1 : 0.3, 12, dt);
+      placeCrawler(bug, paper, root.position, dt);
+      bug.pace = damp(bug.pace, moving ? (darting ? 1 : .7) : .03, 15, dt);
+      bug.phase += dt * (darting ? 43 : 23) * bug.pace;
+      const startled = bug.state === 'startle';
+      bug.feelers = damp(bug.feelers, startled ? 1.85 : bug.state === 'antennae-twitch' ? 1 : .3, 22, dt);
 
       root.rotation.set(0, 0, 0);
-      if (wall) {
-        root.rotateY(0.08);
-        root.rotateX(Math.PI / 2);
-        root.rotateY(Math.PI - bug.direction);
-      } else root.rotateY(bug.direction);
+      if (bug.surface === 'cabinet-side') {
+        root.rotateY(cabinetYaw);
+        root.rotateZ(-bug.side * Math.PI / 2);
+        root.rotateY(bug.side * (bug.direction - Math.PI / 2));
+      } else root.rotateY(bug.direction + (bug.surface === 'cabinet-top' ? cabinetYaw : 0));
       root.scale.setScalar(bug.size);
       root.updateMatrix();
 
@@ -993,7 +1189,7 @@ function Crawlers({ paper, active }: { paper: PaperSamplerRef; active: boolean }
         const lift = Math.max(0, Math.cos(phase)) * 0.0034 * bug.pace;
         const z = 0.009 - row * 0.008;
         if (antenna) {
-          const twitch = Math.sin(t * 28 + limb * 4 + i) * 0.0033 * bug.feelers;
+          const twitch = Math.sin(t * (startled ? 51 : 28) + limb * 4 + i) * 0.0033 * bug.feelers;
           start.set(side * 0.0026, 0.0084, 0.014);
           joint.set(side * 0.006 + twitch, 0.013, 0.023);
           end.set(side * 0.0095 + twitch * 2, 0.010 + twitch, 0.031);
@@ -1024,56 +1220,342 @@ function Crawlers({ paper, active }: { paper: PaperSamplerRef; active: boolean }
   </>;
 }
 
-const maggotAnchors: Position[] = [
-  [-0.31, 0, 0.44], [-0.47, 0, 0.37], [0.05, 0, 0.37], [0.31, 0, 0.51], [0.42, 0, 0.34],
-  [0.15, 0, 0.57], [0.55, 0, 0.44], cabinet(-0.16, 0.032, 0.283), cabinet(0.09, 0.039, 0.283),
+interface MaggotSpec {
+  anchor: Position;
+  heading: number;
+  scale: number;
+  burrowPitch: number;
+  wall: boolean;
+  pauseDur: number;
+  strideDur: number;
+  phaseOffset: number;
+}
+
+// 3 natural writhing clusters: desk-left fascia seam (5), paper-edge margin (4), cabinet plinth crevice (3)
+const MAGGOT_CLUSTERS: MaggotSpec[] = [
+  // Cluster 1: Desk-left fascia seam (tightly clumped, overlapping angles, 1 burrowing into seam)
+  { anchor: [-0.39, 0, 0.43], heading: 0.35, scale: 1.12, burrowPitch: 0, wall: false, pauseDur: 0.45, strideDur: 1.55, phaseOffset: 0.0 },
+  { anchor: [-0.36, 0, 0.45], heading: 1.82, scale: 0.96, burrowPitch: 0, wall: false, pauseDur: 0.78, strideDur: 1.75, phaseOffset: 1.1 },
+  { anchor: [-0.42, 0, 0.41], heading: -0.65, scale: 1.05, burrowPitch: 0.22, wall: false, pauseDur: 0.62, strideDur: 1.65, phaseOffset: 2.3 },
+  { anchor: [-0.35, 0, 0.40], heading: 2.65, scale: 0.92, burrowPitch: 0, wall: false, pauseDur: 0.95, strideDur: 1.9, phaseOffset: 3.4 },
+  { anchor: [-0.45, 0, 0.38], heading: 0.92, scale: 1.16, burrowPitch: 0.18, wall: false, pauseDur: 0.38, strideDur: 1.48, phaseOffset: 4.7 },
+
+  // Cluster 2: Paper-edge margin (1-2 burrowing partially under the paper edge)
+  { anchor: [0.16, 0, 0.49], heading: -1.15, scale: 1.08, burrowPitch: 0.24, wall: false, pauseDur: 0.55, strideDur: 1.62, phaseOffset: 0.6 },
+  { anchor: [0.21, 0, 0.51], heading: 0.48, scale: 1.14, burrowPitch: 0, wall: false, pauseDur: 0.86, strideDur: 1.82, phaseOffset: 1.9 },
+  { anchor: [0.19, 0, 0.46], heading: 2.34, scale: 0.94, burrowPitch: 0.16, wall: false, pauseDur: 0.42, strideDur: 1.52, phaseOffset: 3.1 },
+  { anchor: [0.26, 0, 0.48], heading: -2.25, scale: 1.02, burrowPitch: 0, wall: false, pauseDur: 1.05, strideDur: 1.95, phaseOffset: 4.2 },
+
+  // Cluster 3: Cabinet plinth crevice
+  { anchor: cabinet(-0.15, 0.032, 0.283), heading: 0.15, scale: 1.08, burrowPitch: 0, wall: true, pauseDur: 0.66, strideDur: 1.7, phaseOffset: 0.9 },
+  { anchor: cabinet(-0.11, 0.037, 0.283), heading: -0.45, scale: 0.95, burrowPitch: 0.14, wall: true, pauseDur: 0.92, strideDur: 1.88, phaseOffset: 2.7 },
+  { anchor: cabinet(0.08, 0.038, 0.283), heading: 0.32, scale: 1.12, burrowPitch: 0, wall: true, pauseDur: 0.52, strideDur: 1.6, phaseOffset: 4.1 },
 ];
 
-function Maggots({ rim = false, paper }: { rim?: boolean; paper?: PaperSamplerRef }) {
-  const mesh = useRef<THREE.InstancedMesh>(null);
-  const scratch = useMemo(() => new THREE.Object3D(), []);
-  const count = rim ? 2 : maggotAnchors.length;
-  const segments = 8;
-  useFrame(({ clock }) => {
-    const target = mesh.current;
-    if (!target) return;
-    const t = clock.elapsedTime;
-    for (let i = 0; i < count; i++) {
-      const [x, y, z] = maggotAnchors[i];
-      const wall = !rim && i >= 7;
-      const walk = t * (0.57 + i * 0.026) + i * 2.4;
-      for (let s = 0; s < segments; s++) {
-        const u = s / (segments - 1);
-        const wave = Math.sin(t * 6.5 - u * 5 + i * 1.7);
-        const along = (u - 0.5) * 0.027 + wave * 0.0016;
-        const lift = (0.004 + 0.004 * wave) * Math.sin(Math.PI * u);
-        const radius = (0.62 + 0.38 * Math.sin(Math.PI * u)) * (1 - 0.065 * wave);
-        const sx = x + Math.sin(walk) * 0.032 + along;
-        const sz = z + Math.sin(walk * 0.74) * 0.008 + 0.002 * wave;
-        if (rim) {
-          const a = i * 2.8 + walk * 0.3 + along / 0.044;
-          scratch.position.set(Math.cos(a) * 0.044, 0.092 + lift * 0.58, Math.sin(a) * 0.044);
-          scratch.rotation.y = -a + Math.PI / 2;
-        } else if (wall) {
-          scratch.position.set(sx, y + 0.005 * Math.sin(walk), z - (sx - x) * 0.08 + 0.003 + lift);
-          scratch.rotation.y = 0.08;
-        } else {
-          scratch.position.set(sx, (paper ? deskInsectY(paper, sx, sz) : DESK_TOP_Y + 0.004) + 0.0016 + lift, sz);
-          scratch.rotation.y = -0.14 * Math.sin(walk);
-        }
-        scratch.scale.set(0.0031 * radius, 0.0028 * radius, 0.0031 * radius).multiplyScalar(rim ? 0.73 : 1);
-        scratch.updateMatrix();
-        target.setMatrixAt(i * segments + s, scratch.matrix);
-      }
+const MAGGOT_RINGS = 12;
+const MAGGOT_SIDES = 8;
+const MAGGOT_LEN = 0.032; // slightly larger than real life so clearly legible at 1280x720
+const MAGGOT_RADIUS = 0.0050; // ~3.2:1 stubby plump ratio (32mm length : 10mm diameter)
+
+function createMaggotTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  // V = 0 is blunt posterior, V = 1 is pointed anterior head (top in canvas y=0)
+  const grad = ctx.createLinearGradient(0, 0, 0, 64);
+  grad.addColorStop(0.0, '#f0e2be'); // pale anterior
+  grad.addColorStop(0.35, '#efe0b8'); // creamy ivory
+  grad.addColorStop(0.75, '#e2ca96'); // pale yellow translucent mid-posterior
+  grad.addColorStop(1.0, '#d2b47c'); // slightly warmer blunt posterior
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+
+  // Subtle translucent dorsal gut hint + soft annular creases
+  for (let r = 1; r < 11; r++) {
+    const y = Math.round((r / 11) * 64);
+    ctx.fillStyle = 'rgba(155, 126, 78, 0.22)';
+    ctx.fillRect(0, y, 64, 1);
+    ctx.fillStyle = 'rgba(255, 248, 224, 0.16)';
+    ctx.fillRect(0, y + 1, 64, 1);
+  }
+  // Tiny dark anterior mouth-hook tip at V -> 1 (y = 0..4)
+  ctx.fillStyle = '#2d2218';
+  ctx.fillRect(0, 0, 64, 4);
+  ctx.fillStyle = '#5c4632';
+  ctx.fillRect(0, 4, 64, 2);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+interface MaggotTemplate {
+  baseGeometry: THREE.LatheGeometry;
+  baseU: Float32Array;
+  baseAngle: Float32Array;
+  baseRadius: Float32Array;
+}
+
+function buildMaggotTemplate(): MaggotTemplate {
+  // Continuous low-poly smooth-shaded LatheGeometry profile:
+  // u = 0: blunt truncated posterior; u = 1: pointed/tapered anterior head
+  const pts: THREE.Vector2[] = [];
+  for (let i = 0; i <= MAGGOT_RINGS; i++) {
+    const u = i / MAGGOT_RINGS;
+    let profile: number;
+    if (i === 0) {
+      profile = 0.08; // blunt truncated posterior cap center
+    } else if (i === 1) {
+      profile = 0.84; // broad truncated posterior shoulder
+    } else if (i === MAGGOT_RINGS) {
+      profile = 0.04; // pointed anterior mouth-hook tip
+    } else {
+      // Plump rear/mid tapering cleanly to pointed anterior
+      const taper = Math.pow(1 - Math.pow(u, 1.85), 0.52);
+      const fullness = 0.82 + 0.24 * Math.sin(u * Math.PI);
+      // Soft shallow annular creases baked into radius profile (NOT separate balls!)
+      const crease = 1 - 0.055 * (1 - Math.cos(u * 10 * Math.PI * 2));
+      profile = taper * fullness * crease;
     }
-    target.instanceMatrix.needsUpdate = true;
+    const r = Math.max(0.0002, MAGGOT_RADIUS * profile);
+    const y = (u - 0.5) * MAGGOT_LEN;
+    pts.push(new THREE.Vector2(r, y));
+  }
+
+  const geo = new THREE.LatheGeometry(pts, MAGGOT_SIDES);
+  // Rotate so length axis lies along +Z (posterior at -L/2, anterior head at +L/2)
+  geo.rotateX(Math.PI / 2);
+  geo.computeVertexNormals();
+
+  const pos = geo.attributes.position;
+  const count = pos.count;
+  const baseU = new Float32Array(count);
+  const baseAngle = new Float32Array(count);
+  const baseRadius = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    baseU[i] = clamp(vz / MAGGOT_LEN + 0.5, 0, 1);
+    baseAngle[i] = Math.atan2(vy, vx);
+    baseRadius[i] = Math.hypot(vx, vy);
+  }
+  return { baseGeometry: geo, baseU, baseAngle, baseRadius };
+}
+
+function Maggots({ rim = false, paper }: { rim?: boolean; paper?: PaperSamplerRef }) {
+  const pointer = useEcosystemPointer();
+  const groupRef = useRef<THREE.Group>(null);
+  const meshRefs = useRef<Array<THREE.Mesh | null>>([]);
+  const center = useMemo(() => new THREE.Vector3(), []);
+
+  const specs = useMemo<MaggotSpec[]>(() => {
+    if (rim) {
+      return [
+        { anchor: [0, 0.092, 0], heading: 0.4, scale: 0.72, burrowPitch: 0, wall: false, pauseDur: 0.55, strideDur: 1.6, phaseOffset: 0.2 },
+        { anchor: [0, 0.092, 0], heading: 3.1, scale: 0.68, burrowPitch: 0, wall: false, pauseDur: 0.85, strideDur: 1.85, phaseOffset: 2.4 },
+      ];
+    }
+    return MAGGOT_CLUSTERS;
+  }, [rim]);
+
+  const { template, geometries, material } = useMemo(() => {
+    const tpl = buildMaggotTemplate();
+    const geos = specs.map(() => tpl.baseGeometry.clone());
+    const tex = createMaggotTexture();
+    const mat = new THREE.MeshPhysicalMaterial({
+      map: tex,
+      color: '#f5e8c8',
+      roughness: 0.24,
+      metalness: 0.02,
+      clearcoat: 0.52,
+      clearcoatRoughness: 0.2,
+      sheen: 0.35,
+      sheenColor: new THREE.Color('#fff1cc'),
+      transparent: true,
+      opacity: 0.94,
+      flatShading: false,
+    });
+    return { template: tpl, geometries: geos, material: mat };
+  }, [specs]);
+
+  useEffect(() => () => {
+    template.baseGeometry.dispose();
+    geometries.forEach((g) => g.dispose());
+    material.map?.dispose();
+    material.dispose();
+  }, [template, geometries, material]);
+
+  const motions = useMemo(() => specs.map((s) => ({
+    clock: s.phaseOffset,
+    travel: 0,
+    curl: 0,
+    roll: 0,
+    twitchTimer: 0.8 + (s.phaseOffset % 1.7),
+    twitchPulse: 0,
+  })), [specs]);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const parent = groupRef.current;
+    if (rim && parent) parent.updateWorldMatrix(true, false);
+
+    const { baseU, baseAngle, baseRadius } = template;
+
+    for (let i = 0; i < specs.length; i++) {
+      const mesh = meshRefs.current[i];
+      if (!mesh) continue;
+      const spec = specs[i];
+      const motion = motions[i];
+
+      const cycleLen = spec.strideDur + spec.pauseDur;
+      motion.clock += dt * (1 - 0.82 * motion.curl);
+      const inCycle = motion.clock % cycleLen;
+      const strideT = inCycle < spec.strideDur ? inCycle / spec.strideDur : 1;
+      const isPaused = inCycle >= spec.strideDur;
+
+      // Occasional irregular micro-twitch / slight roll during pauses
+      motion.twitchTimer -= dt;
+      if (motion.twitchTimer <= 0) {
+        motion.twitchPulse = 1;
+        motion.twitchTimer = 1.1 + ((i * 0.73 + motion.clock * 0.31) % 2.4);
+      }
+      motion.twitchPulse = damp(motion.twitchPulse, 0, 14, dt);
+
+      // Beat 3 (0.65 -> 0.88): posterior drags forward, advancing bounded travel along heading
+      if (!isPaused && strideT > 0.62 && strideT < 0.92 && motion.curl < 0.25) {
+        motion.travel += dt * 0.011;
+      }
+      const crawlOffset = Math.sin(motion.travel * 14 + spec.phaseOffset) * 0.016;
+      const heading = spec.heading + Math.sin(motion.travel * 5 + i) * 0.14;
+      const [ax, ay, az] = spec.anchor;
+      const wx = ax + Math.sin(heading) * crawlOffset;
+      const wz = az + Math.cos(heading) * crawlOffset;
+
+      if (rim && parent) {
+        const a = spec.heading + motion.travel * 0.45;
+        center.set(Math.cos(a) * 0.044, 0.092, Math.sin(a) * 0.044).applyMatrix4(parent.matrixWorld);
+      } else if (spec.wall) {
+        center.set(wx, ay + Math.cos(heading) * crawlOffset * 0.4, az);
+      } else {
+        const baseY = paper ? deskInsectY(paper, wx, wz) : DESK_TOP_Y + 0.004;
+        center.set(wx, baseY, wz);
+      }
+
+      const near = pointerProximity(pointer, center, 0.082);
+      motion.curl = damp(motion.curl, near > 0 ? 0.6 + 0.4 * near : 0, near > 0 ? 22 : 2.0, dt);
+
+      // Position & orient whole continuous larva
+      if (rim) {
+        const a = spec.heading + motion.travel * 0.45;
+        mesh.position.set(Math.cos(a) * 0.044, 0.092 + 0.0022, Math.sin(a) * 0.044);
+        mesh.rotation.set(0, -a, motion.roll);
+      } else if (spec.wall) {
+        mesh.position.set(wx, ay + Math.sin(motion.travel * 6 + i) * 0.004, az + 0.0036);
+        mesh.rotation.set(-0.08 + spec.burrowPitch, 0.08, heading * 0.35 + motion.roll);
+      } else {
+        const groundY = (paper ? deskInsectY(paper, wx, wz) : DESK_TOP_Y + 0.004) + MAGGOT_RADIUS * spec.scale * 0.68;
+        mesh.position.set(wx, groundY - spec.burrowPitch * 0.005, wz);
+        motion.roll = damp(
+          motion.roll,
+          motion.twitchPulse * (i % 2 === 0 ? 0.38 : -0.38) + motion.curl * 0.25,
+          12,
+          dt
+        );
+        mesh.rotation.set(spec.burrowPitch, heading, motion.roll);
+      }
+      mesh.scale.setScalar(spec.scale);
+
+      // 4-Beat Longitudinal Peristaltic Vertex Deformation (ZERO sinusoidal snake wiggle!)
+      const geo = geometries[i];
+      const pos = geo.attributes.position;
+      const vCount = pos.count;
+
+      // Beat 1 (0..0.28): anterior stretches forward & probes slightly
+      const probeEnv = !isPaused && strideT < 0.34 ? Math.sin((strideT / 0.34) * Math.PI) : 0;
+      // Beat 2 (0.24..0.72): compression wave travels front (u=0.92) -> back (u=0.12)
+      const waveActive = !isPaused && strideT >= 0.2 && strideT <= 0.78;
+      const waveT = waveActive ? (strideT - 0.2) / 0.58 : 0;
+      const waveCenter = 0.92 - waveT * 0.80;
+      const waveStrength = waveActive ? Math.sin(waveT * Math.PI) : 0;
+      // Beat 3 (0.62..0.92): posterior contracts forward along travel axis
+      const rearDrag = !isPaused && strideT >= 0.6 && strideT <= 0.94
+        ? Math.sin(((strideT - 0.6) / 0.34) * Math.PI)
+        : 0;
+
+      const curlAmt = motion.curl;
+      const twitch = motion.twitchPulse * 0.0022;
+
+      for (let v = 0; v < vCount; v++) {
+        const u = baseU[v];
+        const ang = baseAngle[v];
+        const r0 = baseRadius[v];
+
+        // Longitudinal peristaltic compression/extension along Z
+        const distToWave = u - waveCenter;
+        const waveBell = Math.exp(-(distToWave * distToWave) / 0.032) * waveStrength;
+
+        let z = (u - 0.5) * MAGGOT_LEN;
+        // Anterior extension during Beat 1
+        z += probeEnv * Math.pow(u, 2.2) * MAGGOT_LEN * 0.24;
+        // Posterior pull-up during Beat 3
+        z += rearDrag * Math.pow(1 - u, 2.0) * MAGGOT_LEN * 0.20;
+        // Local axial bunching around compression wave
+        z -= distToWave * waveBell * MAGGOT_LEN * 0.14;
+
+        // Radius thickens under the peristaltic compression wave, thins slightly when stretching
+        const radScale = 1 + waveBell * 0.26 - probeEnv * Math.pow(u, 2) * 0.12;
+        const r = r0 * radScale;
+
+        let x = Math.cos(ang) * r;
+        let y = Math.sin(ang) * r;
+
+        // Subtle mid-body vertical arch as compression wave passes
+        y += waveBell * 0.0024 * Math.sin(u * Math.PI);
+        // Subtle anterior probe lift/sniff during Beat 1
+        y += probeEnv * Math.pow(u, 2.6) * 0.0018;
+        x += (probeEnv * Math.sin(motion.clock * 5 + i) * 0.0015 + twitch) * Math.pow(u, 2.4);
+
+        // Cursor-flinch protective C-curl (tight horizontal arc)
+        if (curlAmt > 0.005) {
+          const arcAngle = (u - 0.5) * curlAmt * 3.1;
+          const arcR = MAGGOT_LEN / Math.max(0.5, curlAmt * 3.2);
+          const curledZ = Math.sin(arcAngle) * arcR;
+          const curledX = (1 - Math.cos(arcAngle)) * arcR * (i % 2 === 0 ? 1 : -1);
+          z = THREE.MathUtils.lerp(z, curledZ, curlAmt * 0.85);
+          x += curledX * curlAmt * 0.72;
+          y += (1 - Math.cos(arcAngle)) * 0.0022 * curlAmt;
+        }
+
+        pos.setXYZ(v, x, y, z);
+      }
+      pos.needsUpdate = true;
+      geo.computeVertexNormals();
+    }
   });
-  return <instancedMesh ref={mesh} args={[undefined, undefined, count * segments]} frustumCulled={false}
-    instanceMatrix-usage={THREE.DynamicDrawUsage} castShadow={false} raycast={noRaycast}>
-    <sphereGeometry args={[1, 8, 5]} />
-    <meshPhysicalMaterial color="#ead5ad" roughness={0.32} clearcoat={0.42} sheen={0.25}
-      sheenColor="#fbdcaa" transparent opacity={0.94} flatShading={false} />
-  </instancedMesh>;
+
+  return (
+    <group ref={groupRef}>
+      {specs.map((_, i) => (
+        <mesh
+          key={i}
+          ref={(el) => {
+            meshRefs.current[i] = el;
+          }}
+          geometry={geometries[i]}
+          material={material}
+          frustumCulled={false}
+          castShadow={false}
+          raycast={noRaycast}
+        />
+      ))}
+    </group>
+  );
 }
 
 const butterflyRoutes: Position[][] = [
@@ -1129,13 +1611,53 @@ function paintWing(ctx: CanvasRenderingContext2D, butterfly: boolean) {
   }
 }
 
+function makeButterflyMotion(index: number) {
+  return {
+    away: new THREE.Vector3(), offset: new THREE.Vector3(), age: Infinity, alarm: false,
+    flutter: 0, wingPhase: index * 1.67,
+  };
+}
+
+function scatterButterfly(pointer: EcosystemPointer, point: THREE.Vector3, motion: ReturnType<typeof makeButterflyMotion>,
+  scratch: THREE.Vector3, index: number, delta: number, large = false, perched = false) {
+  const { away, offset } = motion;
+  const near = pointerProximity(pointer, point, large ? .26 : .13) > 0;
+  if (near && !motion.alarm && motion.age > .85) {
+    motion.alarm = true;
+    motion.age = 0;
+    pointer.ray.closestPointToPoint(point, away);
+    away.subVectors(point, away);
+    const side = Math.abs(away.x) > .006 ? Math.sign(away.x) : index % 2 ? 1 : -1;
+    away.set(side * (perched ? .06 : large ? .19 : .12),
+      perched ? .13 : (Math.sign(away.y) || 1) * (large ? .11 : .087), 0);
+  }
+  if (!near) motion.alarm = false;
+  motion.age += delta;
+  const burst = 1 - smoothstep(motion.age, .17, .49);
+  const lift = perched ? (1 - smoothstep(motion.age, .55, 1.1)) * .42 : 0;
+  const strength = Math.max(burst, near ? .53 : lift);
+  offset.x = damp(offset.x, away.x * strength, strength > .5 ? (perched ? 5 : 12) : 2.1, delta);
+  offset.y = damp(offset.y, away.y * strength, strength > .5 ? 12 : 2.1, delta);
+  motion.flutter = damp(motion.flutter, Math.max(burst, offset.length() * 2), burst > .2 ? 24 : 3.4, delta);
+  motion.wingPhase += delta * (21 + index + motion.flutter * 59);
+  if (offset.lengthSq() < 1e-8) return;
+  // Ease the excursion out near the edge, leaving the original orbit intact.
+  scratch.copy(point).add(offset).applyMatrix4(pointer.viewProjection);
+  if (scratch.z > -1 && scratch.z < 1) {
+    const safeWeight = 1 - smoothstep(Math.max(Math.abs(scratch.x), Math.abs(scratch.y)), .87, .96);
+    point.addScaledVector(offset, safeWeight);
+  }
+}
+
 function FlyingInsects({ butterflies = false, includeFlight = true }: { butterflies?: boolean; includeFlight?: boolean }) {
   const paint = useMemo(() => (ctx: CanvasRenderingContext2D) => paintWing(ctx, butterflies), [butterflies]);
   const map = useCanvasTexture(64, paint);
   const bodies = useRef<THREE.InstancedMesh>(null);
   const wings = useRef<THREE.InstancedMesh>(null);
+  const pointer = useEcosystemPointer();
   const pose = useMemo(() => ({
     root: new THREE.Object3D(), part: new THREE.Object3D(), tangent: new THREE.Vector3(), matrix: new THREE.Matrix4(),
+    safePoint: new THREE.Vector3(),
   }), []);
   const routes = useMemo(() => (butterflies ? butterflyRoutes : flyRoutes).map(points =>
     new THREE.CatmullRomCurve3(points.map(point => new THREE.Vector3(...point)), true)), [butterflies]);
@@ -1159,14 +1681,16 @@ function FlyingInsects({ butterflies = false, includeFlight = true }: { butterfl
   const perches = butterflies ? bloomPerches : flyPerches;
   const airborne = includeFlight ? (butterflies ? 2 : 5) : 0;
   const count = airborne + perches.length;
-  useFrame(({ clock }) => {
+  const motion = useMemo(() => Array.from({ length: 2 + bloomPerches.length }, (_, i) => makeButterflyMotion(i)), []);
+  useFrame(({ clock }, delta) => {
     if (!bodies.current || !wings.current) return;
     const bodyMesh = bodies.current;
     const wingMesh = wings.current;
-    const { root, part, tangent, matrix } = pose;
+    const { root, part, tangent, matrix, safePoint } = pose;
     const t = clock.elapsedTime;
     for (let i = 0; i < count; i++) {
       const perch = perches[i - airborne];
+      const flight = motion[perch ? 2 + i - airborne : i];
       const routeIndex = i % routes.length;
       const circuit = routes[routeIndex];
       const speed = butterflies ? 0.094 + i * 0.009 : routeIndex === 0 ? 0.48 : 0.26;
@@ -1203,6 +1727,10 @@ function FlyingInsects({ butterflies = false, includeFlight = true }: { butterfl
         root.position.set(perch[0], perch[1] + bodySize * .54, perch[2]);
         root.rotation.set(0, i * 1.7 + .21 * Math.sin(t * 1.5 + i), 0);
       }
+      if (butterflies) {
+        scatterButterfly(pointer, root.position, flight, safePoint, i, Math.min(delta, .05), false, Boolean(perch));
+        root.rotation.z += flight.flutter * .49 * Math.sin(t * 22 + i * 2);
+      }
       root.updateMatrix();
       for (let j = 0; j < 3; j++) {
         part.rotation.set(0, 0, 0);
@@ -1213,12 +1741,13 @@ function FlyingInsects({ butterflies = false, includeFlight = true }: { butterfl
       }
       for (let j = 0; j < 2; j++) {
         const span = butterflies ? .049 + i % 3 * .007 : .014;
-        const phase = t * (butterflies ? 21 + i : 118 + i * 3) + i * 1.67;
+        const phase = butterflies ? flight.wingPhase : t * (118 + i * 3) + i * 1.67;
         const lift = butterflies ? Math.sin(phase) * (0.84 + 0.24 * Math.cos(t * 2.9 + i)) : 0.56 * Math.sin(phase);
         const groom = Math.max(0, Math.sin(t * 1.27 + i * 2)) ** 9;
         const fold = (landed || perch) && !butterflies ? (j ? -.8 : .8) : 0;
         const stroke = perch
-          ? butterflies ? .48 + .66 * groom * Math.sin(phase) : .11 + .35 * groom * Math.abs(Math.sin(t * 26 + j))
+          ? butterflies ? THREE.MathUtils.lerp(.48 + .66 * groom * Math.sin(phase), lift, clamp(flight.flutter * 1.5, 0, 1))
+            : .11 + .35 * groom * Math.abs(Math.sin(t * 26 + j))
           : landed ? .10 : aboveCasing && root.position.y < 1.62 ? Math.max(0, lift) : lift;
         // Mirroring around Y preserves the vertical component of both wing strokes.
         part.rotation.set(0, (j ? Math.PI : 0) + fold, stroke * (j ? 0.94 : 1), 'YXZ');
@@ -1324,6 +1853,17 @@ const foregroundColonies: Colony[] = [
   { anchor: [1.118, .742, -.34], tip: [1.16, .745, -.36], radius: .057 },
 ];
 const colonies = [...rearColonies, ...foregroundColonies];
+const bloomFlankColonies: Colony[] = [
+  { anchor: [-1.79, 1.46, -1.56], tip: [-1.66, 1.55, -1.40], radius: .098,
+    flower: { rotation: [1.40, -.32, -.25], size: .216 } },
+  { anchor: [-1.74, 1.04, -1.51], tip: [-1.79, 1.15, -1.37], radius: .071,
+    flower: { rotation: [1.10, -.30, .38], size: .143 } },
+  { anchor: [1.49, 1.36, -1.50], tip: [1.35, 1.49, -1.37], radius: .096,
+    flower: { rotation: [1.33, .24, .39], size: .232 } },
+  { anchor: [1.53, .73, -1.49], tip: [1.42, .89, -1.35], radius: .073,
+    flower: { rotation: [1.21, .35, -.33], size: .159 } },
+];
+const bloomColonies = [...colonies, ...bloomFlankColonies];
 
 function colonyStrands(bloom: boolean): Strand[] {
   const rind = bloom ? 'root' : 'fascia';
@@ -1338,7 +1878,7 @@ function colonyStrands(bloom: boolean): Strand[] {
     [cabinet(.12, 1.284, .20), cabinet(.19, 1.285, .235), cabinet(.22, 1.284, .257),
       cabinet(.25, 1.268, .235)],
   ];
-  const branches = colonies.flatMap(({ anchor, tip: [x, y, z], radius }, i) => {
+  const branches = (bloom ? bloomColonies : colonies).flatMap(({ anchor, tip: [x, y, z], radius }, i) => {
     const [ax, ay, az] = anchor;
     const side = i % 2 ? -1 : 1;
     const drop = az > .60 && ay < .76 ? 1 : i < rearColonies.length ? -1 : Math.sign(y - ay);
@@ -1393,11 +1933,38 @@ function useInstancePlacement(instances: TissueInstance[]) {
   return mesh;
 }
 
-function TissueBatch({ instances, geometry, material }: {
-  instances: TissueInstance[]; geometry: THREE.BufferGeometry; material: THREE.Material;
+function TissueBatch({ instances, geometry, material, reactive = false }: {
+  instances: TissueInstance[]; geometry: THREE.BufferGeometry; material: THREE.Material; reactive?: boolean;
 }) {
   const mesh = useInstancePlacement(instances);
-  return <instancedMesh ref={mesh} args={[geometry, material, instances.length]} raycast={noRaycast} />;
+  const pointer = useEcosystemPointer();
+  const pose = useMemo(() => new THREE.Object3D(), []);
+  const motions = useMemo(() => reactive ? instances.map(() => ({ near: false, age: Infinity })) : [], [instances, reactive]);
+  useFrame(({ clock }, delta) => {
+    const target = mesh.current;
+    if (!reactive || !target) return;
+    let changed = false;
+    for (let i = 0; i < instances.length; i++) {
+      const { position, scale, rotation } = instances[i];
+      const motion = motions[i];
+      pose.position.set(...position);
+      const near = pointerProximity(pointer, pose.position, Math.max(motion.near ? .2 : .17, scale[0] + .095)) > 0;
+      if (motion.age > .7 && (!near || motion.near)) {
+        motion.near = near;
+        continue;
+      }
+      const beat = startledThrob(motion, near, delta);
+      const shudder = wetShudder(motion.age, clock.elapsedTime + i * 1.6);
+      pose.rotation.set(rotation[0] + shudder, rotation[1], rotation[2] + shudder * .6);
+      pose.scale.set(scale[0] * (1 + .7 * beat), scale[1] * (1 + beat), scale[2] * (1 + .83 * beat));
+      pose.updateMatrix();
+      target.setMatrixAt(i, pose.matrix);
+      changed = true;
+    }
+    if (changed) target.instanceMatrix.needsUpdate = true;
+  });
+  return <instancedMesh ref={mesh} args={[geometry, material, instances.length]} raycast={noRaycast}
+    frustumCulled={!reactive} instanceMatrix-usage={reactive ? THREE.DynamicDrawUsage : THREE.StaticDrawUsage} />;
 }
 
 function paintPores(ctx: CanvasRenderingContext2D) {
@@ -1454,7 +2021,7 @@ function ColonyTissue({ bloom, materials }: { bloom: boolean; materials: TissueM
   }, [lobe, polyp, organMaterial, budMaterial]);
   const { organs, buds, polyps } = useMemo(() => {
     const organs: TissueInstance[] = [], buds: TissueInstance[] = [], polyps: TissueInstance[] = [];
-    colonies.forEach(({ anchor, tip: [x, y, z], radius }, i) => {
+    (bloom ? bloomColonies : colonies).forEach(({ anchor, tip: [x, y, z], radius }, i) => {
       const small = i >= rearColonies.length;
       const tint = new THREE.Color(bloom ? '#ffb9ad' : '#e2c2a3').multiplyScalar(.94 + .06 * Math.sin(i * 2.4));
       organs.push({
@@ -1489,13 +2056,13 @@ function ColonyTissue({ bloom, materials }: { bloom: boolean; materials: TissueM
     return { organs, buds, polyps };
   }, [bloom]);
   return <>
-    <TissueBatch instances={organs} geometry={lobe} material={organMaterial} />
-    <TissueBatch instances={buds} geometry={lobe} material={budMaterial} />
+    <TissueBatch instances={organs} geometry={lobe} material={organMaterial} reactive={!bloom} />
+    <TissueBatch instances={buds} geometry={lobe} material={budMaterial} reactive={!bloom} />
     <TissueBatch instances={polyps} geometry={polyp} material={bloom ? materials.root : materials.bone} />
   </>;
 }
 
-const starFlowers = colonies.flatMap(({ tip, flower }) => flower ? [{ ...flower, tip }] : []);
+const starFlowers = bloomColonies.flatMap(({ tip, flower }) => flower ? [{ ...flower, tip }] : []);
 const starPetalCount = 6;
 const bloomPerches = [...mothPerches, ...[0, 2, 3].map(i => {
   const { tip, size, rotation } = starFlowers[i];
@@ -1507,13 +2074,15 @@ const bloomPerches = [...mothPerches, ...[0, 2, 3].map(i => {
 function StarFlowers({ materials }: { materials: TissueMaterials }) {
   const outer = useRef<THREE.InstancedMesh>(null);
   const membranes = useRef<THREE.InstancedMesh>(null);
+  const hearts = useRef<THREE.InstancedMesh>(null);
+  const pointer = useEcosystemPointer();
   const petalMaterials = useMemo(() => [materials.corolla, materials.petal].map(material => {
     const shaded = material.clone();
     shaded.vertexColors = true;
     return shaded;
   }), [materials]);
   useEffect(() => () => petalMaterials.forEach(material => material.dispose()), [petalMaterials]);
-  const { petal, center, pose, matrix, mounts, hearts } = useMemo(() => {
+  const { petal, center, pose, matrix, mounts, offset, inverse } = useMemo(() => {
     const petal = new THREE.PlaneGeometry(1, 1, 6, 10);
     const vertices = petal.attributes.position;
     const uv = petal.attributes.uv;
@@ -1531,37 +2100,49 @@ function StarFlowers({ materials }: { materials: TissueMaterials }) {
       mount.position.set(...tip);
       mount.rotation.set(...rotation);
       mount.scale.setScalar(size);
-      mount.updateMatrix();
-      return mount;
-    });
-    const hearts: TissueInstance[] = starFlowers.map(({ tip, size, rotation }, i) => {
-      const position = new THREE.Vector3(0, .39, 0).applyMatrix4(mounts[i].matrix);
-      return { position: position.toArray(), rotation, scale: [size * .25, size * .36, size * .24] };
+      return { mount, rest: mount.quaternion.clone(), lean: new THREE.Vector3() };
     });
     return { petal, center: new THREE.SphereGeometry(1, 10, 7),
-      pose: new THREE.Object3D(), matrix: new THREE.Matrix4(), mounts, hearts };
+      pose: new THREE.Object3D(), matrix: new THREE.Matrix4(), mounts,
+      offset: new THREE.Vector3(), inverse: new THREE.Quaternion() };
   }, []);
   useEffect(() => () => { petal.dispose(); center.dispose(); }, [petal, center]);
-  useFrame(({ clock }) => {
-    for (const [layer, mesh] of [outer.current, membranes.current].entries()) {
-      if (!mesh) continue;
-      mounts.forEach((mount, i) => {
+  useFrame(({ clock }, delta) => {
+    const outside = outer.current, inside = membranes.current, centers = hearts.current;
+    if (!outside || !inside || !centers) return;
+    mounts.forEach(({ mount, rest, lean }, i) => {
+      leanBloom(pointer, mount.position, rest, lean, offset, inverse, delta, Math.max(.22, mount.scale.x * 1.7));
+      pose.rotation.set(lean.x, 0, lean.z);
+      mount.quaternion.multiplyQuaternions(rest, pose.quaternion);
+      mount.updateMatrix();
+
+      pose.rotation.set(0, 0, 0);
+      pose.position.set(0, .39, 0);
+      pose.scale.set(.25, .36, .24);
+      pose.updateMatrix();
+      centers.setMatrixAt(i, matrix.multiplyMatrices(mount.matrix, pose.matrix));
+
+      for (let layer = 0; layer < 2; layer++) {
+        const mesh = layer ? inside : outside;
         for (let p = 0; p < starPetalCount; p++) {
           const beat = clock.elapsedTime * 1.85 - p * .94 + i * 1.67;
           pose.position.set(0, layer * .14, 0);
-          pose.rotation.set(-layer * .32 + .11 * Math.sin(beat), p * TAU / starPetalCount + layer * .49, .10 * Math.cos(beat), 'YXZ');
+          pose.rotation.set(-layer * .32 + .11 * Math.sin(beat) - .38 * lean.y,
+            p * TAU / starPetalCount + layer * .49, .10 * Math.cos(beat), 'YXZ');
           const taper = 1 - layer * .34;
-          pose.scale.set(taper, taper, taper * (.85 + .21 * Math.sin(p * 2.6 + i)));
+          pose.scale.set(taper * (.89 + .18 * Math.cos(i * 2.4 + p)), taper,
+            taper * (.85 + .21 * Math.sin(p * 2.6 + i)));
           pose.updateMatrix();
           mesh.setMatrixAt(i * starPetalCount + p, matrix.multiplyMatrices(mount.matrix, pose.matrix));
         }
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+      }
+    });
+    outside.instanceMatrix.needsUpdate = inside.instanceMatrix.needsUpdate = centers.instanceMatrix.needsUpdate = true;
   });
   const count = starFlowers.length * starPetalCount;
   return <>
-    <TissueBatch instances={hearts} geometry={center} material={materials.velvet} />
+    <instancedMesh ref={hearts} args={[center, materials.velvet, mounts.length]} frustumCulled={false}
+      instanceMatrix-usage={THREE.DynamicDrawUsage} raycast={noRaycast} />
     <instancedMesh ref={outer} args={[petal, petalMaterials[0], count]} frustumCulled={false}
       instanceMatrix-usage={THREE.DynamicDrawUsage} raycast={noRaycast} />
     <instancedMesh ref={membranes} args={[petal, petalMaterials[1], count]} frustumCulled={false}
@@ -1600,14 +2181,16 @@ function EnvironmentalGrowth({ bloom, deskLampOn }: { bloom: boolean; deskLampOn
 type PeripheryRuntime = {
   dim: { value: number };
   time: { value: number };
-  ray: THREE.Ray;
-  pointerActive: boolean;
+  pointer: EcosystemPointer;
+  flexRay: THREE.Ray;
+  flexStrength: { value: number };
+  delta: number;
   lastApparition: number;
   lastEyeSpawn: number;
 };
 
 function peripheryMaterial<T extends THREE.MeshStandardMaterial>(
-  material: T, runtime: PeripheryRuntime, travellingVeins = false,
+  material: T, runtime: PeripheryRuntime, travellingVeins = false, sculpted = false,
 ): T {
   material.onBeforeCompile = shader => {
     shader.uniforms.peripheryDim = runtime.dim;
@@ -1625,8 +2208,47 @@ function peripheryMaterial<T extends THREE.MeshStandardMaterial>(
         totalEmissiveRadiance *= 0.68 + 0.32 * sin(6.2831853 * (peripheryTime * 0.3 - vEmissiveMapUv.x));
       `);
     }
+    if (sculpted) {
+      shader.uniforms.flexOrigin = { value: runtime.flexRay.origin };
+      shader.uniforms.flexDirection = { value: runtime.flexRay.direction };
+      shader.uniforms.flexStrength = runtime.flexStrength;
+      shader.vertexShader = `
+        uniform float peripheryTime;
+        uniform vec3 flexOrigin;
+        uniform vec3 flexDirection;
+        uniform float flexStrength;
+        varying vec4 organicClip;
+        attribute float flex;
+      ` + shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        float breath = sin(peripheryTime * 1.32 + position.x * 1.7);
+        float wave = sin(peripheryTime * 3.1 - position.y * 9.0 + position.x * 2.3);
+        transformed.x += flex * (0.009 * breath + 0.005 * wave);
+        transformed.y += flex * 0.004 * wave;
+        transformed.z += flex * (0.023 * breath + 0.010 * wave);
+        transformed += normal * (0.005 * flex * wave);
+        vec3 fromRay = position - flexOrigin;
+        vec3 bend = fromRay - flexDirection * max(0.0, dot(fromRay, flexDirection));
+        float reach = length(bend);
+        float attention = 1.0 - smoothstep(0.08, 0.46, reach);
+        float curl = 0.85 + 0.15 * sin(peripheryTime * 4.2 - position.y * 12.0);
+        transformed += bend * (flex * flexStrength * attention * curl / max(0.10, reach));
+      `).replace('#include <project_vertex>', `
+        #include <project_vertex>
+        organicClip = gl_Position;
+      `);
+      // Let the rear architecture dissolve into the room if a narrow viewport crops the seated view.
+      shader.fragmentShader = 'varying vec4 organicClip;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
+        vec2 edge = abs(organicClip.xy / organicClip.w);
+        float coverage = 1.0 - smoothstep(0.89, 0.985, max(edge.x, edge.y));
+        ${material.transparent ? 'diffuseColor.a *= coverage;' : `
+          if (coverage < 1.0 && coverage <= fract(dot(floor(gl_FragCoord.xy), vec2(0.75487766, 0.56984029)))) discard;
+        `}
+        #include <opaque_fragment>
+      `);
+    }
   };
-  material.customProgramCacheKey = () => travellingVeins ? 'periphery-veins' : 'periphery';
+  material.customProgramCacheKey = () => `periphery-${travellingVeins}-${sculpted}`;
   return material;
 }
 
@@ -1716,6 +2338,138 @@ function mergeOrganicParts(parts: THREE.BufferGeometry[]) {
   return geometry;
 }
 
+// Both species grow from the back wall. The left bed rises behind the cabinet;
+// the right leans over the partition from behind the desk's outer leg.
+const flankSpines: Position[][] = [
+  [[-1.94, .13, -1.70], [-1.80, .57, -1.48], [-1.96, 1.04, -1.54],
+    [-1.81, 1.47, -1.62], [-1.52, 1.73, -1.57], [-.98, 1.80, -1.66], [-.65, 1.74, -1.70]],
+  [[1.73, .13, -1.67], [1.87, .55, -1.53], [1.71, .98, -1.49],
+    [1.93, 1.39, -1.56], [1.58, 1.69, -1.60], [1.04, 1.79, -1.65], [.61, 1.79, -1.72]],
+];
+const cabinetFlankRoot: Position[] = [[-2.21, .29, -1.24], [-2.13, .52, -1.15], [-2.07, .82, -1.20],
+  [-2.18, 1.09, -1.32], [-2.02, 1.35, -1.45], flankSpines[0][3]];
+const rearContact = (point: THREE.Vector3) => Math.min(point.z + 1.78, point.y - .11);
+const cabinetFlankContact = (point: THREE.Vector3) => Math.min(rearContact(point), point.x + 2.25);
+const fixedPose: PeripheryBatch['pose'] = () => {};
+
+function sculptedPart(geometry: THREE.BufferGeometry, center: Position,
+  contact: (point: THREE.Vector3, u: number, v: number) => number,
+  flex: (u: number, v: number) => number, bloom: boolean,
+) {
+  const uv = geometry.attributes.uv;
+  const weights = Float32Array.from({ length: uv.count }, (_, i) => flex(uv.getX(i), uv.getY(i)));
+  geometry.setAttribute('flex', new THREE.BufferAttribute(weights, 1));
+  return bakeOrganicAO(geometry, center, contact, flex, bloom);
+}
+
+type FoldSurface = (u: number, v: number) => Position;
+
+function sculptedSheet(surface: FoldSurface, columns: number, rows: number) {
+  const sheet = new THREE.PlaneGeometry(1, 1, columns, rows);
+  const { position, uv } = sheet.attributes;
+  for (let i = 0; i < position.count; i++) position.setXYZ(i, ...surface(uv.getX(i), uv.getY(i)));
+  sheet.computeVertexNormals();
+  return sheet;
+}
+
+function makeRotFascia(runtime: PeripheryRuntime, map: THREE.Texture): PeripheryBatch[] {
+  const membrane: THREE.BufferGeometry[] = [], fibers: THREE.BufferGeometry[] = [], bone: THREE.BufferGeometry[] = [];
+  const slick: THREE.BufferGeometry[] = [];
+  const tension = (u: number) => Math.sin(Math.PI * u);
+  const underDeskContact = (point: THREE.Vector3) => Math.min(.70 - point.y, point.x + .42, .63 - point.x);
+  const addFolds = (surface: FoldSurface, center: Position, contact: typeof rearContact, heavy: boolean) => {
+    membrane.push(sculptedPart(sculptedSheet(surface, heavy ? 22 : 18, 22), center, contact,
+      (_u, v) => .85 * tension(v * .86), false));
+    for (let i = 0; i < (heavy ? 7 : 5); i++) {
+      const across = (i + .8) / (heavy ? 7.5 : 5.7);
+      const length = .73 + .25 * (.5 + .5 * Math.sin(i * 5.6 + center[0]));
+      const path = Array.from({ length: 10 }, (_, j): Position => {
+        const v = j / 9 * length;
+        const [x, y, z] = surface(across + .027 * v * Math.sin(v * 13 + i), v);
+        return [x, y, z + .007];
+      });
+      fibers.push(sculptedPart(lowPolyTube(path, heavy ? .025 : .014, .001, 6, 31, 10 + i % 3),
+        center, contact, u => .85 * tension(u * length * .86), false));
+    }
+  };
+
+  // Fold troughs sit behind both socket pairs. The apron feeds separate cords down each jamb.
+  for (const side of [-1, 1]) {
+    const center: Position = [side < 0 ? -.42 : .62, .56, -.08];
+    addFolds((u, v) => {
+      const spread = .24 * (1 - .29 * v);
+      const pleat = Math.cos(u * TAU * 3.6 + v * 4.8) * .028 * tension(u);
+      return [center[0] - side * (u * spread + .035 * Math.sin(v * 5 + side)),
+        .703 - v * (.49 - .14 * u + .042 * Math.sin(u * 15 + side)),
+        -.07 + .14 * (1 - u) + pleat + .043 * tension(v)];
+    }, center, underDeskContact, false);
+  }
+  const cords: Position[][] = [
+    [[-.40, .70, .21], [-.38, .52, .18], [-.47, .44, .23], [-.43, .28, .27], [-.36, .21, .24], [-.26, .17, .17]],
+    [[-.28, .70, -.01], [-.29, .55, .071], [-.20, .48, .02], [-.13, .37, -.065], [-.18, .27, -.04], [-.11, .18, .07]],
+    [[.55, .70, .24], [.49, .57, .27], [.48, .46, .26], [.55, .31, .28], [.47, .20, .26], [.35, .18, .22]],
+    [[.21, .70, -.05], [.28, .54, .01], [.16, .45, .04], [.11, .30, -.06], [.15, .22, -.01], [.07, .17, .09]],
+  ];
+  cords.forEach((path, i) => {
+    const center = path[1];
+    fibers.push(sculptedPart(lowPolyTube(path, i % 2 ? .038 : .050, .003, 8, 38, 13),
+      center, underDeskContact, tension, false));
+    const vein = path.map(([x, y, z], j): Position => [x + .009 * Math.sin(j * 2.4), y, z + .031 * (1 - j / path.length)]);
+    slick.push(sculptedPart(lowPolyTube(vein, .010, .001, 5, 28, 6), center, underDeskContact, tension, false));
+    const [x, y, z] = path[3];
+    const drift = i < 2 ? .094 : -.114;
+    const fray: Position[] = [path[2], [x + drift * .4, y + .018, z + .023],
+      [x + drift, y - .073, z + .012], [x + drift * .74, y - .12, z - .016]];
+    fibers.push(sculptedPart(lowPolyTube(fray, .017, .0015, 6, 21, 6), center, underDeskContact, tension, false));
+  });
+
+  fibers.push(sculptedPart(lowPolyTube(cabinetFlankRoot, .066, .024, 8, 44, 13), cabinetFlankRoot[2],
+    cabinetFlankContact, tension, false));
+  const cabinetVein = cabinetFlankRoot.map(([x, y, z], i): Position => [x + .028 * Math.sin(i * 2), y, z + .047]);
+  slick.push(sculptedPart(lowPolyTube(cabinetVein, .019, .005, 6, 36, 8), cabinetFlankRoot[2],
+    cabinetFlankContact, tension, false));
+  flankSpines.forEach((spine, side) => {
+    const sign = side ? 1 : -1;
+    bone.push(bakeOrganicAO(lowPolyTube(spine, .10, .016, 8, 56, 22), spine[3], rearContact, u => u, false));
+    for (let i = 1; i < 6; i++) {
+      const [x, y, z] = spine[i];
+      const span = (side ? .48 : .39) + .14 * Math.sin(i * 1.63 + side);
+      const path: Position[] = [spine[i], [x - sign * span * .39, y + .075, z + .07],
+        [x - sign * span * .86, y - .035, z + .12], [x - sign * span, y - .20 - i * .021, z + .045]];
+      bone.push(bakeOrganicAO(lowPolyTube(path, .055 - i * .004, .004, 7, 22, 7), path[1], rearContact, u => u, false));
+    }
+    const trunk = spine.map(([x, y, z], i): Position => [x - sign * .125, y - .044 * (i / 6), z + .085]);
+    fibers.push(sculptedPart(lowPolyTube(trunk, .088, .018, 8, 54, 13), trunk[3], rearContact, tension, false));
+    const vein = trunk.map(([x, y, z], i): Position => [x + .04 * Math.sin(i * 1.7), y, z + .066 - i * .006]);
+    slick.push(sculptedPart(lowPolyTube(vein, .032, .009, 7, 46, 8), trunk[3], rearContact, tension, false));
+    for (let panel = 0; panel < 2; panel++) {
+      const [x, y, z] = trunk[4 + panel];
+      addFolds((u, v) => {
+        const spread = (panel ? .46 : .57) * (1 - .49 * v);
+        const pleat = .057 * Math.cos(u * TAU * (panel ? 3.3 : 4.1) + v * 4 + side) * tension(u);
+        return [x - sign * (u * spread - .13 * v + .08 * v * Math.sin(v * 7 + side)),
+          y + .062 * tension(u) - v * ((panel ? .53 : .98) - .28 * u + .097 * Math.sin(u * 17 + side)),
+          z - .012 + pleat + .13 * tension(v) + .046 * tension(u)];
+      }, [x, y - .35, z], rearContact, true);
+    }
+  });
+
+  const standard = (parameters: THREE.MeshStandardMaterialParameters, pulse = false) =>
+    peripheryMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, ...parameters }), runtime, pulse, true);
+  // Bones share the framing shader but have zero flexibility.
+  for (const part of bone) part.setAttribute('flex', new THREE.BufferAttribute(new Float32Array(part.attributes.position.count), 1));
+  return [
+    { geometry: mergeOrganicParts(bone), material: standard({ color: '#aa9473', emissive: '#72674d',
+      emissiveIntensity: .25, roughness: .92 }), count: 1, pose: fixedPose },
+    { geometry: mergeOrganicParts(membrane), material: standard({ color: '#835451', map, roughness: .49,
+      emissive: '#7a3a3b', emissiveMap: map, emissiveIntensity: .49, side: THREE.DoubleSide }), count: 1, pose: fixedPose },
+    { geometry: mergeOrganicParts(fibers), material: standard({ color: '#99756b', map, roughness: .74,
+      emissive: '#a46c58', emissiveMap: map, emissiveIntensity: .48 }), count: 1, pose: fixedPose },
+    { geometry: mergeOrganicParts(slick), material: standard({ color: '#722435', emissive: '#9e3640',
+      emissiveMap: map, emissiveIntensity: .54, roughness: .24 }, true), count: 1, pose: fixedPose },
+  ];
+}
+
 function makeRotPeriphery(runtime: PeripheryRuntime, map: THREE.Texture): PeripheryBatch[] {
   const standard = (parameters: THREE.MeshStandardMaterialParameters, pulse = false) =>
     peripheryMaterial(new THREE.MeshStandardMaterial(parameters), runtime, pulse);
@@ -1761,31 +2515,11 @@ function makeRotPeriphery(runtime: PeripheryRuntime, map: THREE.Texture): Periph
     object.scale.set(pulse, 1, pulse);
   };
 
-  const colonyLobe = new THREE.SphereGeometry(1, 12, 8);
-  const lobePosition = colonyLobe.attributes.position;
-  for (let i = 0; i < lobePosition.count; i++) {
-    const x = lobePosition.getX(i), y = lobePosition.getY(i), z = lobePosition.getZ(i);
-    const swell = 1 + .16 * Math.sin(x * 7 + y * 6) * Math.cos(z * 6);
-    lobePosition.setXYZ(i, x * swell, y, z * swell);
-  }
-  colonyLobe.computeVertexNormals();
   const wet = standard({ color: '#78323f', roughness: .34, emissive: '#471621', emissiveIntensity: .20, vertexColors: true });
-  // Leave open pockets around the two knee-well eyes, including their alternate sockets.
-  const lobes: [Position, Position][] = [
-    [[-.292, .193, .022], [.066, .063, .064]],
-    [[-.191, .224, -.021], [.065, .072, .044]],
-    [[-.127, .166, .055], [.056, .044, .059]],
-    [[.238, .192, .035], [.072, .058, .062]],
-    [[.145, .17, .018], [.054, .047, .066]],
-    [[.07, .211, -.018], [.053, .061, .048]],
-  ];
-  const flank = colonyLobe.clone().scale(.148, .137, .145);
-  bakeOrganicAO(flank, [0, 0, 0], point => Math.min(Math.abs(point.x + .03), Math.abs(point.y + .56 - DESK_TOP_Y)),
-    (_u, v) => v, false);
-  bakeOrganicAO(colonyLobe, [0, 0, 0], point => (point.y + 1) * .055, (_u, v) => v, false);
   const microNodules = new THREE.SphereGeometry(1, 6, 4);
   bakeOrganicAO(microNodules, [0, 0, 0], point => (point.y + 1) * .047, (_u, v) => v, false);
   return [
+    ...makeRotFascia(runtime, map),
     { geometry: arch, material: standard({ color: '#b9aa8b', roughness: .84, vertexColors: true }),
       count: 1, pose: poseArch },
     { geometry: seams, material: standard({ color: '#612231', roughness: .45, vertexColors: true }),
@@ -1794,16 +2528,6 @@ function makeRotPeriphery(runtime: PeripheryRuntime, map: THREE.Texture): Periph
       emissive: '#531023', emissiveIntensity: .23, vertexColors: true }), count: 1, pose: poseTrunk, animated: true },
     { geometry: trunkVein, material: standard({ color: '#8f303d', emissive: '#8d2130', emissiveMap: map,
       emissiveIntensity: .48, roughness: .36, vertexColors: true }, true), count: 1, pose: poseTrunk, animated: true },
-    { geometry: colonyLobe, material: wet, count: lobes.length, animated: true,
-      pose: (object, i, time) => {
-        const [position, scale] = lobes[i];
-        const pulse = 1 + .045 * Math.sin(time * 1.4 - i * 1.1);
-        object.position.set(...position);
-        object.rotation.set(0, i * .77, .20 * Math.sin(i * 1.9));
-        object.scale.set(scale[0] * pulse, scale[1] / pulse, scale[2] * pulse);
-      } },
-    { geometry: flank, material: wet, count: 1,
-      pose: object => { object.position.set(1.12, .56, -.35); } },
     { geometry: microNodules, material: wet, count: 7,
       pose: (object, i) => {
         const size = .012 + .012 * (.5 + .5 * Math.sin(i * 2.4));
@@ -1811,6 +2535,79 @@ function makeRotPeriphery(runtime: PeripheryRuntime, map: THREE.Texture): Periph
         object.rotation.y = i * 2.4;
         object.scale.set(size, size * .91, size * 1.24);
       } },
+  ];
+}
+
+function makeBloomFlanks(runtime: PeripheryRuntime, map: THREE.Texture): PeripheryBatch[] {
+  const roots: THREE.BufferGeometry[] = [], petals: THREE.BufferGeometry[] = [], veins: THREE.BufferGeometry[] = [];
+  const standard = (parameters: THREE.MeshStandardMaterialParameters, pulse = false) =>
+    peripheryMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, ...parameters }), runtime, pulse, true);
+  const rootFlex = (u: number) => .52 * Math.sin(Math.PI * u);
+  roots.push(sculptedPart(lowPolyTube(cabinetFlankRoot, .081, .026, 9, 44, 10), cabinetFlankRoot[2],
+    cabinetFlankContact, rootFlex, true));
+  const tributary = cabinetFlankRoot.map(([x, y, z], i): Position => [x + .040 * Math.cos(i * 1.3), y, z + .058]);
+  veins.push(sculptedPart(lowPolyTube(tributary, .021, .006, 6, 34), cabinetFlankRoot[2],
+    cabinetFlankContact, rootFlex, true));
+  flankSpines.forEach((spine, side) => {
+    const sign = side ? 1 : -1;
+    const root = spine.map(([x, y, z], i): Position => [x - sign * .095, y - (i < 4 ? 0 : .035), z + .026]);
+    roots.push(sculptedPart(lowPolyTube(root, .132, .022, 9, 52, 9), root[2], rearContact, rootFlex, true));
+    bloomFlankColonies.slice(side * 2, side * 2 + 2).forEach(({ anchor }, i) => {
+      const origin = root[3 - i];
+      const graft: Position = [(origin[0] + anchor[0]) / 2, anchor[1] - .062, anchor[2] - .075];
+      roots.push(sculptedPart(lowPolyTube([origin, graft, anchor], .037, .011, 7, 18, 5), origin,
+        rearContact, rootFlex, true));
+    });
+    for (let i = 0; i < 3; i++) {
+      const fiber = root.map(([x, y, z], j): Position => {
+        const roll = i * 1.9 + j * .91;
+        const radius = .09 - j * .012;
+        return [x + Math.cos(roll) * radius, y, z + .03 + Math.sin(roll) * radius * .78];
+      });
+      veins.push(sculptedPart(lowPolyTube(fiber, .020 - i * .003, .005, 6, 45), root[2], rearContact, rootFlex, true));
+    }
+    for (let i = 0; i < 4; i++) {
+      const [x, y, z] = root[1 + i];
+      const upper = i >= 2;
+      const reach = (upper ? .47 : .31) + .12 * Math.sin(i * 2.1 + side);
+      const rise = Math.min(1.79 - y, .45 + .14 * Math.cos(i + side));
+      const bend: FoldSurface = (u, v) => {
+        const across = u * 2 - 1;
+        const bell = Math.sin(Math.PI * v ** .83);
+        const flare = bell * (.22 + .04 * (i % 2));
+        return [x - sign * (reach * v ** 1.45 + across * flare + .06 * bell),
+          y + rise * Math.sin(v * Math.PI * .67) - .055 * across * bell,
+          z + .104 * bell + .07 * v - across * across * .084 * bell + .017 * Math.cos(u * 21 + v * 3) * bell];
+      };
+      const petalFlex = (v: number) => .64 * Math.sin(v * Math.PI * .68);
+      const sheet = sculptedSheet(bend, 12, 19);
+      const uv = sheet.attributes.uv;
+      const colors = new Float32Array(uv.count * 3);
+      const shade = new THREE.Color();
+      const base = new THREE.Color(i % 2 ? '#c86a88' : '#e59e91');
+      const light = new THREE.Color(i % 2 ? '#ffe8bc' : '#ffc4ac');
+      for (let vertex = 0; vertex < uv.count; vertex++) {
+        const edge = Math.abs(uv.getX(vertex) * 2 - 1);
+        shade.copy(base).lerp(light, .24 + uv.getY(vertex) * .41 + .29 * edge).toArray(colors, vertex * 3);
+      }
+      sheet.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      petals.push(sculptedPart(sheet, [x, y, z], (point, _u, v) => Math.min(rearContact(point), v * .25),
+        (_u, v) => petalFlex(v), true));
+      const midrib = Array.from({ length: 12 }, (_, n): Position => {
+        const [px, py, pz] = bend(.50 + .06 * Math.sin(n * .62 + i), n / 11);
+        return [px, py, pz + .010];
+      });
+      veins.push(sculptedPart(lowPolyTube(midrib, .011, .001, 5, 18), [x, y, z], rearContact, petalFlex, true));
+    }
+  });
+  return [
+    { geometry: mergeOrganicParts(roots), material: standard({ color: '#b46c68', map,
+      emissive: '#b5674b', emissiveIntensity: .31, roughness: .61 }), count: 1, pose: fixedPose },
+    { geometry: mergeOrganicParts(veins), material: standard({ color: '#ffbc97', emissive: '#ffd9a1',
+      emissiveMap: map, emissiveIntensity: .68, roughness: .33 }, true), count: 1, pose: fixedPose },
+    { geometry: mergeOrganicParts(petals), material: standard({ color: '#ffd0ba', map, emissive: '#ffe1b6',
+      emissiveMap: map, emissiveIntensity: .57, side: THREE.DoubleSide, forceSinglePass: true,
+      transparent: true, opacity: .76, depthWrite: false, roughness: .49 }, true), count: 1, pose: fixedPose, behindGlass: true },
   ];
 }
 
@@ -1875,14 +2672,34 @@ function makeBloomPeriphery(runtime: PeripheryRuntime, map: THREE.Texture, wingM
   wing.rotateX(Math.PI / 2);
   const body = new THREE.SphereGeometry(1, 8, 6);
   const moth = new THREE.Object3D();
+  const mothLanes: { x: number; y: number; size: number; rate: number; phase: number }[] = [
+    { x: -1.48, y: 1.47, size: .139, rate: .36, phase: .1 },
+    { x: 1.26, y: 1.37, size: .172, rate: .28, phase: 1.8 },
+    { x: -.80, y: 1.61, size: .125, rate: .42, phase: 3.4 },
+    { x: .89, y: 1.64, size: .112, rate: .32, phase: 5.1 },
+  ];
+  const flights = mothLanes.map((_, i) => ({
+    motion: makeButterflyMotion(i), position: new THREE.Vector3(), time: -Infinity,
+  }));
+  const safePoint = new THREE.Vector3();
   const flight: PeripheryBatch['pose'] = (object, i, time) => {
-    const orbit = time * TAU / 25 + i * TAU / 2;
-    object.position.set(.69 * Math.sin(orbit) + i * .14, 1.48 + .12 * Math.cos(orbit),
-      -1.35 + .075 * Math.cos(orbit + i));
-    object.rotation.set(.31 + .12 * Math.sin(orbit), .89 * Math.cos(orbit), -.18 * Math.cos(orbit), 'YXZ');
-    object.scale.setScalar(.19 + i * .042);
+    const { x, y, size, rate, phase } = mothLanes[i];
+    const lane = flights[i];
+    const orbit = time * rate + phase;
+    const hover = Math.sin(time * 2.4 + phase) * .018;
+    if (lane.time !== time) {
+      lane.time = time;
+      lane.position.set(x + .172 * Math.sin(orbit), y + .068 * Math.sin(orbit * 2) + hover,
+        -1.29 - .16 * Math.cos(orbit));
+      scatterButterfly(runtime.pointer, lane.position, lane.motion, safePoint, i, runtime.delta, true);
+    }
+    object.position.copy(lane.position);
+    object.rotation.set(.47 + .23 * Math.cos(orbit), .72 * Math.sin(orbit + .4),
+      -.31 * Math.cos(orbit) + .45 * lane.motion.flutter * Math.sin(time * 19 + i), 'YXZ');
+    object.scale.setScalar(size);
   };
   return [
+    ...makeBloomFlanks(runtime, map),
     { geometry: mergeOrganicParts(petals), material: standard({ map, vertexColors: true,
       emissive: '#ffc39e', emissiveMap: map, emissiveIntensity: .39, transparent: true, opacity: .74,
       depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, roughness: .43 }),
@@ -1898,7 +2715,7 @@ function makeBloomPeriphery(runtime: PeripheryRuntime, map: THREE.Texture, wingM
       emissiveIntensity: .58, roughness: .31, vertexColors: true }, true), count: 1,
       pose: object => { object.position.set(...rootBase); } },
     { geometry: body, material: standard({ color: '#87505a', emissive: '#aa6952',
-      emissiveIntensity: .22, roughness: .7 }), count: 2, animated: true,
+      emissiveIntensity: .22, roughness: .7 }), count: mothLanes.length, animated: true,
       pose: (object, i, time) => {
         flight(object, i, time);
         object.scale.multiplyScalar(.28);
@@ -1908,13 +2725,16 @@ function makeBloomPeriphery(runtime: PeripheryRuntime, map: THREE.Texture, wingM
     { geometry: wing, material: standard({ color: '#f5d3c0', map: wingMap, emissive: '#d3856d',
       emissiveMap: wingMap, emissiveIntensity: .42, roughness: .62,
       side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: .77, depthWrite: false }),
-      count: 4, behindGlass: true, animated: true, pose: (object, i, time) => {
+      count: mothLanes.length * 2, behindGlass: true, animated: true, pose: (object, i, time) => {
         const insect = Math.floor(i / 2);
         flight(moth, insect, time);
         object.position.copy(moth.position);
         object.quaternion.copy(moth.quaternion);
         object.scale.copy(moth.scale);
-        const flap = .16 + .72 * Math.sin(time * TAU * .7 + insect * 2.4);
+        const sweep = time * (3.6 + insect * .37) + insect * 2.4;
+        const idleFlap = .19 + Math.sin(sweep) * .71 + Math.sin(sweep * 2) * .13;
+        const motion = flights[insect].motion;
+        const flap = THREE.MathUtils.lerp(idleFlap, Math.sin(motion.wingPhase) * 1.04, clamp(motion.flutter * 1.5, 0, 1));
         if (i % 2) object.rotateY(Math.PI);
         object.rotateZ(flap);
       } },
@@ -1933,22 +2753,22 @@ function LargePeriphery({ bloom, runtime }: { bloom: boolean; runtime: Periphery
   return <>{batches.map((batch, i) => <PeripheryInstances key={i} batch={batch} />)}</>;
 }
 
-type EyeSocket = { position: Position; alternate: Position; radius: number };
+type EyeSocket = { position: Position; radius: number };
 
 const eyeSockets: EyeSocket[] = [
-  { position: [-.69, 1.67, -1.11], alternate: [-.69, 1.76, -1.22], radius: .088 },
-  { position: [.05, 1.81, -1.38], alternate: [.26, 1.75, -1.37], radius: .080 },
-  { position: [.86, 1.58, -1.18], alternate: [.57, 1.60, -1.19], radius: .094 },
-  { position: [-1.04, 1.79, -1.56], alternate: [-1.22, 1.77, -1.48], radius: .111 },
-  { position: [1.06, 1.78, -1.55], alternate: [.92, 1.75, -1.55], radius: .105 },
-  { position: [-1.17, 1.38, -1.07], alternate: [-1.15, 1.66, -1.08], radius: .112 },
-  { position: [1.17, 1.58, -1.09], alternate: [1.16, 1.44, -1.08], radius: .111 },
-  { position: [-.36, .34, .10], alternate: [-.24, .28, .14], radius: .064 },
-  { position: [.34, .30, .12], alternate: [.22, .36, .08], radius: .068 },
+  { position: [-.69, 1.67, -1.11], radius: .088 },
+  { position: [.05, 1.81, -1.38], radius: .080 },
+  { position: [.86, 1.58, -1.18], radius: .094 },
+  { position: [-1.04, 1.79, -1.56], radius: .111 },
+  { position: [1.06, 1.78, -1.55], radius: .105 },
+  { position: [-1.17, 1.38, -1.07], radius: .112 },
+  { position: [1.17, 1.58, -1.09], radius: .111 },
+  { position: [-.36, .34, .10], radius: .064 },
+  { position: [.34, .30, .12], radius: .068 },
 ];
 const earlyEyeSockets: EyeSocket[] = [
-  { position: [-.85, 1.68, -1.46], alternate: [-.73, 1.81, -1.44], radius: .055 },
-  { position: [.94, 1.55, -1.50], alternate: [.84, 1.72, -1.47], radius: .050 },
+  { position: [-.85, 1.68, -1.46], radius: .055 },
+  { position: [.94, 1.55, -1.50], radius: .050 },
 ];
 
 function paintSclera(ctx: CanvasRenderingContext2D, bloom: boolean) {
@@ -2055,7 +2875,8 @@ function WatchingEye({ socket, index, count, bloom, runtime, meshes, scratch }: 
     heading: THREE.Vector3; rotation: THREE.Quaternion; offset: THREE.Vector3 };
 }) {
   const motion = useMemo(() => ({
-    entered: false, blinkAt: nextBlink(), stared: 0, vanishAt: -Infinity, returnAt: -Infinity, alternate: false,
+    entered: false, blinkAt: nextBlink(), stared: 0, flinched: false, clearSince: -Infinity,
+    cooldown: 2.2 + Math.random() * 2.3, squeeze: 0, recoil: 0, peekAt: -Infinity,
     gaze: new THREE.Quaternion(), dilation: .55,
   }), []);
   useFrame(({ clock, camera, frameloop }, delta) => {
@@ -2068,36 +2889,41 @@ function WatchingEye({ socket, index, count, bloom, runtime, meshes, scratch }: 
       motion.blinkAt = t + nextBlink();
       runtime.lastEyeSpawn = now;
     }
-    if (motion.returnAt !== -Infinity && t >= motion.returnAt &&
-      now - runtime.lastApparition >= 6000) {
-      motion.alternate = !motion.alternate;
-      motion.returnAt = motion.vanishAt = -Infinity;
-      motion.blinkAt = t + nextBlink();
-      motion.gaze.identity();
-      runtime.lastEyeSpawn = now;
-    }
-    const vanishingFor = Number.isFinite(motion.vanishAt) ? t - motion.vanishAt : 0;
-    const retraction = motion.entered ? THREE.MathUtils.smoothstep(vanishingFor, 0, .5) : 1;
-    center.set(...(motion.alternate ? socket.alternate : socket.position));
-    heading.copy(center).sub(runtime.ray.origin).normalize();
-    const alignment = heading.dot(runtime.ray.direction);
+    const { ray, active } = runtime.pointer;
+    center.set(...socket.position);
+    heading.copy(center).sub(ray.origin).normalize();
+    const alignment = heading.dot(ray.direction);
     projected.copy(center).project(camera);
-    const onScreen = projected.z < 1 && projected.z > -1 && Math.abs(projected.x) < 1 &&
-      projected.y < 1 && projected.y > -1;
-    const watching = runtime.pointerActive && onScreen && retraction === 0;
-    const staredAt = watching && alignment >= stareCone;
-    motion.stared = staredAt ? motion.stared + Math.min(delta, .05) : 0;
-    if (motion.stared >= .6) {
-      motion.stared = 0;
-      motion.vanishAt = t;
-      motion.returnAt = t + .5 + 20 + Math.random() * 20;
+    const watching = motion.entered && active && onScreen(projected);
+    const stareRadius = socket.radius * (motion.flinched ? 1.6 : 1.16);
+    const staredAt = watching && alignment >= stareCone && ray.distanceSqToPoint(center) < stareRadius ** 2;
+    const dt = Math.min(delta, .05);
+    if (motion.flinched) {
+      if (staredAt) motion.clearSince = -Infinity;
+      else if (!Number.isFinite(motion.clearSince)) motion.clearSince = t;
+      if (Number.isFinite(motion.clearSince) && t - motion.clearSince >= motion.cooldown) {
+        motion.flinched = false;
+        motion.peekAt = t;
+        motion.blinkAt = t + nextBlink();
+        runtime.lastEyeSpawn = now;
+      }
+    } else {
+      motion.stared = staredAt ? motion.stared + dt : 0;
+      if (motion.stared >= .16) {
+        motion.flinched = true;
+        motion.stared = 0;
+        motion.clearSince = -Infinity;
+        motion.cooldown = 2.2 + Math.random() * 2.3;
+      }
     }
+    motion.squeeze = damp(motion.squeeze, motion.flinched ? 1 : 0, motion.flinched ? 43 : 6, dt);
+    motion.recoil = damp(motion.recoil, motion.flinched ? 1 : 0, motion.flinched ? 21 : 4, dt);
 
     aim.copy(eyeForward);
-    if (watching) {
-      const distance = (center.z - runtime.ray.origin.z) / runtime.ray.direction.z;
+    if (watching && !motion.flinched) {
+      const distance = (center.z - ray.origin.z) / ray.direction.z;
       if (distance > 0 && Number.isFinite(distance)) {
-        runtime.ray.at(distance, aim).sub(center);
+        ray.at(distance, aim).sub(center);
         const lateral = Math.hypot(aim.x, aim.y);
         const angle = Math.min(maxEyeTurn, Math.atan2(lateral, .46));
         aim.set(aim.x, aim.y, 0).multiplyScalar(Math.sin(angle) / Math.max(lateral, 1e-6));
@@ -2107,25 +2933,28 @@ function WatchingEye({ socket, index, count, bloom, runtime, meshes, scratch }: 
     const lag = 1 - Math.exp(-delta / .18);
     motion.gaze.slerp(rotation.setFromUnitVectors(eyeForward, aim), lag);
     const approach = watching ? THREE.MathUtils.smoothstep(alignment, stareCone, 1) : 0;
-    motion.dilation = THREE.MathUtils.lerp(motion.dilation, .55 + .20 * approach, lag);
+    const peek = 1 - smoothstep(t - motion.peekAt, .25, 1.5);
+    const pupilTarget = motion.flinched ? .38 : .55 + .18 * approach + .17 * peek;
+    motion.dilation = THREE.MathUtils.lerp(motion.dilation, pupilTarget, lag);
 
     const openingTime = bloom ? .28 : .22;
     const blinkTime = t - motion.blinkAt;
     if (blinkTime > .14 + openingTime) motion.blinkAt = t + nextBlink();
     const blink = blinkTime < .14 ? THREE.MathUtils.smoothstep(blinkTime, 0, .14)
       : 1 - THREE.MathUtils.smoothstep(blinkTime, .14, .14 + openingTime);
-    const closed = Math.max(blink, THREE.MathUtils.smoothstep(vanishingFor, 0, .14));
+    const closed = Math.max(blink, motion.squeeze);
     const radius = socket.radius;
-    const flesh = radius * (1 - retraction);
-    const eye = flesh * (1 - .14 * approach);
+    const flesh = motion.entered ? radius : 0;
+    const eye = flesh * (1 - .09 * approach);
     const slit = Math.max(0, 1 - closed);
-    center.z -= radius * (.25 * approach + retraction);
 
     pose.position.copy(center);
     pose.rotation.set(0, 0, 0);
     pose.scale.setScalar(flesh);
     pose.updateMatrix();
     meshes.socket?.setMatrixAt(index, pose.matrix);
+    center.z -= radius * (.12 * approach + .32 * motion.recoil);
+    pose.position.copy(center);
     pose.scale.set(eye, eye * .78 * (1 - .68 * closed), eye * .68);
     pose.updateMatrix();
     meshes.sclera?.setMatrixAt(index, pose.matrix);
@@ -2229,11 +3058,39 @@ function SpatialPeriphery({ bloom, early, pointerEnabled }: {
   bloom: boolean; early: boolean; pointerEnabled: boolean;
 }) {
   const paused = useThree(state => state.frameloop === 'demand');
+  const pointer = useEcosystemPointer();
   const runtime = useMemo<PeripheryRuntime>(() => ({
-    dim: { value: 1 }, time: { value: 0 }, ray: new THREE.Ray(), pointerActive: false,
+    dim: { value: 1 }, time: { value: 0 }, pointer,
+    flexRay: new THREE.Ray(), flexStrength: { value: 0 }, delta: 0,
     lastApparition: -Infinity, lastEyeSpawn: -Infinity,
-  }), []);
+  }), [pointer]);
+  const canvas = useThree(state => state.gl.domElement);
+  const input = useMemo(() => ({ ndc: new THREE.Vector2(), present: false }), []);
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
+  useEffect(() => {
+    const move = (event: PointerEvent) => {
+      const { left, top, width, height } = canvas.getBoundingClientRect();
+      if (!width || !height) {
+        input.present = false;
+        return;
+      }
+      input.ndc.set((event.clientX - left) / width * 2 - 1, 1 - (event.clientY - top) / height * 2);
+      input.present = Math.abs(input.ndc.x) <= 1 && Math.abs(input.ndc.y) <= 1;
+    };
+    const leave = () => { input.present = false; };
+    const exitWindow = (event: PointerEvent) => { if (!event.relatedTarget) leave(); };
+    window.addEventListener('pointermove', move, { capture: true, passive: true });
+    window.addEventListener('pointerout', exitWindow);
+    window.addEventListener('pointercancel', leave);
+    window.addEventListener('blur', leave);
+    return () => {
+      pointer.active = false;
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerout', exitWindow);
+      window.removeEventListener('pointercancel', leave);
+      window.removeEventListener('blur', leave);
+    };
+  }, [canvas, input, pointer]);
   const monitorFocused = useRef(false);
   usePeripheryGlass(early);
   useEffect(() => {
@@ -2261,14 +3118,24 @@ function SpatialPeriphery({ bloom, early, pointerEnabled }: {
       if (horrorEventEngine.trigger === reserveEyeWindow) horrorEventEngine.trigger = trigger;
     };
   }, [runtime]);
-  useFrame(({ clock, camera, pointer }) => {
-    if (paused) return;
+  useFrame(({ clock, camera, frameloop }, delta) => {
+    pointer.bloom = bloom;
+    pointer.active = frameloop !== 'demand' && pointerEnabled && input.present;
+    if (frameloop === 'demand') return;
     runtime.time.value = clock.elapsedTime;
+    runtime.delta = Math.min(delta, .05);
     runtime.dim.value = monitorFocused.current ? .65 : 1;
-    runtime.pointerActive = pointerEnabled;
     camera.updateMatrixWorld();
-    raycaster.setFromCamera(pointer, camera);
-    runtime.ray.copy(raycaster.ray);
+    pointer.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    if (pointer.active) {
+      raycaster.setFromCamera(input.ndc, camera);
+      pointer.ray.copy(raycaster.ray);
+      const ease = runtime.flexStrength.value === 0 ? 1 : 1 - Math.exp(-runtime.delta * (bloom ? 4 : 12));
+      runtime.flexRay.origin.copy(pointer.ray.origin);
+      runtime.flexRay.direction.lerp(pointer.ray.direction, ease).normalize();
+    }
+    runtime.flexStrength.value = damp(runtime.flexStrength.value,
+      pointer.active && !early ? (bloom ? -.082 : .102) : 0, pointer.active ? 12 : 4, runtime.delta);
   }, -.5);
   return <group visible={!paused}>
     {!early && <LargePeriphery bloom={bloom} runtime={runtime} />}
@@ -2289,7 +3156,7 @@ export function OrganicMutations3D({ actStage, route, deskLampOn, paper, pointer
     <EnvironmentalGrowth bloom={route === 'B'} deskLampOn={deskLampOn} />
     <SpatialPeriphery early={false} bloom={route === 'B'} pointerEnabled={pointerEnabled} />
     {route === 'A' && <>
-      <Crawlers paper={paper} active={pointerEnabled} />
+      <Crawlers paper={paper} />
       <Maggots paper={paper} />
       <FlyingInsects />
     </>}

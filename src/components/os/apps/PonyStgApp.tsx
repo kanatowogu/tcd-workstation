@@ -1865,29 +1865,25 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
 
       drawScrollingBackground(ctx, backdrops, stageTime, decreeAlpha);
 
-      // v4.0 Perceptual Stage & Route Backdrop Mutation (S2 / S3-A Clinical Flesh / S3-B Fleshy Garden)
-      const isS3A = actStage >= 3 && routeBias === 'A';
-      const isS3B = actStage >= 3 && routeBias === 'B';
-      if (actStage === 2) {
-        ctx.fillStyle = 'rgba(14, 24, 22, 0.28)';
-        ctx.fillRect(0, 0, FIELD_W, FIELD_H);
-      } else if (isS3A) {
-        // S3-A: Dark visceral flesh corridor with scrolling crimson rib-arches
-        ctx.fillStyle = 'rgba(28, 7, 12, 0.72)';
+      const isClinical = actStage === 2 || (actStage >= 3 && routeBias === 'A');
+      const isGarden = actStage >= 3 && routeBias === 'B';
+      if (isClinical) {
+        const isEarly = actStage === 2;
+        ctx.fillStyle = isEarly ? 'rgba(14, 24, 22, 0.28)' : 'rgba(28, 7, 12, 0.72)';
         ctx.fillRect(0, 0, FIELD_W, FIELD_H);
         const scroll = (stageTime * 48) % 64;
-        ctx.strokeStyle = 'rgba(168, 32, 52, 0.42)';
-        ctx.lineWidth = 4;
+        ctx.strokeStyle = isEarly ? 'rgba(139, 114, 120, 0.23)' : 'rgba(168, 32, 52, 0.42)';
+        ctx.lineWidth = isEarly ? 2 : 4;
         for (let ry = -64 + scroll; ry < FIELD_H + 64; ry += 64) {
           ctx.beginPath();
           ctx.moveTo(0, ry);
           ctx.quadraticCurveTo(FIELD_W * 0.5, ry + 26 + Math.sin(stageTime * 2.2 + ry * 0.04) * 5, FIELD_W, ry);
           ctx.stroke();
         }
-        ctx.fillStyle = 'rgba(110, 14, 26, 0.25)';
+        ctx.fillStyle = isEarly ? 'rgba(46, 54, 54, 0.15)' : 'rgba(110, 14, 26, 0.25)';
         ctx.fillRect(0, 0, 26, FIELD_H);
         ctx.fillRect(FIELD_W - 26, 0, 26, FIELD_H);
-      } else if (isS3B) {
+      } else if (isGarden) {
         // S3-B: Saya no Uta luminous warm peach-gold / pastel-rose blooming garden
         const grad = ctx.createLinearGradient(0, 0, 0, FIELD_H);
         grad.addColorStop(0, 'rgba(77, 35, 52, 0.88)');
@@ -2131,17 +2127,11 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
     };
   }, [screen, selectedDifficulty, onTriggerBossCrash, lang, runId, returnToTitle, actStage, routeBias]);
 
-  const isS3A = actStage >= 3 && routeBias === 'A';
-  const isS3B = actStage >= 3 && routeBias === 'B';
-  const stageSubtitle = isS3A
-    ? lang === 'zh' ? '第三重天 · 检疫回廊' : 'STAGE III · CONTAINMENT ARCHIVE'
-    : isS3B
-      ? lang === 'zh' ? '第三重天 · 归家花庭' : 'STAGE III · GARDEN OF HOMECOMING'
-      : lang === 'zh' ? '第一重天 · 珍珠圣门' : 'STAGE I · PEARLY GATES';
+  const stageSubtitle = lang === 'zh' ? '第一重天 · 珍珠圣门' : 'STAGE I · PEARLY GATES';
 
   return (
     <div
-      className={`hc-stg-shell ${isS3A ? 'hc-route-a' : isS3B ? 'hc-route-b' : ''}`}
+      className="hc-stg-shell"
       data-testid="heaven-conqueror-app"
     >
       {/* Left Symmetrical Arcade Cabinet Bezel Panel */}
@@ -2160,11 +2150,10 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
           <div className="hc-left-ctrl-row"><kbd>X</kbd><span>{lang === 'zh' ? '劫火清屏' : 'Hellfire'}</span></div>
         </div>
         <div className="hc-left-footer">
-          {isS3A
-            ? lang === 'zh' ? '记录编号 · 302-47' : 'SPECIMEN · 302-47'
-            : isS3B
-              ? lang === 'zh' ? '欢迎回家 · 302' : 'WELCOME HOME · 302'
-              : lang === 'zh' ? '深渊先锋 · 投币免费' : 'ABYSS VANGUARD · FREE PLAY'}
+          {lang === 'zh' ? '深渊先锋 · 投币免费' : 'ABYSS VANGUARD · FREE PLAY'}
+          {actStage >= 2 && (
+            <div className="hc-high-score">{lang === 'zh' ? '最高分 001095' : 'HI-SCORE 001095'}</div>
+          )}
         </div>
       </aside>
 

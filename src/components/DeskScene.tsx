@@ -14,7 +14,6 @@ import {
   DossierRuntimeState,
   FocusTarget,
   Language,
-  PocketItemId,
   RedactionStroke,
   TapeDeckTransportState,
   DrawerItemId,
@@ -37,6 +36,8 @@ import { DeskWorkbench3D } from './DeskWorkbench3D';
 import { EmployeeManualDrawer } from './EmployeeManualDrawer';
 import { RetroDeskRenderer } from './RetroDeskRenderer';
 import {
+  CatCoffeeCanMesh,
+  SeaBreezeTinMesh,
   CoffeeCoasterMesh,
   CoffeeMugMesh,
   DeskCalendarMesh,
@@ -47,7 +48,7 @@ import {
   VintageDeskLampMesh,
 } from './InteractableProp';
 import { TapeDeckCloseup3D } from './TapeDeckCloseup3D';
-import { MintTinMesh, OrganicMutations3D } from './OrganicMutations3D';
+import { OrganicMutations3D } from './OrganicMutations3D';
 import { useOrganSurface } from './useOrganSurface';
 
 export interface DeskSceneProps {
@@ -58,6 +59,9 @@ export interface DeskSceneProps {
   lensBroken: boolean;
   endingChoice: 'A' | 'B' | null;
   lockedRoute?: 'A' | 'B' | null;
+  mintStock: number;
+  coffeeStock: number;
+  onDrinkCoffee: () => void;
   mintUseCount?: number;
   onUseMintTin?: () => void;
   endingARedactedCount: number;
@@ -80,9 +84,6 @@ export interface DeskSceneProps {
   markerMode: boolean;
   redactedTargets: string[];
   screenOverlayRef: React.RefObject<HTMLDivElement>;
-  worldDropHandlerRef: React.MutableRefObject<
-    ((itemId: PocketItemId, clientX: number, clientY: number) => void) | null
-  >;
   onSelectFocus: (target: FocusTarget) => void;
   onToggleDrawer: (index: 0 | 1 | 2) => void;
   onFocusLock: (index: 1 | 2) => void;
@@ -91,9 +92,6 @@ export interface DeskSceneProps {
   onPickDrawerItem: (drawerIdx: 0 | 1 | 2, itemId: DrawerItemId) => void;
   onToggleTape: () => void;
   onCassetteInsertComplete: () => void;
-  onDropCassetteOnDeck: () => void;
-  onDropMagnifierOnDesk: () => void;
-  onDropConsumableToConsume: (itemId: PocketItemId) => void;
   onInspectPlant: () => void;
   onToggleDeskLamp: () => void;
   onInspectCalendar: () => void;
@@ -126,7 +124,6 @@ export interface DeskSceneProps {
   onMagnifierEvade?: () => void;
   onInspectStickyNote?: () => void;
   onEatDeskBiscuit?: () => void;
-  onPocketDeskBiscuits?: () => void;
   onOpenManual?: () => void;
   onToggleTapeLid?: () => void;
   onSelectCassette?: (id: CassetteId) => void;
@@ -296,12 +293,12 @@ const CameraController: React.FC<{
     } else if (focusTarget === 'desk_docs') {
       // Crisp overhead framing guaranteeing full desk mat + walnut edges + right stations with ZERO clipping
       const desiredSpanZ = 0.74;
-      const desiredSpanX = 1.54;
+      const desiredSpanX = 1.62;
       const distZ = desiredSpanZ / (2 * halfTan);
       const distX = desiredSpanX / (2 * halfTan * aspect);
       const dist = Math.max(distZ, distX);
-      targetPos.set(0.08, DESK_TOP_Y + dist, 0.31 + 0.002);
-      desiredLookAt.set(0.08, DESK_TOP_Y, 0.31);
+      targetPos.set(0.20, DESK_TOP_Y + dist, 0.31 + 0.002);
+      desiredLookAt.set(0.20, DESK_TOP_Y, 0.31);
     } else if (focusTarget === 'tape_deck') {
       // Tactile angled close-up framing BOTH the multi-cassette tape deck AND the side cassette rack
       targetPos.set(0.62, 1.18, 0.14);
@@ -840,86 +837,6 @@ const FrostedPartitionMesh: React.FC<{
   );
 };
 
-/* ============================================================================
-   WORLD DROP RAYCAST BRIDGE (PocketBar Drag -> 3D Tape Deck / Desk / Consume)
-   ============================================================================ */
-const WorldDropBridge: React.FC<{
-  worldDropHandlerRef: React.MutableRefObject<
-    ((itemId: PocketItemId, clientX: number, clientY: number) => void) | null
-  >;
-  onDropCassetteOnDeck: () => void;
-  onDropMagnifierOnDesk: () => void;
-  onDropConsumableToConsume: (itemId: PocketItemId) => void;
-}> = ({
-  worldDropHandlerRef,
-  onDropCassetteOnDeck,
-  onDropMagnifierOnDesk,
-  onDropConsumableToConsume,
-}) => {
-  const { camera, scene, gl } = useThree();
-  const raycaster = useMemo(() => new THREE.Raycaster(), []);
-  const ndc = useMemo(() => new THREE.Vector2(), []);
-
-  useEffect(() => {
-    worldDropHandlerRef.current = (itemId, clientX, clientY) => {
-      if (
-        itemId === 'item_biscuits' ||
-        itemId === 'item_mints' ||
-        itemId === 'item_coffee'
-      ) {
-        if (clientY > 110) {
-          onDropConsumableToConsume(itemId);
-        }
-        return;
-      }
-
-      if (itemId === 'prop_magnifier') {
-        if (clientY > 110) {
-          onDropMagnifierOnDesk();
-        }
-        return;
-      }
-
-      if (itemId !== 'prop_cassette') return;
-      const rect = gl.domElement.getBoundingClientRect();
-      ndc.set(
-        ((clientX - rect.left) / rect.width) * 2 - 1,
-        -((clientY - rect.top) / rect.height) * 2 + 1
-      );
-      raycaster.setFromCamera(ndc, camera);
-      const hits = raycaster.intersectObjects(scene.children, true);
-      for (const hit of hits) {
-        let obj: THREE.Object3D | null = hit.object;
-        while (obj) {
-          if (obj.userData?.dropTarget === 'tape_deck') {
-            onDropCassetteOnDeck();
-            return;
-          }
-          obj = obj.parent;
-        }
-      }
-    };
-    return () => {
-      worldDropHandlerRef.current = null;
-    };
-  }, [
-    camera,
-    scene,
-    gl,
-    ndc,
-    raycaster,
-    worldDropHandlerRef,
-    onDropCassetteOnDeck,
-    onDropMagnifierOnDesk,
-    onDropConsumableToConsume,
-  ]);
-
-  return null;
-};
-
-/* ============================================================================
-   MAIN 3D DESK SCENE COMPONENT
-   ============================================================================ */
 export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   lang,
   actStage,
@@ -929,6 +846,9 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   endingChoice,
   lockedRoute = null,
   mintUseCount = 0,
+  mintStock,
+  coffeeStock,
+  onDrinkCoffee,
   onUseMintTin,
   endingARedactedCount,
   brightness,
@@ -950,7 +870,6 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   markerMode,
   redactedTargets,
   screenOverlayRef,
-  worldDropHandlerRef,
   onSelectFocus,
   onToggleDrawer,
   onFocusLock,
@@ -959,9 +878,6 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   onPickDrawerItem,
   onToggleTape,
   onCassetteInsertComplete,
-  onDropCassetteOnDeck,
-  onDropMagnifierOnDesk,
-  onDropConsumableToConsume,
   onInspectPlant,
   onToggleDeskLamp,
   onInspectCalendar,
@@ -989,7 +905,6 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   onMagnifierEvade,
   onInspectStickyNote,
   onEatDeskBiscuit,
-  onPocketDeskBiscuits,
   onOpenManual,
   onToggleTapeLid,
   onSelectCassette,
@@ -1098,7 +1013,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
       }}
     >
       <Canvas
-        frameloop={pause3DLoop && photoPeelAt == null ? 'demand' : 'always'}
+        frameloop={pause3DLoop && photoPeelAt == null && effectiveChuteOp?.kind !== 'delivery' ? 'demand' : 'always'}
         shadows={{ type: THREE.PCFShadowMap }}
         dpr={[1, 1.5]}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
@@ -1135,12 +1050,6 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         />
 
         <ExposureController brightness={brightness} />
-        <WorldDropBridge
-          worldDropHandlerRef={worldDropHandlerRef}
-          onDropCassetteOnDeck={onDropCassetteOnDeck}
-          onDropMagnifierOnDesk={onDropMagnifierOnDesk}
-          onDropConsumableToConsume={onDropConsumableToConsume}
-        />
         <CameraController
           focusTarget={focusTarget}
           seating={seating}
@@ -1506,37 +1415,32 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           />
         </InteractableProp>
 
-        {/* v4.0 MUTATING 3D POCKET MINT TIN (Clear open walnut spot beside blotter & mug; zero route weight) */}
-        {actStage >= 2 && (
-          <InteractableProp
-            restPosition={[0.74, 0.766, 0.48]}
-            restRotation={[0, -0.22, 0]}
-            showWorldPrompt={showWorldPrompts}
-            inspectPosition={[0, 1.31, 1.42]}
-            inspectRotation={[0.45, 0.15, 0]}
-            inspectScale={2.2}
-            horrorInspectStage={actStage}
-            isFocused={focusTarget === 'prop_mint_tin'}
-            interactionEnabled={isDeskIdle}
-            onHoverChange={(h) =>
-              onHoverPropChange(
-                h ? (lang === 'zh' ? '薄荷糖铁盒（点击取用）' : 'Mint Tin (Click to Take)') : null
-              )
-            }
-            onSelect={() => {
-              onUseMintTin?.();
-              onSelectFocus(
-                focusTarget === 'prop_mint_tin' ? 'none' : 'prop_mint_tin'
-              );
+        {coffeeStock > 0 && (
+          <group position={[0.67, DESK_TOP_Y, 0.55]}
+            onPointerOver={(event) => {
+              if (!isDeskIdle && !isOverheadDocs) return;
+              event.stopPropagation();
+              document.body.style.cursor = 'pointer';
+            }}
+            onPointerOut={() => { document.body.style.cursor = 'default'; }}
+            onClick={(event) => {
+              if (!isDeskIdle && !isOverheadDocs) return;
+              event.stopPropagation();
+              onDrinkCoffee();
             }}
           >
-            <group scale={1.18}>
-              <MintTinMesh
-                actStage={actStage}
-                route={effectiveRoute}
-                mintUseCount={mintUseCount}
-              />
-            </group>
+            <CatCoffeeCanMesh />
+          </group>
+        )}
+        {(actStage >= 2 || mintStock > 0) && (
+          <InteractableProp
+            restPosition={[0.77, DESK_TOP_Y, 0.45]}
+            restRotation={[0, -0.22, 0]}
+            isFocused={false}
+            interactionEnabled={mintStock > 0 && (isDeskIdle || isOverheadDocs)}
+            onSelect={() => onUseMintTin?.()}
+          >
+            <SeaBreezeTinMesh actStage={actStage} route={effectiveRoute} mintUseCount={mintUseCount} empty={mintStock === 0} />
           </InteractableProp>
         )}
 
@@ -1600,7 +1504,6 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           onMagnifierEvade={onMagnifierEvade}
           onInspectStickyNote={onInspectStickyNote}
           onEatDeskBiscuit={onEatDeskBiscuit}
-          onPocketDeskBiscuits={onPocketDeskBiscuits}
           onOpenManual={handleOpenManual}
         />
       </Canvas>

@@ -1,247 +1,206 @@
-import { useEffect, useState } from 'react';
-import type { CSSProperties } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import { V6_RULE_PATCH } from '../../../data/v6NestedGames';
-import type { RulePatchSpec } from '../../../data/v6NestedGames';
 import type { Language } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
 import './rulePatchApp.css';
 
 type Route = 'A' | 'B';
-type Patch = RulePatchSpec['patchTools'][number]['id'];
-type Patches = Partial<Record<number, Patch>>;
 
 interface RulePatchAppProps {
   lang: Language;
   resolvedRoute?: Route | null;
   onResolveRoute?: (route: Route, feedback: string) => void;
+  onClose?: () => void;
 }
 
-const { rows, patchTools } = V6_RULE_PATCH;
-const lockInstruction = rows.findIndex(({ defaultAction }) => defaultAction === 'POLY_LOCK');
-// The lock instruction installs the sticker on the following rail.
-const stickerRow = lockInstruction + 1;
-const pulseDuration = 360;
-const blockedPulseDuration = 620;
-const lanePosition: Record<Route, string> = { A: '23%', B: '77%' };
-const patchGlyphs: Record<Patch, string> = {
-  REDIRECT_RIGHT: '»',
-  INVERT_GATE: '↔',
-  BYPASS_LOCK: '↥',
-};
-
-function traceCircuit(patches: Patches) {
-  let lane: Route = 'A';
-
-  return rows.map(({ rowIndex, defaultAction }) => {
-    const incoming = lane;
-    const patch = patches[rowIndex];
-    const bypass = rowIndex === stickerRow && patch === 'BYPASS_LOCK';
-
-    if (!bypass) {
-      if (patch === 'REDIRECT_RIGHT') lane = 'B';
-      else if (defaultAction === 'PASS_LEFT') lane = patch === 'INVERT_GATE' ? 'B' : 'A';
-      else if (defaultAction === 'PASS_RIGHT') lane = patch === 'INVERT_GATE' ? 'A' : 'B';
-    }
-
-    const blocked = rowIndex === stickerRow && !bypass && (incoming === 'B' || lane === 'B');
-    const turn = lane;
-    if (rowIndex === stickerRow && !bypass) lane = 'A';
-
-    return { incoming, turn, outgoing: lane, blocked, bypass };
-  });
-}
+const left = 180;
+const right = 420;
+const gateX = 300;
+const pulseDuration = 1800;
+const otherLane = (route: Route): Route => route === 'A' ? 'B' : 'A';
+const railX = (route: Route) => route === 'A' ? left : right;
 
 function playSound(cue: 'playKeyClick' | 'playOsBootBeep' | 'playGlitch') {
   try {
     soundEngine[cue]();
   } catch {
-    // The circuit remains playable if CRT audio is unavailable.
+    // Audio is optional for circuit input.
   }
 }
 
-export function RulePatchApp({ lang, resolvedRoute, onResolveRoute }: RulePatchAppProps) {
-  const [patches, setPatches] = useState<Patches>({});
-  const [selected, setSelected] = useState<Patch | null>(null);
-  const [step, setStep] = useState<number | null>(null);
-  const [previewRoute, setPreviewRoute] = useState<Route | null>(null);
-  const [polyLine, setPolyLine] = useState<number | null>(null);
-
+export function RulePatchApp({ lang, resolvedRoute, onResolveRoute, onClose }: RulePatchAppProps) {
+  const [intake, setIntake] = useState<Route>('A');
+  const [crossed, setCrossed] = useState(false);
+  const [peeled, setPeeled] = useState(false);
+  const [replaced, setReplaced] = useState(false);
+  const [jump, setJump] = useState(false);
+  const [polyCue, setPolyCue] = useState<'giggle' | 'replace' | null>(null);
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<Route | null>(null);
+  const stickerTimer = useRef<number>();
+  const runTimer = useRef<number>();
+  const t = (en: string, zh: string) => lang === 'zh' ? zh : en;
+  const settled = resolvedRoute ?? result;
+  const incoming = crossed ? otherLane(intake) : intake;
+  const blocked = incoming === 'B' && !jump && !peeled;
+  const exit = blocked ? 'A' : incoming;
+  const destination = settled ?? exit;
+  const busy = running || Boolean(resolvedRoute);
+  const restored = resolvedRoute && !result;
+  const visualIntake = restored ? 'A' : intake;
+  const visualIncoming = restored ? resolvedRoute : incoming;
+  const useBridge = restored ? resolvedRoute === 'B' : jump;
+  const bridge = `C ${right} 186 466 192 466 225 S ${right} 265 ${right} 278`;
+  const pastSticker = destination === 'A' && visualIncoming === 'B'
+    ? `L ${right} 219 Q ${right} 239 400 239 H 200 Q ${left} 239 ${left} 259 V 278`
+    : useBridge && destination === 'B' ? bridge : `V 278`;
+  const path = `M ${gateX} 22 V 49 L ${railX(visualIntake)} 83 V 112
+    Q ${railX(visualIntake)} 142 ${gateX} 142 Q ${railX(visualIncoming)} 142 ${railX(visualIncoming)} 172
+    V 186 ${pastSticker} V 339`;
   const copy = V6_RULE_PATCH;
-  const localize = <T,>(en: T, zh: T): T => lang === 'zh' ? zh : en;
-  const route = resolvedRoute ?? previewRoute;
-  const activeStep = resolvedRoute ? null : step;
-  const trace = traceCircuit(patches);
-  const exit = trace[trace.length - 1].outgoing;
-  const sticker = trace[stickerRow];
-  const blocked = sticker.blocked && (activeStep ?? (previewRoute ? rows.length : -1)) >= stickerRow;
-  const stepDuration = activeStep === stickerRow && sticker.blocked ? blockedPulseDuration : pulseDuration;
-  const disabled = Boolean(resolvedRoute) || activeStep !== null;
-  const leftPort = localize(copy.leftPortLabelEn, copy.leftPortLabelZh);
-  const rightPort = localize(copy.rightPortLabelEn, copy.rightPortLabelZh);
-  const outcomeSeal = localize(copy.outcomeSealAEn, copy.outcomeSealAZh);
-  const outcomeLeak = localize(copy.outcomeLeakBEn, copy.outcomeLeakBZh);
-  const lock = rows[lockInstruction];
-  const quip = localize(lock.polyQuipEn, lock.polyQuipZh);
-  const interventions = localize(copy.polyInterferenceEn, copy.polyInterferenceZh);
+  const line = polyCue === 'giggle' ? t('Poly: Hehe!', 'Poly：嘻嘻！')
+    : polyCue === 'replace' ? t('Poly: Fresh sticker!', 'Poly：新贴纸！') : '';
+
+  useEffect(() => () => {
+    window.clearTimeout(stickerTimer.current);
+    window.clearTimeout(runTimer.current);
+  }, []);
 
   useEffect(() => {
     if (resolvedRoute) {
-      setStep(null);
-      return;
+      window.clearTimeout(runTimer.current);
+      window.clearTimeout(stickerTimer.current);
+      setRunning(false);
     }
-    if (step === null) return;
+  }, [resolvedRoute]);
 
-    const timer = window.setTimeout(() => {
-      const next = step + 1;
-      if (next === rows.length) {
-        const feedback = exit === 'A' ? outcomeSeal : outcomeLeak;
-        playSound(exit === 'A' ? 'playOsBootBeep' : 'playGlitch');
-        setStep(null);
-        setPreviewRoute(exit);
-        onResolveRoute?.(exit, feedback);
-        return;
-      }
-
-      playSound(next === stickerRow && (sticker.blocked || sticker.bypass) ? 'playGlitch' : 'playKeyClick');
-      if (next === stickerRow && sticker.blocked) setPolyLine(1);
-      if (next === stickerRow && sticker.bypass) setPolyLine(2);
-      setStep(next);
-    }, stepDuration);
-
-    return () => window.clearTimeout(timer);
-  }, [step, stepDuration, resolvedRoute, sticker.blocked, sticker.bypass, exit, outcomeSeal, outcomeLeak, onResolveRoute]);
-
-  function editSlot(index: number) {
+  function peelSticker() {
+    setResult(null);
+    setPolyCue(null);
+    setPeeled(!peeled);
     playSound('playKeyClick');
-    setPatches({ ...patches, [index]: selected === patches[index] ? undefined : selected ?? undefined });
-    setSelected(null);
-    setPreviewRoute(null);
-    setPolyLine(index === 1 ? 0 : null);
+    if (peeled) window.clearTimeout(stickerTimer.current);
+    if (!peeled && !replaced) {
+      setPolyCue('giggle');
+      stickerTimer.current = window.setTimeout(() => {
+        setPeeled(false);
+        setReplaced(true);
+        setPolyCue('replace');
+        playSound('playKeyClick');
+      }, 650);
+    }
   }
 
   function runPulse() {
-    playSound('playKeyClick');
+    const route = exit;
+    setResult(null);
+    setPolyCue(null);
+    setRunning(true);
     playSound('playOsBootBeep');
-    setSelected(null);
-    setPreviewRoute(null);
-    setPolyLine(null);
-    setStep(0);
+    runTimer.current = window.setTimeout(() => {
+      const feedback = route === 'A'
+        ? t(copy.outcomeSealAEn, copy.outcomeSealAZh)
+        : t(copy.outcomeLeakBEn, copy.outcomeLeakBZh);
+      setRunning(false);
+      setResult(route);
+      playSound(route === 'A' ? 'playOsBootBeep' : 'playGlitch');
+      onResolveRoute?.(route, feedback);
+    }, pulseDuration);
   }
 
-  function resetPatches() {
+  function reset() {
+    window.clearTimeout(stickerTimer.current);
+    setIntake('A');
+    setCrossed(false);
+    setPeeled(false);
+    setReplaced(false);
+    setJump(false);
+    setPolyCue(null);
+    setResult(null);
     playSound('playKeyClick');
-    setPatches({});
-    setSelected(null);
-    setPreviewRoute(null);
-    setPolyLine(null);
   }
+
+  const arrow = (route: Route) => route === 'A' ? '←' : '→';
 
   return (
-    <section className="rule-patch" data-testid="rule-patch-app" lang={lang} data-route={route ?? undefined}>
-      <header className="rule-patch__header">
-        <h2>{localize(copy.windowTitleEn, copy.windowTitleZh)}</h2>
-        <p>{localize(copy.headerBannerEn, copy.headerBannerZh)}</p>
-      </header>
-
-      <div className="rule-patch__workspace">
-        <div className="rule-patch__board">
-          <div className="rule-patch__input">{localize(copy.packetLabelEn, copy.packetLabelZh)}</div>
-
-          {rows.map(({ rowIndex, codeEn, codeZh, patchable }) => {
-            const code = localize(codeEn, codeZh);
-            const patch = patches[rowIndex];
-            const tool = patchTools.find(({ id }) => id === patch);
-            const slotLabel = tool ? localize(tool.labelEn, tool.labelZh) : code;
-            const { incoming, turn, outgoing, bypass } = trace[rowIndex];
-            const active = activeStep === rowIndex;
-            const visited = activeStep !== null ? activeStep > rowIndex : Boolean(previewRoute) && route === previewRoute;
-            const railStyle = {
-              '--incoming': lanePosition[incoming],
-              '--turn': lanePosition[turn],
-              '--outgoing': lanePosition[outgoing],
-              '--pulse-duration': `${stepDuration}ms`,
-            } as CSSProperties;
-
-            return (
-              <div className="rule-patch__row" key={rowIndex} data-active={active} data-visited={visited}>
-                <span className="rule-patch__code">{code}</span>
-                <div className="rule-patch__rail" style={railStyle} aria-hidden="true">
-                  <span className="rule-patch__track rule-patch__track--seal" />
-                  <span className="rule-patch__track rule-patch__track--leak" />
-                  <span className="rule-patch__branch" />
-                  <span className="rule-patch__node" />
-                  {rowIndex === stickerRow && (
-                    <span className="rule-patch__sticker" data-bypass={bypass || resolvedRoute === 'B'} data-blocking={blocked}>
-                      <span className="rule-patch__smile" />
-                    </span>
-                  )}
-                  {active && <span className="rule-patch__pulse" />}
-                </div>
-                {patchable ? (
-                  <button
-                    type="button"
-                    className="rule-patch__slot"
-                    data-filled={Boolean(patch)}
-                    data-ready={Boolean(selected)}
-                    aria-label={tool ? `${code} · ${slotLabel}` : code}
-                    title={tool ? localize(tool.descEn, tool.descZh) : code}
-                    disabled={disabled || (!patch && !selected)}
-                    onClick={() => editSlot(rowIndex)}
-                  >
-                    <span aria-hidden="true">{patch ? patchGlyphs[patch] : '+'}</span>
-                  </button>
-                ) : <span className="rule-patch__terminal" aria-hidden="true">◆</span>}
-              </div>
-            );
-          })}
-
-          <div className="rule-patch__ports">
-            <span data-lit={route === 'A'}>{leftPort}</span>
-            <span data-lit={route === 'B'}>{rightPort}</span>
-          </div>
-        </div>
-
-        <div className="rule-patch__palette">
-          {patchTools.map(({ id, labelEn, labelZh, descEn, descZh }) => (
-            <button
-              type="button"
-              key={id}
-              className="rule-patch__tool"
-              aria-pressed={selected === id}
-              disabled={disabled}
-              onClick={() => {
-                playSound('playKeyClick');
-                setSelected(selected === id ? null : id);
-              }}
-            >
-              <span className="rule-patch__glyph" aria-hidden="true">{patchGlyphs[id]}</span>
-              <span>
-                <strong>{localize(labelEn, labelZh)}</strong>
-                <small>{localize(descEn, descZh)}</small>
-              </span>
-            </button>
+    <section className="rule-patch" data-testid="rule-patch-app" lang={lang} data-route={settled ?? undefined}>
+      <div className="rule-patch__board" data-destination={destination} data-running={running} data-settled={Boolean(settled)}>
+        <svg className="rule-patch__circuit" viewBox="0 0 600 370" aria-hidden="true">
+          <path className="rule-patch__track rule-patch__track--seal" d="M180 83V339" />
+          <path className="rule-patch__track rule-patch__track--leak" d="M420 83V339" />
+          <path className="rule-patch__wiring" d="M300 22V49L180 83 M300 49L420 83 M180 112Q180 142 300 142Q420 142 420 172 M420 112Q420 142 300 142Q180 142 180 172 M180 239H420" />
+          <path className="rule-patch__bridge-rail" d={`M420 186 ${bridge}`} data-jump={useBridge} />
+          <path className="rule-patch__preview" d={path} />
+          {[83, 172, 278].map(y => (
+            <g key={y} className="rule-patch__rivets">
+              <circle cx={left} cy={y} r="4" />
+              <circle cx={right} cy={y} r="4" />
+            </g>
           ))}
-          <div className="rule-patch__controls">
-            <button type="button" className="rule-patch__run" disabled={disabled} onClick={runPulse}>
-              <span aria-hidden="true">▶</span> {localize('RUN PULSE', '运行脉冲')}
-            </button>
-            <button
-              type="button"
-              className="rule-patch__reset"
-              aria-label={localize('Reset patches', '重置补丁')}
-              title={localize('Reset patches', '重置补丁')}
-              disabled={disabled}
-              onClick={resetPatches}
-            >
-              <span aria-hidden="true">↺</span>
-            </button>
-          </div>
+          <circle className="rule-patch__socket rule-patch__socket--seal" cx={left} cy="339" r="8" />
+          <circle className="rule-patch__socket rule-patch__socket--leak" cx={right} cy="339" r="8" />
+          {running ? (
+            <circle className="rule-patch__orb" r="7">
+              <animateMotion path={path} dur={`${pulseDuration}ms`} fill="freeze" />
+            </circle>
+          ) : (
+            <circle className="rule-patch__orb" r="7" cx={settled ? railX(destination) : gateX} cy={settled ? 339 : 22} />
+          )}
+        </svg>
+
+        <span className="rule-patch__packet">80-404</span>
+        <span className="rule-patch__label rule-patch__label--intake">{t('Intake', '接收')}</span>
+        <button className="rule-patch__gate rule-patch__gate--intake" type="button" disabled={busy}
+          aria-label={t('Flip intake', '反转接收闸门')} aria-pressed={intake === 'B'} onClick={() => {
+            setIntake(otherLane(intake));
+            setResult(null);
+            playSound('playKeyClick');
+          }}>{arrow(visualIntake)}</button>
+        <span className="rule-patch__label rule-patch__label--address">{t('Apt. 304', '304 室')}</span>
+        <button className="rule-patch__gate rule-patch__gate--address" type="button" disabled={busy}
+          aria-label={t('Flip address gate', '反转地址闸门')} aria-pressed={crossed} onClick={() => {
+            setCrossed(!crossed);
+            setResult(null);
+            playSound('playKeyClick');
+          }}>{arrow(visualIncoming)}</button>
+
+        <button className="rule-patch__sticker" type="button" disabled={busy}
+          aria-label={t('Peel Poly’s sticker', '揭开 Poly 的贴纸')} aria-pressed={peeled}
+          data-peeled={peeled} data-fresh={polyCue === 'replace'} onClick={peelSticker}>
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <circle cx="11" cy="11" r="2" /><circle cx="21" cy="11" r="2" />
+            <path d="M8 19Q16 28 24 19" fill="none" stroke="currentColor" strokeWidth="2.4" />
+          </svg>
+        </button>
+        <button className="rule-patch__jump" type="button" disabled={busy}
+          aria-pressed={useBridge} onClick={() => {
+            setJump(!jump);
+            setResult(null);
+            playSound('playKeyClick');
+          }}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 18h4v-5a5 5 0 0 1 10 0v5h4M18 15l3 3-3 3" />
+          </svg>
+          {t('JUMP', '跳过')}
+        </button>
+        <span className="rule-patch__poly" role="status">{line}</span>
+
+        <div className="rule-patch__port rule-patch__port--seal" data-selected={destination === 'A'}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V7a5 5 0 0 1 10 0v4M5 11h14v10H5zM12 14v4" /></svg>
+          {t('SEAL', '封存')}
+        </div>
+        <div className="rule-patch__port rule-patch__port--leak" data-selected={destination === 'B'}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12q10-14 20 0Q12 26 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+          {t('LEAK', '外泄')}
         </div>
       </div>
-
-      <div className="rule-patch__status" role="status" data-outcome={Boolean(route)}>
-        {route ? (route === 'A' ? outcomeSeal : outcomeLeak) : (polyLine === null ? quip : interventions[polyLine])}
-      </div>
+      <footer className="rule-patch__controls">
+        <button className="rule-patch__reset" type="button" disabled={busy} aria-label={t('Reset', '重置')} onClick={reset}>↺</button>
+        <button className="rule-patch__run" type="button" disabled={resolvedRoute ? !onClose : running || (peeled && !replaced)}
+          onClick={resolvedRoute ? onClose : runPulse}>
+          {resolvedRoute ? t('CLOSE', '关闭') : running ? t('RUNNING', '运行中') : t('▶ RUN', '▶ 运行')}
+        </button>
+      </footer>
     </section>
   );
 }

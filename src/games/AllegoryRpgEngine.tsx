@@ -216,8 +216,9 @@ function paperRoom(ctx: Ctx, scene: Scene, boil: number) {
         break;
     }
   });
-  speckle(ctx, 25, '#5f3b5220', 2600);
-  speckle(ctx, 73, '#fff9e16b', 1550);
+  speckle(ctx, 25, '#5f3b5220', 2100);
+  speckle(ctx, 73, '#fff9e14d', 1550);
+  speckle(ctx, 46 + boil, '#81634b31', 380);
 }
 
 function renderDesk(ctx: Ctx, x: number, y: number) {
@@ -291,7 +292,16 @@ function cellarRoom(ctx: Ctx, { room, index }: Scene) {
   });
 }
 
-function water(ctx: Ctx, time: number, player: Point) {
+function water(ctx: Ctx, time: number, player: Point, gait: number) {
+  for (let i = 0; i < 15; i++) {
+    const y = 105 + i * 5;
+    const amplitude = 1 + i * .22;
+    const points: number[] = [];
+    for (let x = 0; x <= WIDTH; x += 8) {
+      points.push(x, y + Math.round(Math.sin(x * .053 + i + time * 1.45) * amplitude));
+    }
+    line(ctx, i % 3 ? '#061013a0' : '#91aeb65b', points);
+  }
   for (let i = 0; i < 84; i++) {
     const y = 103 + Math.floor(noise(90, i) * 75);
     const x = Math.floor(noise(i, 90) * WIDTH + Math.sin(time * 2 + i) * 5);
@@ -305,12 +315,14 @@ function water(ctx: Ctx, time: number, player: Point) {
       ctx.fillRect(Math.round(x + Math.sin(i * 1.5 + time * 3) * (2 + i / 3)), Math.round(depth + i * 2), 3 + i % 5, 1);
     }
   }
-  for (const [x, y, phase] of [[50, 127, 0.2], [247, 151, 0.7], [player.x, player.y + 1, 0.9]]) {
-    const r = (time * 0.85 + phase) % 1;
-    ctx.globalAlpha = (1 - r) * 0.75;
-    oval(ctx, Math.round(x), Math.round(y), 2 + r * 15, 1 + r * 4, '#131e2600', '#9eaaa3');
-    ctx.globalAlpha = 1;
+  for (const [x, y, phase, strength] of [[50, 127, .2, .75], [247, 151, .7, .6], [player.x, player.y + 1, .9, gait ? .9 : .24]]) {
+    for (let ring = 0; ring < 2; ring++) {
+      const r = (time * .85 + phase + ring * .25) % 1;
+      ctx.globalAlpha = (1 - r) * strength;
+      oval(ctx, Math.round(x), Math.round(y), 2 + r * 22, 1 + r * 5, '#131e2600', '#899f99');
+    }
   }
+  ctx.globalAlpha = 1;
 }
 
 function corridor(ctx: Ctx, scene: Scene, camera: number) {
@@ -448,11 +460,12 @@ function bloomRoom(ctx: Ctx, { room, index }: Scene) {
 }
 
 function bloomProps(ctx: Ctx, scene: Scene, time: number, reveal: number, trail: Footprint[]) {
-  const breath = Math.sin(time * 1.65);
+  const breath = Math.sin(time * 1.45);
   for (const [x, y, size] of [[29, 120, 28], [65, 62, 17], [25, 46, 25], [297, 28, 27], [293, 145, 23]]) {
-    line(ctx, '#53394b', [x - 13, y + 35, x + 7, y + 17, x, y], 3);
-    petal(ctx, x + 7, y + 18, size, size / 3, -1.2 + breath * 0.07, '#798270', '#c9a38a');
-    corolla(ctx, x + Math.round(breath * 2), y, size + breath, time * 0.08, scene.index === 1);
+    const sway = Math.sin(time * 1.14 + x * .035);
+    line(ctx, '#53394b', [x - 13, y + 35, x + 7 + sway * 2, y + 17, x + sway * 4, y], 3);
+    petal(ctx, x + 7 + sway * 2, y + 18, size, size / 3, -1.2 + sway * .15, '#798270', '#c9a38a');
+    corolla(ctx, x + Math.round(sway * 4), y, size + breath, sway * .12, scene.index === 1);
   }
   for (const point of trail) {
     const life = clamp(1 - (time - point.born) / 2.5, 0, 1);
@@ -522,12 +535,19 @@ function bloomProps(ctx: Ctx, scene: Scene, time: number, reveal: number, trail:
       }
     }
   });
-  for (let i = 0; i < 46; i++) {
-    const x = Math.floor((noise(i, 22) * WIDTH + time * (1 + i % 3)) % WIDTH);
-    const y = Math.floor(28 + noise(22, i) * 134 + Math.sin(time * 0.7 + i) * 6);
-    ctx.fillStyle = i % 3 ? '#ffc98570' : '#f9eacf';
-    ctx.fillRect(x, y, 1, 1);
+}
+
+function goldenSpores(ctx: Ctx, time: number) {
+  for (let i = 0; i < 28; i++) {
+    const x = Math.floor(noise(i, 22) * WIDTH + Math.sin(time * .72 + i) * (4 + i % 6));
+    const y = HEIGHT - Math.floor((noise(22, i) * HEIGHT + time * (3 + i % 5)) % HEIGHT);
+    ctx.globalAlpha = .13 + .37 * Math.pow(Math.sin(time * 1.3 + i), 2);
+    ctx.fillStyle = '#ffc483';
+    ctx.fillRect(x - 1, y, 3, 1);
+    ctx.fillStyle = '#ffedb4';
+    ctx.fillRect(x, y, 1, i % 7 ? 1 : 2);
   }
+  ctx.globalAlpha = 1;
 }
 
 function character(ctx: Ctx, style: FableVisualStyle, x: number, y: number, facing: Point, gait: number, time: number) {
@@ -599,9 +619,12 @@ const LIGHT_RAYS = Array.from({ length: 97 }, (_, i) => ({
 
 function getLight(scene: Scene, player: Point, aim: Point, time: number, camera: number, reveal: number): Light {
   switch (scene.style) {
-    case 'corpse_flashlight':
+    case 'corpse_flashlight': {
+      const contact = noise(Math.floor(time * 12), 82);
       return { origin: { x: player.x, y: player.y - 13 }, direction: aim, range: 150, cone: 0.79,
-        ambient: 0.075, strength: (1 - reveal) * (0.92 + Math.sin(time * 38) * 0.018), tint: [1.0, 0.9, 0.7], walls: CELLAR_WALLS };
+        ambient: 0.075, strength: (1 - reveal) * (contact < .065 ? .59 : .84 + contact * .17),
+        tint: [1.0, 0.94, 0.79], walls: CELLAR_WALLS };
+    }
     case 'omori_pastel': {
       const desk = scene.index === 2;
       return { origin: desk ? { x: 177, y: 68 } : { x: 151, y: 49 }, direction: { x: 0.18, y: 0.984 },
@@ -622,7 +645,7 @@ function getLight(scene: Scene, player: Point, aim: Point, time: number, camera:
 }
 
 // The visibility fan clips the half-resolution light against authored wall segments.
-function clipVisibility(ctx: Ctx, light: Light) {
+function clipVisibility(ctx: Ctx, light: Light, scale: number) {
   const { origin, walls, range } = light;
   ctx.beginPath();
   for (const ray of LIGHT_RAYS) {
@@ -638,7 +661,7 @@ function clipVisibility(ctx: Ctx, light: Light) {
       const u = (dx * ray.y - dy * ray.x) / denominator;
       if (t >= 0 && u >= 0 && u <= 1) reach = Math.min(reach, t);
     }
-    ctx.lineTo((origin.x + reach * ray.x) / 2, (origin.y + reach * ray.y) / 2);
+    ctx.lineTo((origin.x + reach * ray.x) * scale, (origin.y + reach * ray.y) * scale);
   }
   ctx.closePath();
   ctx.clip();
@@ -677,7 +700,7 @@ function updateLightmap(map: Ctx, radiance: Ctx, image: ImageData, light: Light)
   map.fillStyle = `rgb(${shade},${shade},${shade})`;
   map.fillRect(0, 0, LIGHT_WIDTH, LIGHT_HEIGHT);
   map.save();
-  if (light.walls.length) clipVisibility(map, light);
+  if (light.walls.length) clipVisibility(map, light, .5);
   map.drawImage(radiance.canvas, 0, 0);
   map.restore();
 }
@@ -707,6 +730,55 @@ function quantizeCorridor(ctx: Ctx) {
     }
   }
   ctx.putImageData(image, 0, 0);
+}
+
+function dustInBeam(ctx: Ctx, light: Light, time: number, cellar: boolean) {
+  ctx.save();
+  if (light.walls.length) clipVisibility(ctx, light, 1);
+  for (let i = 0; i < 70; i++) {
+    const x = (noise(i, 102) * WIDTH + time * (1.8 + i % 3)) % WIDTH;
+    const y = (noise(102, i) * HEIGHT + time * 1.1 + Math.sin(time * .8 + i) * 4 + HEIGHT) % HEIGHT;
+    const dx = x - light.origin.x;
+    const dy = y - light.origin.y;
+    const length = Math.hypot(dx, dy);
+    const dot = (dx * light.direction.x + dy * light.direction.y) / (length || 1);
+    const edge = clamp((dot - light.cone) / (1 - light.cone), 0, 1);
+    const fade = clamp(1 - length / light.range, 0, 1);
+    if (edge * fade < .06) continue;
+    ctx.globalAlpha = edge * fade * (cellar ? light.strength * .72 : .63);
+    ctx.fillStyle = cellar ? '#d9e9dc' : '#ffedb7';
+    ctx.fillRect(Math.floor(x), Math.floor(y), i % 9 ? 1 : 2, 1);
+  }
+  ctx.restore();
+}
+
+function corridorAtmosphere(ctx: Ctx, game: Session, time: number, camera: number) {
+  for (const point of game.trail) {
+    const age = time - point.born;
+    if (age > 1) continue;
+    for (let i = 0; i < 7; i++) {
+      const drift = noise(point.x + i, point.y) - .5;
+      ctx.globalAlpha = (1 - age) * (.24 + .18 * Math.cos(age * 24 - i * .7));
+      ctx.fillStyle = i % 2 ? '#90a88e' : '#d8e6d4';
+      ctx.fillRect(Math.round(point.x - camera + drift * (8 + age * 22)),
+        Math.round(point.y - noise(i, point.x) * age * 14), i % 4 ? 1 : 2, 1);
+    }
+  }
+  const beat = Math.floor(time * 10);
+  const phase = beat % 60;
+  if (phase < 9) {
+    const y = 22 + phase * 8;
+    for (let i = 0; i < 3; i++) {
+      const x = 47 + noise(i, beat) * 170;
+      const width = 27 + noise(beat, i) * 58;
+      ctx.globalAlpha = .18 + (8 - phase) * .032;
+      ctx.fillStyle = '#070b09';
+      ctx.fillRect(Math.round(x - camera), y + i * 7, Math.round(width), i % 2 ? 2 : 3);
+      ctx.fillStyle = '#bf4748';
+      ctx.fillRect(Math.round(x - camera), y + i * 7 - 1, Math.round(width * .8), 1);
+    }
+  }
+  ctx.globalAlpha = 1;
 }
 
 function cellarSignals(ctx: Ctx, scene: Scene, player: Point, aim: Point, time: number, reveal: number) {
@@ -846,7 +918,7 @@ function createRenderer(output: Ctx) {
     const faith = scene.style === 'faith_corridor';
     const bloom = scene.style === 'middens_bloom';
     const reveal = game.revealedAt ? clamp((time - game.revealedAt) / 0.55, 0, 1) : 0;
-    const pose = paper && scene.index !== 2 ? Math.floor(time * 4) % 4 : 0;
+    const pose = paper ? Math.floor(time * 4) % 4 : 0;
     const key = `${scene.room.id}/${pose}/${camera}`;
     if (key !== backgroundKey) {
       backgroundKey = key;
@@ -857,7 +929,7 @@ function createRenderer(output: Ctx) {
     }
 
     albedo.drawImage(background.canvas, 0, 0);
-    if (cellar) water(albedo, time, player);
+    if (cellar) water(albedo, time, player, game.gait);
     if (bloom) bloomProps(albedo, scene, time, reveal, game.trail);
     const dx = pointer ? pointer.x - player.x : 0;
     const dy = pointer ? pointer.y - (player.y - 13) : 0;
@@ -865,7 +937,8 @@ function createRenderer(output: Ctx) {
     const aim = length > 3 ? { x: dx / length, y: dy / length } : facing;
     character(albedo, scene.style, player.x - camera, player.y, cellar ? aim : facing, game.gait, time);
 
-    updateLightmap(lightmap, radiance, lightImage, getLight(scene, player, aim, time, camera, reveal));
+    const light = getLight(scene, player, aim, time, camera, reveal);
+    updateLightmap(lightmap, radiance, lightImage, light);
     albedo.globalCompositeOperation = 'multiply';
     albedo.drawImage(lightmap.canvas, 0, 0, WIDTH, HEIGHT);
     albedo.globalCompositeOperation = 'source-over';
@@ -873,6 +946,9 @@ function createRenderer(output: Ctx) {
     output.filter = paper ? `saturate(${[1, 0.67, 0.28][scene.index] ?? 0.28})` : 'none';
     output.drawImage(albedo.canvas, 0, 0);
     output.filter = 'none';
+    if (paper || cellar) dustInBeam(output, light, time, cellar);
+    if (faith) corridorAtmosphere(output, game, time, camera);
+    if (bloom) goldenSpores(output, time);
     if (cellar) cellarSignals(output, scene, player, aim, time, reveal);
     if (paper && scene.index === 2 && reveal) {
       const y = Math.round(14 + reveal * 15);
@@ -912,7 +988,7 @@ function movePlayer(scene: Scene, game: Session, dt: number, time: number) {
   }
   const travelled = distance(player, game.player);
   game.gait = travelled ? game.gait + travelled : 0;
-  if (travelled && scene.style === 'middens_bloom' && time - game.lastPrint >= 0.15) {
+  if (travelled && (scene.style === 'middens_bloom' || scene.style === 'faith_corridor') && time - game.lastPrint >= .15) {
     game.lastPrint = time;
     game.trail.push({ x: Math.round(player.x), y: Math.round(player.y), born: time });
     if (game.trail.length > 18) game.trail.shift();
@@ -1137,7 +1213,11 @@ function AllegoryRpgSession({ fableId, lang, onComplete, onExit }: AllegoryRpgPr
       <div className="allegory-rpg__shell">
         <header className="allegory-rpg__header">
           <h2>{roomTitle}</h2>
-          {onExit && <button type="button" onClick={() => onExit()}>{localized(lang, 'Exit', '退出')}</button>}
+          {onExit && (
+            <button className="allegory-rpg__exit" type="button" onClick={onExit}>
+              {localized(lang, 'Exit', '退出')}
+            </button>
+          )}
         </header>
         <div className="allegory-rpg__viewport">
           <div className="allegory-rpg__screen">
@@ -1178,7 +1258,7 @@ function AllegoryRpgSession({ fableId, lang, onComplete, onExit }: AllegoryRpgPr
                 <button type="button" onClick={() => {
                   rootRef.current?.focus({ preventScroll: true });
                   advanceDialogue();
-                }}>{next}</button>
+                }}>{next} <span aria-hidden="true">▸</span></button>
               </div>
             ) : <p className="allegory-rpg__hint" role="status">{hint}</p>}
           </div>
