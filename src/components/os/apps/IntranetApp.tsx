@@ -1,15 +1,19 @@
+import { useId, useState } from 'react';
 import { getCampaignScript } from '../../../data/campaignScript';
+import { getOptionalLoreDocs, getOptionalLoreTitle } from '../../../data/v6OptionalLore';
 import type { ActStage, Language, RouteChoiceKey } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
 
 export function IntranetApp({
   lang,
   actStage,
+  lockedRoute = null,
   routeDecisions,
   onRecordRouteChoice,
 }: {
   lang: Language;
   actStage: ActStage;
+  lockedRoute?: 'A' | 'B' | null;
   routeDecisions?: Partial<Record<RouteChoiceKey, 'A' | 'B'>>;
   onRecordRouteChoice?: (key: RouteChoiceKey, side: 'A' | 'B', weight: number, feedback: string) => void;
 }) {
@@ -18,6 +22,9 @@ export function IntranetApp({
   const bulletin = actStage >= 2 ? script.stage2Bulletins.ref201 : null;
   const choice = actStage === 2 ? script.v4.pcChoices.pc_choice_intranet_s2 : null;
   const picked = routeDecisions?.pc_choice_intranet_s2;
+  const notices = getOptionalLoreDocs(actStage, lockedRoute, 'intranet');
+  const [selectedNoticeId, setSelectedNoticeId] = useState<string | null>(null);
+  const noticeIdPrefix = useId();
 
   return (
     <article className="os-doc-pre campaign-intranet">
@@ -72,6 +79,41 @@ export function IntranetApp({
               {picked === 'A' ? choice.optionAFeedback : choice.optionBFeedback}
             </p>
           )}
+        </section>
+      )}
+      {notices.length > 0 && (
+        <section>
+          <h3>{lang === 'zh' ? '内部通告与备忘' : 'NOTICES & MEMOS'}</h3>
+          {notices.map((doc) => {
+            const selected = doc.id === selectedNoticeId;
+            const panelId = `${noticeIdPrefix}-${doc.id}`;
+            const { code, category, author, body, marginNote } = lang === 'zh'
+              ? { code: doc.codeZh, category: doc.categoryZh, author: doc.authorZh, body: doc.bodyZh, marginNote: doc.marginNoteZh }
+              : { code: doc.codeEn, category: doc.categoryEn, author: doc.authorEn, body: doc.bodyEn, marginNote: doc.marginNoteEn };
+
+            return (
+              <div key={doc.id}>
+                <button
+                  type="button"
+                  className={`os-file-item ${selected ? 'selected' : ''}`}
+                  aria-expanded={selected}
+                  aria-controls={panelId}
+                  onClick={() => {
+                    soundEngine.playKeyClick();
+                    setSelectedNoticeId(selected ? null : doc.id);
+                  }}
+                >
+                  <span className="os-file-name">{getOptionalLoreTitle(doc, lang)}</span>
+                  <span className="os-file-meta">{code} · {category} · {doc.date}</span>
+                </button>
+                <div id={panelId} hidden={!selected}>
+                  <p><strong>{author}</strong></p>
+                  {body.map((line, index) => <p key={index}>{line}</p>)}
+                  {marginNote && <p><em>{marginNote}</em></p>}
+                </div>
+              </div>
+            );
+          })}
         </section>
       )}
     </article>

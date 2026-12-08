@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -16,7 +16,39 @@ interface StageProps {
 }
 
 const TAU = Math.PI * 2;
-const noRaycast = () => {};
+const noRaycast = () => null;
+
+function bakeOrganicAO(geometry: THREE.BufferGeometry, center: Position,
+  contactDistance: (vertex: THREE.Vector3, u: number, v: number) => number,
+  tint: (u: number, v: number) => number,
+  bloom: boolean,
+) {
+  const { position, normal, uv, color } = geometry.attributes;
+  const colors = new Float32Array(position.count * 3);
+  const point = new THREE.Vector3(), outward = new THREE.Vector3(), direction = new THREE.Vector3();
+  const centroid = new THREE.Vector3(...center);
+  for (let i = 0; i < position.count; i++) {
+    point.fromBufferAttribute(position, i);
+    outward.fromBufferAttribute(normal, i);
+    direction.copy(point).sub(centroid).normalize();
+    const u = uv.getX(i), v = uv.getY(i);
+    const contact = 1 - THREE.MathUtils.smoothstep(contactDistance(point, u, v), 0, .08);
+    const crevice = 1 - THREE.MathUtils.smoothstep(outward.dot(direction), -.42, .22);
+    const shade = 1 - .24 * contact - .13 * crevice;
+    const warmth = tint(u, v);
+    colors[i * 3] = (color?.getX(i) ?? 1) * shade;
+    colors[i * 3 + 1] = (color?.getY(i) ?? 1) * shade * (1 - warmth * (bloom ? .035 : .085));
+    colors[i * 3 + 2] = (color?.getZ(i) ?? 1) * shade * (1 - warmth * (bloom ? .12 : .028));
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geometry;
+}
+
+// Shared petal meshes use the root-to-tip UV so both sides meet at the same shade.
+function bakePetalAO(geometry: THREE.BufferGeometry) {
+  return bakeOrganicAO(geometry, [0, .12, .32], (_point, _u, v) => v * .23, (_u, v) => v, true);
+}
+
 const crtPerch = (x: number, z: number): Position =>
   [x, 1.591 + .6 * crtShellRidge(x, 1, z + .24, false), z];
 function useCanvasTexture(size: number, paint: (ctx: CanvasRenderingContext2D) => void) {
@@ -406,8 +438,8 @@ const chin: Strand[] = [
 ];
 
 const partitionGrowth: Strand[] = [
-  { points: [[0.44, 1.22, -0.788], [0.48, 1.45, -0.779], [0.43, 1.64, -0.772], [0.47, 1.86, -0.797], [0.61, 1.9, -0.79]], radius: 0.027, ribs: 16, material: 'fascia' },
-  ...Array.from({ length: 12 }, (_, i): Strand => {
+  { points: [[0.44, 1.22, -0.788], [0.48, 1.45, -0.779], [0.43, 1.64, -0.772], [0.47, 1.75, -0.797], [0.61, 1.79, -0.79]], radius: 0.027, ribs: 16, material: 'fascia' },
+  ...Array.from({ length: 8 }, (_, i): Strand => {
     const y = 1.41 + i * 0.034 + Math.sin(i * 3.4) * 0.008;
     const direction = i % 3 === 0 ? -1 : 1;
     const span = direction * (0.043 + Math.sin(i * 0.27) * (0.09 + i % 3 * 0.029));
@@ -431,7 +463,7 @@ function FasciaMembrane({ materials }: { materials: TissueMaterials }) {
       const v = uv.getY(i);
       const fold = Math.sin(Math.PI * u) ** 2;
       const roll = 0.5 + 0.5 * Math.cos(u * 6 * Math.PI + 0.5);
-      const across = -0.835 + u * (0.41 - 0.10 * v);
+      const across = -0.835 + u * (0.28 - 0.08 * v);
       const topStart = 0.44 + 0.10 * u + 0.03 * Math.sin(u * 22);
       if (v < 0.61) {
         const amount = v / 0.61;
@@ -497,7 +529,7 @@ function WeepingNodules({ materials }: { materials: TissueMaterials }) {
   return <>
     <Tendons strands={noduleVeins} materials={materials} />
     <group ref={group} position={[1.097, 0.756, -0.147]}>
-      {[[-0.004, 0.013, -0.081], [-0.012, 0.008, -0.044], [0.001, 0.006, -0.013], [0.014, 0.005, 0.014], [0.020, -0.012, 0.052]].map(([x, y, z], i) =>
+      {[[-0.004, 0.013, -0.081], [0.001, 0.006, -0.013], [0.020, -0.012, 0.052]].map(([x, y, z], i) =>
         <mesh key={i} geometry={geometry} position={[x, y, z]} scale={[0.031 - i * 0.003, 0.027, 0.031 + i % 2 * 0.008]}
           rotation={[i * 0.21, i * 0.63, i * 0.24]} material={i === 0 || i === 3 ? materials.bone : materials.fascia}
           castShadow={false} raycast={noRaycast} />)}
@@ -1272,32 +1304,23 @@ type Colony = {
 const rearColonies: Colony[] = [
   { anchor: [-.99, 1.38, -.778], tip: [-.99, 1.66, -.68], radius: .104,
     flower: { rotation: [1.15, .2, -.23], size: .156 } },
-  { anchor: [-.28, 1.90, -.775], tip: [-.39, 1.76, -.65], radius: .093,
-    flower: { rotation: [1.12, -.34, .21], size: .136 } },
-  { anchor: [.08, 1.89, -.781], tip: [.11, 1.78, -.715], radius: .075 },
-  { anchor: [.44, 1.89, -.777], tip: [.48, 1.76, -.73], radius: .089 },
-  { anchor: [1.15, 1.86, -.776], tip: [1.11, 1.70, -.65], radius: .109,
-    flower: { rotation: [1.30, -.36, -.42], size: .166 } },
+  { anchor: [-.28, 1.78, -.775], tip: [-.39, 1.71, -.72], radius: .078,
+    flower: { rotation: [1.12, -.34, .21], size: .111 } },
+  { anchor: [1.15, 1.76, -.776], tip: [1.08, 1.65, -.69], radius: .098,
+    flower: { rotation: [1.30, -.36, -.42], size: .143 } },
   { anchor: [1.15, 1.44, -.777], tip: [1.11, 1.48, -.65], radius: .079 },
-  { anchor: [1.15, 1.26, -.777], tip: [1.22, 1.19, -.69], radius: .074 },
+  { anchor: [1.15, 1.26, -.777], tip: [1.17, 1.19, -.69], radius: .061 },
 ];
 const foregroundColonies: Colony[] = [
-  { anchor: cabinet(-.22, 1.28, .10), tip: cabinet(-.23, 1.41, .18), radius: .072,
-    flower: { rotation: [.78, -.24, .20], size: .148 } },
   { anchor: cabinet(.25, 1.26, .16), tip: cabinet(.24, 1.34, .23), radius: .061 },
-  { anchor: cabinet(-.25, 1.04, .09), tip: cabinet(-.29, 1.03, .22), radius: .078 },
-  { anchor: cabinet(-.25, .71, .14), tip: cabinet(-.30, .68, .24), radius: .057,
-    flower: { rotation: [1.08, -.38, .68], size: .107 } },
   { anchor: cabinet(.25, .87, .14), tip: cabinet(.29, .90, .21), radius: .047 },
   { anchor: [-.48, 1.575, -.20], tip: [-.432, 1.67, -.168], radius: .051,
     flower: { rotation: [1.01, .38, -.24], size: .136 } },
   { anchor: [.483, 1.59, -.32], tip: [.51, 1.651, -.28], radius: .047 },
   { anchor: [-.845, 1.12, -.444], tip: [-.868, 1.17, -.434], radius: .034 },
   { anchor: [-.822, .739, .62], tip: [-.773, .699, .675], radius: .057 },
-  { anchor: [-.725, .712, .656], tip: [-.685, .645, .675], radius: .056 },
-  { anchor: [1.074, .73, .649], tip: [1.057, .692, .676], radius: .062,
-    flower: { rotation: [1.17, -.38, -.59], size: .125 } },
-  { anchor: [1.118, .739, .23], tip: [1.15, .682, .25], radius: .059 },
+  { anchor: [1.015, .754, .579], tip: [.995, .724, .564], radius: .037,
+    flower: { rotation: [1.17, -.38, -.59], size: .086 } },
   { anchor: [1.118, .742, -.34], tip: [1.16, .745, -.36], radius: .057 },
 ];
 const colonies = [...rearColonies, ...foregroundColonies];
@@ -1306,14 +1329,13 @@ function colonyStrands(bloom: boolean): Strand[] {
   const rind = bloom ? 'root' : 'fascia';
   const fiber = bloom ? 'velvet' : 'bone';
   const rails: Position[][] = [
-    [[-.99, 1.27, -.79], [-1.01, 1.41, -.775], [-.972, 1.62, -.765], [-1, 1.84, -.769],
-      [-.81, 1.89, -.777], [-.57, 1.878, -.773], [-.285, 1.895, -.78]],
-    [[.41, 1.897, -.772], [.62, 1.884, -.766], [.90, 1.906, -.773], [1.145, 1.87, -.779],
+    [[-.99, 1.27, -.79], [-1.01, 1.41, -.775], [-.972, 1.62, -.765], [-1, 1.75, -.769],
+      [-.81, 1.79, -.777], [-.57, 1.776, -.773], [-.285, 1.785, -.78]],
+    [[.41, 1.79, -.772], [.62, 1.775, -.766], [.90, 1.79, -.773], [1.145, 1.77, -.779],
       [1.159, 1.69, -.769], [1.123, 1.57, -.778], [1.164, 1.37, -.771], [1.133, 1.245, -.774]],
-    [[1.145, 1.87, -.779], [1.034, 1.813, -.764], [.99, 1.72, -.713], [1.018, 1.59, -.679],
+    [[1.145, 1.77, -.779], [1.034, 1.75, -.764], [.99, 1.69, -.713], [1.018, 1.59, -.679],
       [.989, 1.54, -.664], [.959, 1.579, -.66]],
-    [cabinet(-.249, .69, .23), cabinet(-.258, .88, .26), cabinet(-.254, 1.06, .24),
-      cabinet(-.245, 1.272, .27), cabinet(-.121, 1.287, .27), cabinet(.11, 1.284, .257),
+    [cabinet(.12, 1.284, .20), cabinet(.19, 1.285, .235), cabinet(.22, 1.284, .257),
       cabinet(.25, 1.268, .235)],
   ];
   const branches = colonies.flatMap(({ anchor, tip: [x, y, z], radius }, i) => {
@@ -1407,7 +1429,7 @@ function paintPores(ctx: CanvasRenderingContext2D) {
 
 function ColonyTissue({ bloom, materials }: { bloom: boolean; materials: TissueMaterials }) {
   const map = useCanvasTexture(128, paintPores);
-  const { lobe, polyp, porous } = useMemo(() => {
+  const { lobe, polyp, organMaterial, budMaterial } = useMemo(() => {
     const lobe = new THREE.SphereGeometry(1, 13, 10);
     const vertices = lobe.attributes.position;
     for (let i = 0; i < vertices.count; i++) {
@@ -1416,17 +1438,25 @@ function ColonyTissue({ bloom, materials }: { bloom: boolean; materials: TissueM
       vertices.setXYZ(i, x * deformation, y, z * deformation);
     }
     lobe.computeVertexNormals();
-    const porous = new THREE.MeshStandardMaterial({
+    bakeOrganicAO(lobe, [0, 0, 0], point => (point.y + 1) * .07, (_u, v) => v, bloom);
+    const organMaterial = bloom ? materials.velvet.clone() : new THREE.MeshStandardMaterial({
       map, roughness: .48, emissive: '#b37e69', emissiveMap: map, emissiveIntensity: .44,
     });
-    return { lobe, polyp: new THREE.IcosahedronGeometry(1, 0), porous };
-  }, [map]);
-  useEffect(() => () => { lobe.dispose(); polyp.dispose(); porous.dispose(); }, [lobe, polyp, porous]);
+    const budMaterial = (bloom ? materials.corolla : materials.fascia).clone();
+    organMaterial.vertexColors = budMaterial.vertexColors = true;
+    return { lobe, polyp: new THREE.IcosahedronGeometry(1, 0), organMaterial, budMaterial };
+  }, [bloom, map, materials]);
+  useEffect(() => () => {
+    lobe.dispose();
+    polyp.dispose();
+    organMaterial.dispose();
+    budMaterial.dispose();
+  }, [lobe, polyp, organMaterial, budMaterial]);
   const { organs, buds, polyps } = useMemo(() => {
     const organs: TissueInstance[] = [], buds: TissueInstance[] = [], polyps: TissueInstance[] = [];
     colonies.forEach(({ anchor, tip: [x, y, z], radius }, i) => {
       const small = i >= rearColonies.length;
-      const tint = new THREE.Color(bloom ? '#ffb9ad' : '#e2c2a3');
+      const tint = new THREE.Color(bloom ? '#ffb9ad' : '#e2c2a3').multiplyScalar(.94 + .06 * Math.sin(i * 2.4));
       organs.push({
         position: [x, y, z], rotation: [.33 * Math.sin(i), i * .97, .52 * Math.cos(i)],
         scale: [radius * (small ? .64 : .78), radius * (small ? .75 : 1.08), radius * .52], tint,
@@ -1459,8 +1489,8 @@ function ColonyTissue({ bloom, materials }: { bloom: boolean; materials: TissueM
     return { organs, buds, polyps };
   }, [bloom]);
   return <>
-    <TissueBatch instances={organs} geometry={lobe} material={bloom ? materials.velvet : porous} />
-    <TissueBatch instances={buds} geometry={lobe} material={bloom ? materials.corolla : materials.fascia} />
+    <TissueBatch instances={organs} geometry={lobe} material={organMaterial} />
+    <TissueBatch instances={buds} geometry={lobe} material={budMaterial} />
     <TissueBatch instances={polyps} geometry={polyp} material={bloom ? materials.root : materials.bone} />
   </>;
 }
@@ -1477,6 +1507,12 @@ const bloomPerches = [...mothPerches, ...[0, 2, 3].map(i => {
 function StarFlowers({ materials }: { materials: TissueMaterials }) {
   const outer = useRef<THREE.InstancedMesh>(null);
   const membranes = useRef<THREE.InstancedMesh>(null);
+  const petalMaterials = useMemo(() => [materials.corolla, materials.petal].map(material => {
+    const shaded = material.clone();
+    shaded.vertexColors = true;
+    return shaded;
+  }), [materials]);
+  useEffect(() => () => petalMaterials.forEach(material => material.dispose()), [petalMaterials]);
   const { petal, center, pose, matrix, mounts, hearts } = useMemo(() => {
     const petal = new THREE.PlaneGeometry(1, 1, 6, 10);
     const vertices = petal.attributes.position;
@@ -1489,6 +1525,7 @@ function StarFlowers({ materials }: { materials: TissueMaterials }) {
         .09 + v * .98 - u * u * width * .32);
     }
     petal.computeVertexNormals();
+    bakePetalAO(petal);
     const mounts = starFlowers.map(({ tip, size, rotation }) => {
       const mount = new THREE.Object3D();
       mount.position.set(...tip);
@@ -1525,9 +1562,9 @@ function StarFlowers({ materials }: { materials: TissueMaterials }) {
   const count = starFlowers.length * starPetalCount;
   return <>
     <TissueBatch instances={hearts} geometry={center} material={materials.velvet} />
-    <instancedMesh ref={outer} args={[petal, materials.corolla, count]} frustumCulled={false}
+    <instancedMesh ref={outer} args={[petal, petalMaterials[0], count]} frustumCulled={false}
       instanceMatrix-usage={THREE.DynamicDrawUsage} raycast={noRaycast} />
-    <instancedMesh ref={membranes} args={[petal, materials.petal, count]} frustumCulled={false}
+    <instancedMesh ref={membranes} args={[petal, petalMaterials[1], count]} frustumCulled={false}
       instanceMatrix-usage={THREE.DynamicDrawUsage} raycast={noRaycast} />
   </>;
 }
@@ -1543,11 +1580,9 @@ function EnvironmentalGrowth({ bloom, deskLampOn }: { bloom: boolean; deskLampOn
     <StarFlowers materials={materials} />
     <Tendons strands={crtRoots} materials={materials} />
     <Tendons strands={deskRoots} materials={materials} phase={1.7} />
-    <FloraOrgan position={[-0.747, 0.839, 0.447]} rotation={[0.41, -0.31, 0.50]} scale={0.128}
+    <FloraOrgan position={[-0.747, 0.839, 0.483]} rotation={[0.41, -0.31, 0.50]} scale={0.106}
       species="calyx" materials={materials} />
     <FloraOrgan position={[.59, 1.614, -.133]} rotation={[.80, .20, -.65]} scale={.141} species="orchid" materials={materials} />
-    <FloraOrgan position={[.612, 1.685, -.147]} rotation={[.28, -.45, -.57]} scale={.104} species="calyx" materials={materials} />
-    <FloraOrgan position={[.81, .783, .662]} rotation={[.42, .48, -.71]} scale={.142} species="orchid" materials={materials} />
     {deskLampOn && <LampSpores />}
     <FlyingInsects butterflies includeFlight={deskLampOn} />
   </>;
@@ -1561,8 +1596,6 @@ function EnvironmentalGrowth({ bloom, deskLampOn }: { bloom: boolean; deskLampOn
     <WeepingNodules materials={materials} />
   </>;
 }
-
-const ignorePeripheryRaycast = () => null;
 
 type PeripheryRuntime = {
   dim: { value: number };
@@ -1579,15 +1612,10 @@ function peripheryMaterial<T extends THREE.MeshStandardMaterial>(
   material.onBeforeCompile = shader => {
     shader.uniforms.peripheryDim = runtime.dim;
     shader.uniforms.peripheryTime = runtime.time;
-    shader.vertexShader = 'varying vec4 peripheryClip;\n' + shader.vertexShader.replace(
-      '#include <project_vertex>', '#include <project_vertex>\nperipheryClip = gl_Position;',
-    );
     shader.fragmentShader = `
-      varying vec4 peripheryClip;
       uniform float peripheryDim;
       uniform float peripheryTime;
     ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
-      if (peripheryClip.y / peripheryClip.w < -0.78) discard;
       outgoingLight *= peripheryDim;
       #include <opaque_fragment>
     `);
@@ -1623,28 +1651,36 @@ type PeripheryBatch = {
   count: number;
   pose: (object: THREE.Object3D, i: number, time: number) => void;
   behindGlass?: boolean;
+  animated?: boolean;
 };
 
 function PeripheryInstances({ batch }: { batch: PeripheryBatch }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
   const object = useMemo(() => new THREE.Object3D(), []);
-  useFrame(({ clock, frameloop }) => {
-    if (frameloop === 'demand') return;
+  const place = (time: number) => {
     const instances = mesh.current;
     if (!instances) return;
     for (let i = 0; i < batch.count; i++) {
-      batch.pose(object, i, clock.elapsedTime);
+      batch.pose(object, i, time);
       object.updateMatrix();
       instances.setMatrixAt(i, object.matrix);
     }
     instances.instanceMatrix.needsUpdate = true;
+  };
+  useLayoutEffect(() => {
+    place(0);
+    mesh.current?.computeBoundingSphere();
+  }, [batch]);
+  useFrame(({ clock, frameloop }) => {
+    if (batch.animated && frameloop !== 'demand') place(clock.elapsedTime);
   });
   return <instancedMesh ref={mesh} args={[batch.geometry, batch.material, batch.count]}
-    instanceMatrix-usage={THREE.DynamicDrawUsage} frustumCulled={false}
-    renderOrder={batch.behindGlass ? -1 : 0} raycast={ignorePeripheryRaycast} castShadow={false} />;
+    instanceMatrix-usage={batch.animated ? THREE.DynamicDrawUsage : THREE.StaticDrawUsage}
+    frustumCulled={!batch.animated}
+    renderOrder={batch.behindGlass ? -1 : 0} raycast={noRaycast} castShadow={false} />;
 }
 
-function lowPolyTube(points: Position[], start: number, end: number, sides = 6, segments = 12) {
+function lowPolyTube(points: Position[], start: number, end: number, sides = 6, segments = 12, ribs = 0) {
   const path = new THREE.CatmullRomCurve3(points.map(point => new THREE.Vector3(...point)));
   const tube = new THREE.TubeGeometry(path, segments, 1, sides, false);
   const position = tube.attributes.position;
@@ -1655,140 +1691,178 @@ function lowPolyTube(points: Position[], start: number, end: number, sides = 6, 
     path.getPointAt(u, center);
     for (let spoke = 0; spoke <= sides; spoke++) {
       const i = ring * (sides + 1) + spoke;
-      const radius = THREE.MathUtils.lerp(start, end, u) * (1 + .09 * Math.cos(spoke * 2 + u * 20));
+      const angle = TAU * (spoke % sides) / sides;
+      const ridge = ribs ? 1 - .20 * (.5 - .5 * Math.cos(TAU * u * ribs)) : 1;
+      const radius = THREE.MathUtils.lerp(start, end, u) * ridge * (1 + .09 * Math.cos(angle * 2 + u * 20));
       position.setXYZ(i, center.x + normal.getX(i) * radius, center.y + normal.getY(i) * radius,
         center.z + normal.getZ(i) * radius);
     }
   }
   tube.computeVertexNormals();
+  // TubeGeometry duplicates the UV seam. Weld its normals for continuous baked shading.
+  for (let ring = 0; ring <= segments; ring++) {
+    const first = ring * (sides + 1), last = first + sides;
+    center.set(normal.getX(first) + normal.getX(last), normal.getY(first) + normal.getY(last),
+      normal.getZ(first) + normal.getZ(last)).normalize();
+    normal.setXYZ(first, center.x, center.y, center.z);
+    normal.setXYZ(last, center.x, center.y, center.z);
+  }
   return tube;
 }
 
+function mergeOrganicParts(parts: THREE.BufferGeometry[]) {
+  const geometry = mergeGeometries(parts)!;
+  parts.forEach(part => part.dispose());
+  return geometry;
+}
+
 function makeRotPeriphery(runtime: PeripheryRuntime, map: THREE.Texture): PeripheryBatch[] {
-  const standard = (parameters: THREE.MeshStandardMaterialParameters) =>
-    peripheryMaterial(new THREE.MeshStandardMaterial({ flatShading: false, ...parameters }), runtime);
-  const rib = new THREE.TorusGeometry(1.1, .14, 8, 10, Math.PI);
-  const ribPosition = rib.attributes.position;
-  const ribUV = rib.attributes.uv;
-  const ribColors = new Float32Array(ribPosition.count * 3);
-  const ivory = new THREE.Color('#b8a98a');
-  const groove = new THREE.Color('#632b31');
-  for (let i = 0; i < ribPosition.count; i++) {
-    const u = ribUV.getX(i);
-    const angle = u * Math.PI;
-    const cx = 1.1 * Math.cos(angle), cy = 1.1 * Math.sin(angle);
-    const taper = .5 + .5 * Math.sin(angle);
-    ribPosition.setXYZ(i, (cx + (ribPosition.getX(i) - cx) * taper) * .62,
-      (cy + (ribPosition.getY(i) - cy) * taper) * 1.92,
-      ribPosition.getZ(i) * taper * .48);
-    (ribUV.getY(i) === .375 ? groove : ivory).toArray(ribColors, i * 3);
-  }
-  rib.setAttribute('color', new THREE.BufferAttribute(ribColors, 3));
-  rib.computeVertexNormals();
+  const standard = (parameters: THREE.MeshStandardMaterialParameters, pulse = false) =>
+    peripheryMaterial(new THREE.MeshStandardMaterial(parameters), runtime, pulse);
+  const archScale = 1.38;
+  const archBase: Position = [-.57, 1.26, -1.65];
+  const spine: Position[] = [[-.49, -.27, -.010], [-.47, .11, -.012], [-.34, .35, 0],
+    [-.10, .45, .012], [.15, .43, .030], [.43, .32, .028], [.58, .17, .015]];
+  const ribs: Position[][] = [
+    [[-.47, .11, -.016], [-.36, .095, .075], [-.24, -.05, .115], [-.26, -.24, .11]],
+    [[-.34, .35, 0], [-.22, .26, .080], [-.10, .13, .127], [-.05, -.15, .11]],
+    [[-.10, .45, .012], [.00, .35, .068], [.11, .21, .115], [.13, .02, .11]],
+    [[.15, .43, .030], [.23, .34, .076], [.31, .23, .122], [.29, .10, .10]],
+    [[.43, .32, .028], [.43, .23, .076], [.47, .17, .11], [.45, .07, .092]],
+  ];
+  const wallContact = (point: THREE.Vector3) => archBase[2] + point.z * archScale + 1.78;
+  const calcified = [lowPolyTube(spine, .072, .024, 8, 46, 18), ...ribs.map((path, i) =>
+    lowPolyTube(path, .043 - i * .004, .008, 7, 16, 4))];
+  const arch = mergeOrganicParts(calcified.map(piece =>
+    bakeOrganicAO(piece, [0, .12, .06], wallContact, u => u, false)));
+  const seams = mergeOrganicParts(ribs.map((path, i) => {
+    const interior = path.map(([x, y, z]): Position => [x + .016, y - .015, z + .014]);
+    return bakeOrganicAO(lowPolyTube(interior, .018 - i * .001, .004, 5, 14),
+      [0, .12, .06], wallContact, u => u, false);
+  }));
+  const poseArch: PeripheryBatch['pose'] = object => {
+    object.position.set(...archBase);
+    object.scale.setScalar(archScale);
+  };
 
-  const curtain = new THREE.PlaneGeometry(1, 1, 6, 12);
-  const folds = curtain.attributes.position;
-  const foldUV = curtain.attributes.uv;
-  for (let i = 0; i < folds.count; i++) {
-    const u = foldUV.getX(i), v = foldUV.getY(i);
-    folds.setXYZ(i, (u - .5) * (.8 + v * .27) - .14 * (1 - v),
-      v - 1 + (1 - v) ** 3 * (.09 + .1 * Math.sin(u * 14)),
-      Math.sin(u * 21 + v * 4) * (.05 + .075 * (1 - v)) + .14 * Math.sin(v * Math.PI));
-  }
-  curtain.computeVertexNormals();
+  const trunkBase: Position = [1.28, .69, -1.18];
+  const trunkPoints: Position[] = [[-.37, .07, .56], [-.24, .10, .37], [-.07, .19, .16],
+    [-.035, .42, .015], [-.08, .72, -.065], [-.11, .99, -.12], [-.18, 1.16, -.23]];
+  const deskContact = (point: THREE.Vector3) => Math.abs(point.y + trunkBase[1] - DESK_TOP_Y);
+  const trunk = bakeOrganicAO(lowPolyTube(trunkPoints, .12, .045, 8, 29, 9),
+    [-.13, .48, .12], deskContact, u => 1 - u, false);
+  const trunkVein = bakeOrganicAO(lowPolyTube([
+    [-.40, .078, .55], [-.24, .125, .45], [-.11, .23, .20], [-.08, .46, .10],
+    [-.06, .74, .012], [-.14, .99, -.07], [-.18, 1.16, -.20],
+  ], .025, .012, 6, 19), [-.13, .48, .12], deskContact, u => 1 - u, false);
+  const poseTrunk: PeripheryBatch['pose'] = (object, _i, time) => {
+    const pulse = 1 + .027 * Math.sin(time * TAU * .85);
+    object.position.set(...trunkBase);
+    object.scale.set(pulse, 1, pulse);
+  };
 
-  const lobe = new THREE.SphereGeometry(1, 8, 6);
-  const lobePosition = lobe.attributes.position;
+  const colonyLobe = new THREE.SphereGeometry(1, 12, 8);
+  const lobePosition = colonyLobe.attributes.position;
   for (let i = 0; i < lobePosition.count; i++) {
     const x = lobePosition.getX(i), y = lobePosition.getY(i), z = lobePosition.getZ(i);
-    const swell = 1 + .19 * Math.sin(x * 7 + y * 6) * Math.cos(z * 6);
+    const swell = 1 + .16 * Math.sin(x * 7 + y * 6) * Math.cos(z * 6);
     lobePosition.setXYZ(i, x * swell, y, z * swell);
   }
-  lobe.computeVertexNormals();
-
-  const sinew = lowPolyTube([[0, 0, 0], [.07, -.22, -.04], [.12, -.48, .05], [.06, -.7, .09]], .028, .006);
-  const wet = standard({ color: '#622b37', roughness: .26, emissive: '#471621', emissiveIntensity: .32 });
+  colonyLobe.computeVertexNormals();
+  const wet = standard({ color: '#78323f', roughness: .34, emissive: '#471621', emissiveIntensity: .20, vertexColors: true });
+  // Leave open pockets around the two knee-well eyes, including their alternate sockets.
+  const lobes: [Position, Position][] = [
+    [[-.292, .193, .022], [.066, .063, .064]],
+    [[-.191, .224, -.021], [.065, .072, .044]],
+    [[-.127, .166, .055], [.056, .044, .059]],
+    [[.238, .192, .035], [.072, .058, .062]],
+    [[.145, .17, .018], [.054, .047, .066]],
+    [[.07, .211, -.018], [.053, .061, .048]],
+  ];
+  const flank = colonyLobe.clone().scale(.148, .137, .145);
+  bakeOrganicAO(flank, [0, 0, 0], point => Math.min(Math.abs(point.x + .03), Math.abs(point.y + .56 - DESK_TOP_Y)),
+    (_u, v) => v, false);
+  bakeOrganicAO(colonyLobe, [0, 0, 0], point => (point.y + 1) * .055, (_u, v) => v, false);
+  const microNodules = new THREE.SphereGeometry(1, 6, 4);
+  bakeOrganicAO(microNodules, [0, 0, 0], point => (point.y + 1) * .047, (_u, v) => v, false);
   return [
-    { geometry: rib, material: standard({ vertexColors: true, roughness: .9 }), count: 5,
-      pose: (o, i, t) => {
-        o.position.set((i - 2) * .9, .40, -1.70 + (i % 2) * .042);
-        o.rotation.set(0, 0, .08 * (i - 2));
-        o.scale.set(1, 1 + .004 * Math.sin(t * .72 + i * 1.4), 1);
+    { geometry: arch, material: standard({ color: '#b9aa8b', roughness: .84, vertexColors: true }),
+      count: 1, pose: poseArch },
+    { geometry: seams, material: standard({ color: '#612231', roughness: .45, vertexColors: true }),
+      count: 1, pose: poseArch },
+    { geometry: trunk, material: standard({ color: '#85414c', map, roughness: .36,
+      emissive: '#531023', emissiveIntensity: .23, vertexColors: true }), count: 1, pose: poseTrunk, animated: true },
+    { geometry: trunkVein, material: standard({ color: '#8f303d', emissive: '#8d2130', emissiveMap: map,
+      emissiveIntensity: .48, roughness: .36, vertexColors: true }, true), count: 1, pose: poseTrunk, animated: true },
+    { geometry: colonyLobe, material: wet, count: lobes.length, animated: true,
+      pose: (object, i, time) => {
+        const [position, scale] = lobes[i];
+        const pulse = 1 + .045 * Math.sin(time * 1.4 - i * 1.1);
+        object.position.set(...position);
+        object.rotation.set(0, i * .77, .20 * Math.sin(i * 1.9));
+        object.scale.set(scale[0] * pulse, scale[1] / pulse, scale[2] * pulse);
       } },
-    { geometry: curtain, material: standard({ map, color: '#4a1822', side: THREE.DoubleSide,
-      roughness: .38, emissive: '#4a1822', emissiveIntensity: .36 }), count: 2,
-      pose: (o, i, t) => {
-        o.position.set(i ? 1.9 : -1.9, 2.6, -.60);
-        o.rotation.set(.18, i ? -.24 : .24, .052 * Math.sin(TAU * t / (7 + i) + i * 2));
-      } },
-    { geometry: new THREE.SphereGeometry(1, 8, 6), material: standard({ color: '#7a1f2c',
-      emissive: '#3a0a10', emissiveIntensity: 1.2, map, roughness: .21, transparent: true,
-      opacity: .85, depthWrite: false }), count: 4, behindGlass: true,
-      pose: (o, i, t) => {
-        const pulse = 1 + .075 * Math.sin(t * TAU * (.50 + i * .13) + i * 1.8);
-        o.position.set(-.74 + i * .49, 1.45 + (i % 2) * .31, -1.10 + (i === 1 ? .04 * Math.sin(t * .73) : 0));
-        o.rotation.set(.09, i * .10, (i - 1.5) * .31);
-        o.scale.set((.19 + i % 2 * .04) * pulse, (.30 + i % 2 * .06) / Math.sqrt(pulse), .13 * pulse);
-      } },
-    { geometry: lobe, material: wet, count: 9,
-      pose: (o, i, t) => {
-        const colony = Math.floor(i / 3);
-        const lobeIndex = i % 3;
-        const pulse = Math.sin(t * 1.4 - lobeIndex * 1.1 + colony);
-        o.position.set((colony === 0 ? -1.62 : 1.21 + (colony - 1) * .38) + lobeIndex * .075,
-          .20 + lobeIndex * .085, .33 + lobeIndex * .045);
-        o.rotation.set(0, .7 * i, -.36 + lobeIndex * .4);
-        o.scale.set(.105 + .013 * pulse, .13 - .019 * pulse, .081);
-      } },
-    { geometry: sinew, material: wet, count: 6,
-      pose: (o, i, t) => {
-        o.position.set((i < 3 ? -1 : 1) * (.43 + i % 3 * .65), 2.9, -.65 - i % 3 * .22);
-        o.rotation.y = i * 1.9;
-        o.scale.y = 1 + .1 * Math.sin(t * 1.08 + i * 1.3);
-      } },
-    { geometry: new THREE.SphereGeometry(1, 6, 4), material: wet, count: 1,
-      pose: (o, _i, t) => {
-        const falling = t % 11;
-        const sag = 1 + .1 * Math.sin(t * 1.08 + 5 * 1.3);
-        o.position.set(1.70, 2.9 - .7 * sag - .90 * falling * falling, -1.09);
-        const size = falling < .70 ? .024 : 0;
-        o.scale.set(size * .59, size * (1 + falling), size * .59);
+    { geometry: flank, material: wet, count: 1,
+      pose: object => { object.position.set(1.12, .56, -.35); } },
+    { geometry: microNodules, material: wet, count: 7,
+      pose: (object, i) => {
+        const size = .012 + .012 * (.5 + .5 * Math.sin(i * 2.4));
+        object.position.set(.65 + i * .049, DESK_TOP_Y + size * .24, -.553 + .008 * Math.cos(i * 1.9));
+        object.rotation.y = i * 2.4;
+        object.scale.set(size, size * .91, size * 1.24);
       } },
   ];
 }
 
 function makeBloomPeriphery(runtime: PeripheryRuntime, map: THREE.Texture, wingMap: THREE.Texture): PeripheryBatch[] {
   const standard = (parameters: THREE.MeshStandardMaterialParameters, travellingVeins = false) =>
-    peripheryMaterial(new THREE.MeshStandardMaterial({ flatShading: false, ...parameters }), runtime, travellingVeins);
-  const canopy = new THREE.PlaneGeometry(1, 1, 8, 6);
-  const vertices = canopy.attributes.position;
-  const uv = canopy.attributes.uv;
-  for (let i = 0; i < vertices.count; i++) {
-    const u = uv.getX(i) * 2 - 1, v = uv.getY(i);
-    const spread = Math.sin(Math.PI * v ** .77) * .71 + .04 * v;
-    vertices.setXYZ(i, u * spread, -.91 * v + .28 * Math.sin(Math.PI * v) +
-      .15 * u * u * v + .06 * Math.sin(u * 13) * v, .14 + v * .59 - u * u * spread * .23);
-  }
-  canopy.computeVertexNormals();
+    peripheryMaterial(new THREE.MeshStandardMaterial(parameters), runtime, travellingVeins);
+  const canopyBase: Position = [-.55, 2.22, -1.42];
+  const canopyScale = 1.32;
+  const petals = [
+    { sweep: .91, rise: .41, width: .19, depth: -.147, fall: .09, color: '#cf7f95' },
+    { sweep: .79, rise: .48, width: .23, depth: -.04, fall: .24, color: '#ffc9aa' },
+    { sweep: .66, rise: .35, width: .18, depth: .08, fall: .35, color: '#fff4db' },
+  ].map(({ sweep, rise, width, depth, fall, color }, layer) => {
+    const petal = new THREE.PlaneGeometry(1, 1, 8, 18);
+    const { position, uv } = petal.attributes;
+    const colors = new Float32Array(position.count * 3);
+    const base = new THREE.Color(color), tip = new THREE.Color('#fff5df'), blend = new THREE.Color();
+    for (let i = 0; i < position.count; i++) {
+      const u = uv.getX(i) * 2 - 1, v = uv.getY(i);
+      const spread = width * Math.sin(Math.PI * v ** .78);
+      position.setXYZ(i, -.44 + sweep * v + .11 * u * spread,
+        -.71 + rise * Math.sin(Math.PI * v * .82) - fall * v ** 3 - .28 * layer * u * spread,
+        depth + u * spread + .085 * Math.sin(v * Math.PI) - .046 * Math.sin(u * 10) * v * (1 - v));
+      blend.copy(base).lerp(tip, v * .32).toArray(colors, i * 3);
+    }
+    petal.computeVertexNormals();
+    petal.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return bakeOrganicAO(petal, [-.38, -.64, depth], (point, _u, v) =>
+      Math.min(canopyBase[2] + canopyScale * point.z + 1.78, v * .23), (_u, v) => v, true);
+  });
 
-  const points: Position[] = [[-.49, 0, 0], [-.43, .85, 0], [-.31, 1.5, .025],
-    [0, 2.08, .04], [.32, 1.47, .02], [.44, .86, 0], [.49, 0, 0]];
-  const glow = new THREE.Shape();
-  points.forEach(([x, y], i) => {
-    if (i === 0) glow.moveTo(x, y);
-    else glow.lineTo(x, y);
-  });
-  glow.closePath();
-  const rootPoints: Position[] = [[.04, 0, 0], [-.06, .5, .08], [.10, 1.1, -.035],
-    [-.06, 1.65, -.065], [.09, 2.22, .07], [-.045, 2.86, 0]];
-  const veins = new THREE.CatmullRomCurve3(rootPoints.map(point => new THREE.Vector3(...point)));
-  const veinPoints: Position[] = Array.from({ length: 19 }, (_, i) => {
-    const u = i / 18;
-    const center = veins.getPointAt(u);
-    const radius = THREE.MathUtils.lerp(.235, .126, u);
-    return [center.x + radius * Math.cos(u * TAU * 2.1), center.y, center.z + radius * Math.sin(u * TAU * 2.1)];
-  });
-  const vein = lowPolyTube(veinPoints, .022, .015, 5, 26);
+  const rootBase: Position = [1.32, 0, -1.12];
+  const rootPoints: Position[] = [[-.08, -.025, -.055], [-.15, .36, -.17], [-.044, .74, -.20],
+    [-.135, 1.10, -.22], [-.035, 1.46, -.33], [-.17, 1.72, -.47], [-.29, 1.90, -.54]];
+  const rootContact = (point: THREE.Vector3) => Math.min(point.y, rootBase[2] + point.z + 1.78);
+  const sides = 9, rings = 36;
+  const root = bakeOrganicAO(lowPolyTube(rootPoints, .172, .045, sides, rings, 6),
+    [-.10, .73, -.23], rootContact, u => u, true);
+  const left = new THREE.Vector3(), right = new THREE.Vector3();
+  const rootVeins = mergeOrganicParts([0, 2.4, 4.8].map((phase, index) => {
+    const veinPoints: Position[] = Array.from({ length: rings + 1 }, (_, ring) => {
+      // Trace the sculpted surface so the veins follow the same twists and pinched ridges.
+      const turns = phase / TAU + ring / rings * (1.36 + index * .08);
+      const spoke = (turns % 1) * sides;
+      const first = ring * (sides + 1) + Math.floor(spoke);
+      left.fromBufferAttribute(root.attributes.position, first);
+      right.fromBufferAttribute(root.attributes.position, first + 1);
+      return left.lerp(right, spoke % 1).toArray();
+    });
+    return bakeOrganicAO(lowPolyTube(veinPoints, .015 - index * .002, .007, 5, 46),
+      [-.10, .73, -.23], rootContact, u => u, true);
+  }));
   const wingShape = new THREE.Shape();
   wingShape.moveTo(0, 0);
   wingShape.bezierCurveTo(.30, .48, 1.12, .77, .97, .17);
@@ -1800,69 +1874,49 @@ function makeBloomPeriphery(runtime: PeripheryRuntime, map: THREE.Texture, wingM
   for (let i = 0; i < wingUV.count; i++) wingUV.setY(i, (wingUV.getY(i) + .50) / .99);
   wing.rotateX(Math.PI / 2);
   const body = new THREE.SphereGeometry(1, 8, 6);
-  const poseRoot = (o: THREE.Object3D, i: number, t: number) => {
-    const side = i < 2 ? -1 : 1;
-    o.position.set(side * (i % 2 === 0 ? 1.75 : 1.35), 0, i % 2 === 0 ? -.59 : -1.26);
-    o.rotation.set(0, (i % 2 ? .10 : -.04) + .08 * Math.sin(t * .68 + i * 1.7), side * .018);
-    const breath = 1 + .015 * Math.sin(t * .94 + i * 1.3);
-    o.scale.set(breath, 1, breath);
-  };
-  const poseArch = (o: THREE.Object3D, i: number) => {
-    o.position.set((i - 1.5) * .88, .46 + i % 2 * .09, -1.70 + i % 2 * .03);
-    o.scale.set(1, .93 + i % 2 * .13, 1);
-  };
-  const archGlow = standard({ color: '#ffcf9a', emissive: '#ffcf9a', transparent: true,
-    opacity: .21, depthWrite: false, roughness: .9 });
   const moth = new THREE.Object3D();
-  const flight = (o: THREE.Object3D, i: number, t: number) => {
-    const orbit = t * TAU / 25 + i * TAU / 3;
-    const span = 1.6 + i * .4;
-    // Compress the depth axis to fly inside the gap between the pane and the rear wall.
-    o.position.set(Math.sin(orbit) * span, 1.88 + Math.cos(orbit) * .24 + .06 * Math.sin(t * 1.4 + i),
-      -1.24 + .08 * Math.cos(orbit + i));
-    o.rotation.set(.31 + .12 * Math.sin(orbit), .89 * Math.cos(orbit), -.18 * Math.cos(orbit), 'YXZ');
-    o.scale.setScalar(.27 + i * .075);
+  const flight: PeripheryBatch['pose'] = (object, i, time) => {
+    const orbit = time * TAU / 25 + i * TAU / 2;
+    object.position.set(.69 * Math.sin(orbit) + i * .14, 1.48 + .12 * Math.cos(orbit),
+      -1.35 + .075 * Math.cos(orbit + i));
+    object.rotation.set(.31 + .12 * Math.sin(orbit), .89 * Math.cos(orbit), -.18 * Math.cos(orbit), 'YXZ');
+    object.scale.setScalar(.19 + i * .042);
   };
   return [
-    { geometry: canopy, material: standard({ map, color: '#f2c9b8', emissive: '#ffb39a',
-      emissiveIntensity: .35, transparent: true, opacity: .55, depthWrite: false,
-      side: THREE.DoubleSide, forceSinglePass: true, roughness: .28 }), count: 5, behindGlass: true,
-      pose: (o, i, t) => {
-        o.position.set((i - 2) * .62, 2.70 + i % 2 * .13, -1.68 + .09 * (i % 2));
-        o.rotation.set(.17 + .14 * Math.sin(t * TAU / 12 + i * 1.5), (i - 2) * .30, (i - 2) * .19);
+    { geometry: mergeOrganicParts(petals), material: standard({ map, vertexColors: true,
+      emissive: '#ffc39e', emissiveMap: map, emissiveIntensity: .39, transparent: true, opacity: .74,
+      depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, roughness: .43 }),
+      count: 1, behindGlass: true,
+      pose: object => {
+        object.position.set(...canopyBase);
+        object.scale.setScalar(canopyScale);
       } },
-    { geometry: lowPolyTube(points, .059, .034), material: standard({ color: '#f5e6d3',
-      emissive: '#f6b58f', emissiveIntensity: .31, roughness: .39 }), count: 4, pose: poseArch },
-    { geometry: new THREE.ShapeGeometry(glow), material: archGlow, count: 4, behindGlass: true,
-      pose: (o, i, t) => {
-        poseArch(o, i);
-        o.position.z -= .016;
-        archGlow.emissiveIntensity = .40 + .26 * Math.pow(.5 + .5 * Math.cos(t * TAU), 4);
-      } },
-    { geometry: lowPolyTube(rootPoints, .245, .125), material: standard({ color: '#8f5b52',
-      map, roughness: .53, emissive: '#733c3c', emissiveIntensity: .19 }), count: 4, pose: poseRoot },
-    { geometry: vein, material: standard({ color: '#ffddae', emissive: '#ffd3a3', emissiveMap: map,
-      emissiveIntensity: .4, roughness: .28 }, true), count: 4, pose: poseRoot },
+    { geometry: root, material: standard({ color: '#a96862', map, roughness: .53,
+      emissive: '#733c3c', emissiveIntensity: .13, vertexColors: true }), count: 1,
+      pose: object => { object.position.set(...rootBase); } },
+    { geometry: rootVeins, material: standard({ color: '#fff1cb', emissive: '#ffddad', emissiveMap: map,
+      emissiveIntensity: .58, roughness: .31, vertexColors: true }, true), count: 1,
+      pose: object => { object.position.set(...rootBase); } },
     { geometry: body, material: standard({ color: '#87505a', emissive: '#aa6952',
-      emissiveIntensity: .22, roughness: .7 }), count: 3,
-      pose: (o, i, t) => {
-        flight(o, i, t);
-        o.scale.multiplyScalar(.28);
-        o.scale.x *= .63;
-        o.scale.z *= 1.6;
+      emissiveIntensity: .22, roughness: .7 }), count: 2, animated: true,
+      pose: (object, i, time) => {
+        flight(object, i, time);
+        object.scale.multiplyScalar(.28);
+        object.scale.x *= .63;
+        object.scale.z *= 1.6;
       } },
     { geometry: wing, material: standard({ color: '#f5d3c0', map: wingMap, emissive: '#d3856d',
       emissiveMap: wingMap, emissiveIntensity: .42, roughness: .62,
       side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: .77, depthWrite: false }),
-      count: 6, behindGlass: true, pose: (o, i, t) => {
+      count: 4, behindGlass: true, animated: true, pose: (object, i, time) => {
         const insect = Math.floor(i / 2);
-        flight(moth, insect, t);
-        o.position.copy(moth.position);
-        o.quaternion.copy(moth.quaternion);
-        o.scale.copy(moth.scale);
-        const flap = .16 + .72 * Math.sin(t * TAU * .7 + insect * 2.4);
-        if (i % 2) o.rotateY(Math.PI);
-        o.rotateZ(flap);
+        flight(moth, insect, time);
+        object.position.copy(moth.position);
+        object.quaternion.copy(moth.quaternion);
+        object.scale.copy(moth.scale);
+        const flap = .16 + .72 * Math.sin(time * TAU * .7 + insect * 2.4);
+        if (i % 2) object.rotateY(Math.PI);
+        object.rotateZ(flap);
       } },
   ];
 }
@@ -1882,15 +1936,15 @@ function LargePeriphery({ bloom, runtime }: { bloom: boolean; runtime: Periphery
 type EyeSocket = { position: Position; alternate: Position; radius: number };
 
 const eyeSockets: EyeSocket[] = [
-  { position: [-.69, 1.67, -1.11], alternate: [-.69, 1.82, -1.22], radius: .088 },
+  { position: [-.69, 1.67, -1.11], alternate: [-.69, 1.76, -1.22], radius: .088 },
   { position: [.05, 1.81, -1.38], alternate: [.26, 1.75, -1.37], radius: .080 },
   { position: [.86, 1.58, -1.18], alternate: [.57, 1.60, -1.19], radius: .094 },
-  { position: [-1.04, 1.96, -1.56], alternate: [-1.22, 1.94, -1.48], radius: .111 },
-  { position: [1.06, 1.99, -1.55], alternate: [.92, 1.92, -1.55], radius: .105 },
-  { position: [-1.37, 1.38, -.92], alternate: [-1.56, 1.70, -.89], radius: .131 },
-  { position: [1.40, 1.58, -.89], alternate: [1.55, 1.44, -.85], radius: .120 },
-  { position: [-1.54, .40, .33], alternate: [-1.47, .43, .34], radius: .067 },
-  { position: [1.34, .43, .39], alternate: [1.43, .40, .34], radius: .071 },
+  { position: [-1.04, 1.79, -1.56], alternate: [-1.22, 1.77, -1.48], radius: .111 },
+  { position: [1.06, 1.78, -1.55], alternate: [.92, 1.75, -1.55], radius: .105 },
+  { position: [-1.17, 1.38, -1.07], alternate: [-1.15, 1.66, -1.08], radius: .112 },
+  { position: [1.17, 1.58, -1.09], alternate: [1.16, 1.44, -1.08], radius: .111 },
+  { position: [-.36, .34, .10], alternate: [-.24, .28, .14], radius: .064 },
+  { position: [.34, .30, .12], alternate: [.22, .36, .08], radius: .068 },
 ];
 const earlyEyeSockets: EyeSocket[] = [
   { position: [-.85, 1.68, -1.46], alternate: [-.73, 1.81, -1.44], radius: .055 },
@@ -2029,7 +2083,7 @@ function WatchingEye({ socket, index, count, bloom, runtime, meshes, scratch }: 
     const alignment = heading.dot(runtime.ray.direction);
     projected.copy(center).project(camera);
     const onScreen = projected.z < 1 && projected.z > -1 && Math.abs(projected.x) < 1 &&
-      projected.y < 1 && projected.y > -.78;
+      projected.y < 1 && projected.y > -1;
     const watching = runtime.pointerActive && onScreen && retraction === 0;
     const staredAt = watching && alignment >= stareCone;
     motion.stared = staredAt ? motion.stared + Math.min(delta, .05) : 0;
@@ -2137,7 +2191,7 @@ function WatchingEyes({ bloom, early, runtime }: { bloom: boolean; early: boolea
       <instancedMesh key={key} ref={mesh => { meshes[key] = mesh; }}
         args={[parts[key].geometry, parts[key].material, sockets.length * (key === 'pupil' ? 2 : 1)]}
         instanceMatrix-usage={THREE.DynamicDrawUsage} frustumCulled={false}
-        castShadow={false} raycast={ignorePeripheryRaycast} />
+        castShadow={false} raycast={noRaycast} />
     ))}
     {sockets.map((socket, index) => (
       <WatchingEye key={index} socket={socket} index={index} count={sockets.length} bloom={bloom} meshes={meshes}

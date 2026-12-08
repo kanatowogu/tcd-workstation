@@ -421,7 +421,8 @@ export const PicturesApp: React.FC<PicturesAppProps> = ({
   });
 
   const photo: VintagePhotoConfig = VINTAGE_PHOTOS[selectedId];
-  const showDarkroom = actStage >= 2 && selectedId === 'family_2582';
+  // Utilitarian S2 Darkroom Emulsion Peel retired in v6.0; clean gaze-evading viewer & S2 choice preserved
+  const showDarkroom = false;
 
   const handleSelect = (id: AlbumPhotoId) => {
     soundEngine.playKeyClick();

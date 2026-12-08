@@ -111,6 +111,8 @@ export type OsAppId =
   | 'archivedb'
   | 'commissary'
   | 'pony'
+  | 'rulepatch'
+  | 'fable'
   | 'paint'
   | 'notepad'
   | 'calc'

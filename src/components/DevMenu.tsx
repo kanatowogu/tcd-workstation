@@ -5,7 +5,14 @@ import type { EndingAJumpTarget, EndingBJumpTarget } from './CampaignEnding';
 import './devMenu.css';
 
 export type DevPresetId = 'S1' | 'S2' | 'S3-A' | 'S3-B' | 'S4-A' | 'S4-B';
-export type DevSetpieceId = 'stg' | 's2_calibration' | 's2_darkroom' | 's3b_poly';
+export type DevSetpieceId =
+  | 'stg'
+  | 'rulepatch'
+  | 'lore_mydocs'
+  | 'fable_morning'
+  | 'fable_meter_reader'
+  | 'fable_arthur_handover'
+  | 'fable_going_home';
 
 const stagePresets: { id: DevPresetId; label: string }[] = [
   { id: 'S1', label: 'S1 (Cab 1)' },
@@ -30,10 +37,13 @@ const branchBScenes: { id: string; label: string; target: Omit<EndingBJumpTarget
 ];
 
 const setpieceButtons: { id: DevSetpieceId; label: string }[] = [
+  { id: 'fable_morning', label: 'Fable 1: Morning' },
+  { id: 'fable_meter_reader', label: 'Fable 2: Meter' },
+  { id: 'fable_arthur_handover', label: 'Fable 3: Arthur' },
+  { id: 'fable_going_home', label: 'Fable 4: Home' },
+  { id: 'rulepatch', label: 'RULE_PATCH.EXE' },
+  { id: 'lore_mydocs', label: 'Optional Lore' },
   { id: 'stg', label: 'Launch STG (CRT)' },
-  { id: 's2_calibration', label: 'S2 Calibration' },
-  { id: 's2_darkroom', label: 'S2 Darkroom Peel' },
-  { id: 's3b_poly', label: 'S3-B Poly OS' },
 ];
 
 const cameraTargets = [
@@ -115,7 +125,7 @@ export function DevMenu({
       {open && (
         <aside className="dev-menu-panel" id="dev-menu-panel" aria-labelledby="dev-menu-title">
           <header>
-            <h2 id="dev-menu-title">TCD v5.0 DEBUG <kbd>[F9]</kbd></h2>
+            <h2 id="dev-menu-title">TCD v6.0 DEBUG <kbd>[F9]</kbd></h2>
             <button
               ref={closeRef}
               type="button"
@@ -145,7 +155,7 @@ export function DevMenu({
             </div>
           </section>
           <section>
-            <h3>v5.0 Setpieces &amp; STG</h3>
+            <h3>v6.0 Fables, Puzzle &amp; Lore</h3>
             <div className="dev-menu-grid">
               {setpieceButtons.map(({ id, label }) => (
                 <button

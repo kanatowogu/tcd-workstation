@@ -13,6 +13,7 @@ import { SubtitleHUD } from './components/SubtitleHUD';
 import { TRANSFERABLE_ITEMS_CATALOG } from './data/bureaucraticDocs';
 import { CASSETTE_TAPES } from './data/cassettes';
 import { getCampaignScript } from './data/campaignScript';
+import type { FableId } from './data/v6NestedGames';
 import { evaluateDossierSubmission } from './data/chapter01Dossiers';
 import { getNarrativeBundle } from './data/narrativeAssets';
 import {
@@ -209,7 +210,7 @@ export const App: React.FC = () => {
     devMenuOpenRef.current = open;
     setDevMenuOpen(open);
   }, []);
-  const [launchAppRequest, setLaunchAppRequest] = useState<{ appId: OsAppId; nonce: number } | null>(null);
+  const [launchAppRequest, setLaunchAppRequest] = useState<{ appId: OsAppId; fableId?: FableId; nonce: number } | null>(null);
   const [endingAJump, setEndingAJump] = useState<EndingAJumpTarget | null>(null);
   const [endingBJump, setEndingBJump] = useState<EndingBJumpTarget | null>(null);
   const [guiltLineIndex, setGuiltLineIndex] = useState<number | null>(null);
@@ -2145,25 +2146,32 @@ export const App: React.FC = () => {
       handleDevLaunchStg();
       return;
     }
-    if (setpiece === 's2_calibration') {
+    if (setpiece === 'rulepatch') {
       resetShiftView(2);
       setFocusTarget('monitor');
       devJumpNonceRef.current += 1;
-      setLaunchAppRequest({ appId: 'sysmon', nonce: devJumpNonceRef.current });
+      setLaunchAppRequest({ appId: 'rulepatch', nonce: devJumpNonceRef.current });
       return;
     }
-    if (setpiece === 's2_darkroom') {
-      resetShiftView(2);
+    if (setpiece === 'lore_mydocs') {
+      resetShiftView(1);
       setFocusTarget('monitor');
       devJumpNonceRef.current += 1;
-      setLaunchAppRequest({ appId: 'pictures', nonce: devJumpNonceRef.current });
+      setLaunchAppRequest({ appId: 'mydocs', nonce: devJumpNonceRef.current });
       return;
     }
-    if (setpiece === 's3b_poly') {
-      handleDevJumpPreset('S3-B');
+    if (
+      setpiece === 'fable_morning' ||
+      setpiece === 'fable_meter_reader' ||
+      setpiece === 'fable_arthur_handover' ||
+      setpiece === 'fable_going_home'
+    ) {
+      if (setpiece === 'fable_going_home') handleDevJumpPreset('S3-B');
+      else if (setpiece === 'fable_morning') resetShiftView(1);
+      else resetShiftView(2);
       setFocusTarget('monitor');
       devJumpNonceRef.current += 1;
-      setLaunchAppRequest({ appId: 'pictures', nonce: devJumpNonceRef.current });
+      setLaunchAppRequest({ appId: 'fable', fableId: setpiece, nonce: devJumpNonceRef.current });
     }
   }, [handleDevJumpPreset, handleDevLaunchStg, resetShiftView]);
 

@@ -109,6 +109,30 @@ export const PixelAppIcon: React.FC<{ id: OsAppId; size?: number }> = ({
           <rect x="11" y="2" width="2" height="5" fill="#6b4423" />
         </svg>
       );
+    case 'rulepatch':
+      // Retro circuit board / rule-patch terminal chip
+      return (
+        <svg viewBox="0 0 16 16" width={size} height={size} shapeRendering="crispEdges" aria-hidden="true">
+          <rect x="2" y="2" width="12" height="12" fill="#18281c" />
+          <rect x="3" y="3" width="10" height="10" fill="#27422e" />
+          <rect x="4" y="5" width="8" height="1" fill="#82e68e" />
+          <rect x="4" y="8" width="5" height="1" fill="#82e68e" />
+          <rect x="9" y="8" width="3" height="2" fill="#f2c45a" />
+          <rect x="4" y="11" width="8" height="1" fill="#e86274" />
+        </svg>
+      );
+    case 'fable':
+      // Vintage cassette / allegory fable cartridge
+      return (
+        <svg viewBox="0 0 16 16" width={size} height={size} shapeRendering="crispEdges" aria-hidden="true">
+          <rect x="1" y="3" width="14" height="10" fill="#3a2f46" />
+          <rect x="2" y="4" width="12" height="8" fill="#5e4c70" />
+          <rect x="3" y="5" width="10" height="3" fill="#f3e5c8" />
+          <rect x="4" y="9" width="3" height="2" fill="#1c1624" />
+          <rect x="9" y="9" width="3" height="2" fill="#1c1624" />
+          <rect x="5" y="6" width="6" height="1" fill="#c94f68" />
+        </svg>
+      );
     default:
       return (
         <svg viewBox="0 0 16 16" width={size} height={size} shapeRendering="crispEdges" aria-hidden="true">

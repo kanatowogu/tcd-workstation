@@ -1,0 +1,207 @@
+.allegory-rpg {
+  --rpg-bg: #131016;
+  --rpg-panel: #30232e;
+  --rpg-ink: #f5e8d4;
+  --rpg-accent: #f5d499;
+  --rpg-border: #9a7e63;
+  box-sizing: border-box;
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  container-type: size;
+  background: var(--rpg-bg);
+  color: var(--rpg-ink);
+  font: 14px/1.4 var(--font-mono, 'Courier New', monospace);
+  outline: none;
+}
+
+.allegory-rpg[data-style="omori_pastel"] {
+  --rpg-bg: #ded0c3;
+  --rpg-panel: #f6ecd8;
+  --rpg-ink: #412b46;
+  --rpg-accent: #823f55;
+  --rpg-border: #896878;
+}
+
+.allegory-rpg[data-style="corpse_flashlight"] {
+  --rpg-bg: #080c10;
+  --rpg-panel: #141d23;
+  --rpg-ink: #e3e7e0;
+  --rpg-accent: #e4ca91;
+  --rpg-border: #6e7871;
+}
+
+.allegory-rpg[data-style="faith_corridor"] {
+  --rpg-bg: #080c0a;
+  --rpg-panel: #1c2922;
+  --rpg-ink: #d8e6d4;
+  --rpg-accent: #d8e6d4;
+  --rpg-border: #688872;
+}
+
+.allegory-rpg[data-style="middens_bloom"] {
+  --rpg-bg: #2b1828;
+  --rpg-panel: #402535;
+  --rpg-ink: #fff1d8;
+  --rpg-accent: #ffce9c;
+  --rpg-border: #aa6e76;
+}
+
+.allegory-rpg:focus-visible {
+  outline: 1px solid var(--rpg-accent);
+  outline-offset: -2px;
+}
+
+.allegory-rpg__shell {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: clamp(5px, 2cqh, 12px);
+}
+
+.allegory-rpg__header,
+.allegory-rpg__dialogue {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.allegory-rpg__header {
+  min-height: 28px;
+  border-bottom: 1px solid var(--rpg-border);
+  padding-bottom: 5px;
+}
+
+.allegory-rpg__header h2,
+.allegory-rpg__card h3,
+.allegory-rpg p {
+  margin: 0;
+}
+
+.allegory-rpg__header h2 {
+  font-size: clamp(12px, 2.8cqh, 16px);
+  letter-spacing: 0.045em;
+}
+
+.allegory-rpg__viewport {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  min-width: 0;
+  container-type: size;
+  background: var(--rpg-bg);
+}
+
+.allegory-rpg__screen {
+  position: relative;
+  width: min(100cqw, 177.777778cqh);
+  aspect-ratio: 16 / 9;
+}
+
+.allegory-rpg__screen canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.allegory-rpg__caption {
+  box-sizing: border-box;
+  display: grid;
+  align-items: center;
+  min-height: clamp(60px, 18cqh, 102px);
+  max-height: 38cqh;
+  overflow: auto;
+}
+
+.allegory-rpg__dialogue,
+.allegory-rpg__card {
+  box-sizing: border-box;
+  border: 2px solid var(--rpg-border);
+  box-shadow: inset 0 0 0 2px var(--rpg-bg);
+  background: var(--rpg-panel);
+  padding: 9px 12px;
+}
+
+.allegory-rpg__speech {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.allegory-rpg__speech strong {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--rpg-accent);
+}
+
+.allegory-rpg .allegory-rpg__hint {
+  padding: 0 10px;
+  color: var(--rpg-ink);
+}
+
+.allegory-rpg__ending {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-items: safe center;
+  justify-items: center;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 10px;
+}
+
+.allegory-rpg__card {
+  width: min(100%, 34rem);
+  padding: clamp(12px, 5cqh, 30px);
+  text-align: center;
+}
+
+.allegory-rpg__card h3 {
+  margin-bottom: 12px;
+  color: var(--rpg-accent);
+  font-size: clamp(14px, 4cqh, 21px);
+}
+
+.allegory-rpg__card p + p {
+  margin-top: 5px;
+}
+
+.allegory-rpg__card button {
+  margin-top: 16px;
+}
+
+.allegory-rpg button {
+  flex: 0 0 auto;
+  border: 1px solid var(--rpg-border);
+  border-radius: 0;
+  box-shadow: 2px 2px 0 #100c12;
+  padding: 4px 10px;
+  background: var(--rpg-panel);
+  color: var(--rpg-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.allegory-rpg button:hover:not(:disabled) {
+  background: var(--rpg-bg);
+}
+
+.allegory-rpg button:focus-visible {
+  outline: 2px solid var(--rpg-accent);
+  outline-offset: 2px;
+}
+
+.allegory-rpg button:disabled {
+  opacity: 0.72;
+  cursor: default;
+}

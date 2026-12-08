@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { getArchiveRecordsV4 } from '../../../data/archiveDbData';
 import { getCampaignScript } from '../../../data/campaignScript';
+import { getOptionalLoreDocs } from '../../../data/v6OptionalLore';
 import { ActStage, Language, RouteChoiceKey } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
 
@@ -20,17 +21,32 @@ export const ArchiveDbApp: React.FC<ArchiveDbAppProps> = ({
   onRecordRouteChoice,
 }) => {
   const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState(() => getArchiveRecordsV4(actStage, lockedRoute)[0]?.id);
+  const [category, setCategory] = useState('');
+
+  const records = useMemo(() => [
+    ...getArchiveRecordsV4(actStage, lockedRoute),
+    ...getOptionalLoreDocs(actStage, lockedRoute, 'archivedb').map((doc) => ({
+      ...doc,
+      bodyZh: doc.marginNoteZh ? [...doc.bodyZh, '', doc.marginNoteZh] : doc.bodyZh,
+      bodyEn: doc.marginNoteEn ? [...doc.bodyEn, '', doc.marginNoteEn] : doc.bodyEn,
+    })),
+  ], [actStage, lockedRoute]);
+  const [selectedId, setSelectedId] = useState(() => records[0]?.id);
+  const categories = new Map(records.map((record) => [
+    record.categoryEn,
+    lang === 'zh' ? record.categoryZh : record.categoryEn,
+  ]));
+  const activeCategory = categories.has(category) ? category : '';
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const records = getArchiveRecordsV4(actStage, lockedRoute);
-    if (!q) return records;
     return records.filter((r) => {
+      if (activeCategory && r.categoryEn !== activeCategory) return false;
+      if (!q) return true;
       const hay = `${r.id} ${r.codeZh} ${r.codeEn} ${r.titleZh} ${r.titleEn} ${r.categoryZh} ${r.categoryEn} ${r.bodyZh.join(' ')} ${r.bodyEn.join(' ')}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [actStage, lockedRoute, query]);
+  }, [activeCategory, query, records]);
 
   const choice = actStage === 2 ? getCampaignScript(lang).v4.pcChoices.pc_choice_archive_s2 : null;
   const picked = routeDecisions?.pc_choice_archive_s2;
@@ -56,6 +72,17 @@ export const ArchiveDbApp: React.FC<ArchiveDbAppProps> = ({
           }
           onChange={(e) => setQuery(e.target.value)}
         />
+        <select
+          className="os-retro-btn"
+          aria-label={lang === 'zh' ? '档案类别' : 'Record category'}
+          value={activeCategory}
+          onChange={(e) => setCategory(e.target.value)}
+        >
+          <option value="">{lang === 'zh' ? '全部类别' : 'All categories'}</option>
+          {Array.from(categories, ([value, label]) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+        </select>
         {query && (
           <button
             type="button"

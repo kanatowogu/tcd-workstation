@@ -314,7 +314,7 @@ export const SysMonApp: React.FC<SysMonAppProps> = ({
         </span>
       </div>
 
-      {actStage >= 2 && <CalibrationPanel lang={lang} audible={calibrationAudible} />}
+      {/* Utilitarian S2 Calibration widget retired in v6.0 in favor of allegorical nested games */}
 
       {isSunnyAct3 && (
         <div className="os-optimal-banner">

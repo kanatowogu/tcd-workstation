@@ -21,7 +21,10 @@ import { MyDocsApp } from './apps/MyDocsApp';
 import { PaintApp } from './apps/PaintApp';
 import { PicturesApp } from './apps/PicturesApp';
 import { PonyStgApp } from './apps/PonyStgApp';
+import { RulePatchApp } from './apps/RulePatchApp';
 import { RecycleBinApp, SysMonApp } from './apps/SystemApps';
+import { AllegoryRpgEngine } from '../../games/AllegoryRpgEngine';
+import { getFable, getFableList, getFableTitle, type FableId } from '../../data/v6NestedGames';
 import {
   DesktopIconDef,
   OsWindowState,
@@ -54,7 +57,7 @@ interface TcdOsDesktopProps {
   workCredits: number;
   activeChuteOp: ActiveChuteOp;
   stgCrashedAndRemoved: boolean;
-  launchAppRequest?: { appId: OsAppId; nonce: number } | null;
+  launchAppRequest?: { appId: OsAppId; fableId?: FableId; nonce: number } | null;
   onPurchaseCommissaryItem: (itemId: ConsumableItemId, cost: number) => void;
   onStgCrashedAndRemoved: () => void;
   onToggleLang: () => void;
@@ -101,6 +104,21 @@ const DESKTOP_ICONS: DesktopIconDef[] = [
     labelZh: '天堂征服者',
     labelEn: 'Heaven Conqueror',
     glyph: '',
+  },
+  {
+    id: 'fable',
+    code: '寓言磁带',
+    labelZh: '寓言磁带',
+    labelEn: 'Fable Reel',
+    glyph: '',
+  },
+  {
+    id: 'rulepatch',
+    code: '规则补丁',
+    labelZh: '规则补丁',
+    labelEn: 'RULE_PATCH',
+    glyph: '',
+    actMin: 2,
   },
   {
     id: 'recycle',
@@ -167,6 +185,42 @@ function createInitialWindows(): Record<OsAppId, OsWindowState> {
       height: VIRTUAL_CRT_H - TASKBAR_H,
       minWidth: 580,
       minHeight: 440,
+    },
+    fable: {
+      id: 'fable',
+      isOpen: false,
+      isMaximized: true,
+      restoreRect: {
+        x: 82,
+        y: 14,
+        width: 860,
+        height: 540,
+      },
+      zIndex: 18,
+      x: 0,
+      y: 0,
+      width: VIRTUAL_CRT_W,
+      height: VIRTUAL_CRT_H - TASKBAR_H,
+      minWidth: 640,
+      minHeight: 440,
+    },
+    rulepatch: {
+      id: 'rulepatch',
+      isOpen: false,
+      isMaximized: true,
+      restoreRect: {
+        x: 62,
+        y: 12,
+        width: 900,
+        height: 544,
+      },
+      zIndex: 18,
+      x: 0,
+      y: 0,
+      width: VIRTUAL_CRT_W,
+      height: VIRTUAL_CRT_H - TASKBAR_H,
+      minWidth: 680,
+      minHeight: 460,
     },
     paint: {
       id: 'paint',
@@ -499,10 +553,12 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
     setActiveApp(appId);
   }, [onEmitSubtitle, stgLines]);
 
+  const [activeFableId, setActiveFableId] = useState<FableId>('fable_morning');
   const lastLaunchNonceRef = useRef<number>(0);
   useEffect(() => {
     if (!launchAppRequest || launchAppRequest.nonce === lastLaunchNonceRef.current) return;
     lastLaunchNonceRef.current = launchAppRequest.nonce;
+    if (launchAppRequest.fableId) setActiveFableId(launchAppRequest.fableId);
     openOrFocusApp(launchAppRequest.appId);
   }, [launchAppRequest, openOrFocusApp]);
 
@@ -576,6 +632,12 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
         return lang === 'zh' ? '后勤配给' : 'Commissary';
       case 'pony':
         return lang === 'zh' ? '天堂征服者' : 'Heaven Conqueror';
+      case 'fable': {
+        const fableTitle = getFableTitle(getFable(activeFableId), lang);
+        return lang === 'zh' ? `寓言磁带 · ${fableTitle}` : `Fable Reel · ${fableTitle}`;
+      }
+      case 'rulepatch':
+        return 'RULE_PATCH.EXE';
       case 'paint':
         return lang === 'zh' ? '画图' : 'Paint';
       case 'intranet':
@@ -940,7 +1002,46 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 lang={lang}
                 actStage={actStage}
                 routeBias={endingChoice ?? 'neutral'}
+                isActive={activeApp === 'pony' && isMonitorFocused}
                 onTriggerBossCrash={handleTriggerStgCrash}
+              />
+            )}
+            {win.id === 'fable' && (
+              <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: '#0e1110' }}>
+                <div style={{ display: 'flex', gap: 6, padding: '4px 8px', background: '#1c241e', borderBottom: '1px solid #3c4a3e', flexWrap: 'wrap' }}>
+                  {getFableList().map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`os-retro-btn ${activeFableId === f.id ? 'active' : ''}`}
+                      data-testid={`fable-tab-${f.id}`}
+                      onClick={() => {
+                        soundEngine.playKeyClick();
+                        setActiveFableId(f.id);
+                      }}
+                    >
+                      {getFableTitle(f, lang)}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
+                  <AllegoryRpgEngine
+                    key={activeFableId}
+                    fableId={activeFableId}
+                    lang={lang}
+                    onExit={() => closeApp('fable')}
+                  />
+                </div>
+              </div>
+            )}
+            {win.id === 'rulepatch' && (
+              <RulePatchApp
+                lang={lang}
+                resolvedRoute={routeDecisions?.pc_choice_archive_s2 ?? null}
+                onResolveRoute={(r, feedback) => {
+                  onRecordRouteChoice?.('pc_choice_archive_s2', r, 2, feedback);
+                  onEmitSubtitle(feedback, 'RULE_PATCH.EXE');
+                }}
               />
             )}
             {win.id === 'paint' && <PaintApp lang={lang} actStage={actStage} />}
@@ -948,11 +1049,14 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               <IntranetApp
                 lang={lang}
                 actStage={actStage}
+                lockedRoute={lockedRoute}
                 routeDecisions={routeDecisions}
                 onRecordRouteChoice={onRecordRouteChoice}
               />
             )}
-            {win.id === 'mydocs' && <MyDocsApp lang={lang} actStage={actStage} />}
+            {win.id === 'mydocs' && (
+              <MyDocsApp lang={lang} actStage={actStage} lockedRoute={lockedRoute} />
+            )}
             {win.id === 'pictures' && (
               <PicturesApp
                 lang={lang}

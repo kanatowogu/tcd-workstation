@@ -13,92 +13,114 @@ function seededRandom(seed: number) {
   };
 }
 
-function drawCapillaries(canvas: HTMLCanvasElement, stage: ActStage, route: 'A' | 'B' | null) {
+const vesselEdges = ['top', 'right', 'bottom', 'left'] as const;
+type VesselEdge = typeof vesselEdges[number];
+type Point = [number, number];
+
+// Uneven groups leave gaps between the vascular beds and concentrate larger beds on the flanks.
+const fornices: Record<VesselEdge, number[]> = {
+  top: [.06, .13, .33, .39, .68, .80, .91],
+  right: [.09, .22, .29, .47, .55, .72, .81, .94],
+  bottom: [.09, .19, .27, .51, .70, .75, .88, .96],
+  left: [.07, .16, .36, .43, .51, .66, .86, .93],
+};
+
+function fillVessel(context: CanvasRenderingContext2D, points: Point[], startWidth: number, endWidth: number) {
+  const sides: [Point[], Point[]] = [[], []];
+  points.forEach(([x, y], i) => {
+    const before = points[Math.max(0, i - 1)];
+    const after = points[Math.min(points.length - 1, i + 1)];
+    const dx = after[0] - before[0];
+    const dy = after[1] - before[1];
+    const fraction = i / (points.length - 1);
+    const width = endWidth + (startWidth - endWidth) * Math.pow(1 - fraction, 1.4);
+    const normal = width / (2 * Math.hypot(dx, dy));
+    sides[0].push([x - dy * normal, y + dx * normal]);
+    sides[1].push([x + dy * normal, y - dx * normal]);
+  });
+
+  context.beginPath();
+  context.moveTo(...sides[0][0]);
+  for (const point of sides[0].slice(1)) context.lineTo(...point);
+  for (const point of sides[1].reverse()) context.lineTo(...point);
+  context.closePath();
+  context.fill();
+}
+
+function drawVascularBed(canvas: HTMLCanvasElement, edge: VesselEdge, deep: boolean, stage: ActStage, dream: boolean) {
   const context = canvas.getContext('2d');
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   if (!context || !width || !height) return;
 
-  const ratio = window.devicePixelRatio || 1;
+  const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
   canvas.width = Math.round(width * ratio);
   canvas.height = Math.round(height * ratio);
   context.scale(canvas.width / width, canvas.height / height);
 
-  const random = seededRandom(302);
-  const dream = stage >= 3 && route === 'B';
-  const reach = Math.min(width * 0.25, height * 0.33) * (stage === 2 || !route ? 0.30 : 1);
-  const trunkWidth = 3.2 * height / 1080;
-  const rootColor = dream ? [217, 138, 138] : [122, 36, 48];
-  const tipColor = dream ? [240, 185, 160] : [74, 21, 32];
-  const colors = Array.from({ length: 6 }, (_, depth) => {
-    const tint = depth / 5;
-    const rgb = rootColor.map((channel, i) => Math.round(channel + (tipColor[i] - channel) * tint));
-    return `rgba(${rgb.join(',')},${0.40 - 0.18 * Math.min(depth / 4, 1)})`;
-  });
+  // Work in edge-local coordinates: X follows the fornix and Y points toward the limbus.
+  if (edge === 'bottom') context.transform(1, 0, 0, -1, 0, height);
+  if (edge === 'left') context.transform(0, 1, 1, 0, 0, 0);
+  if (edge === 'right') context.transform(0, 1, -1, 0, width, 0);
 
-  const branch = (x: number, y: number, angle: number, length: number, widthStart: number, depth: number, bend: number): void => {
-    const widthEnd = widthStart * 0.68;
-    const endX = x + Math.cos(angle) * length;
-    const endY = y + Math.sin(angle) * length;
-    const controlX = (x + endX) / 2 - Math.sin(angle) * bend * length;
-    const controlY = (y + endY) / 2 + Math.cos(angle) * bend * length;
-    const sides: [number, number][][] = [[], []];
+  const horizontal = edge === 'top' || edge === 'bottom';
+  const span = horizontal ? width : height;
+  const depth = horizontal ? height : width;
+  const random = seededRandom(302 + vesselEdges.indexOf(edge) * 187 + (deep ? 412 : 0));
+  const early = stage === 2;
+  context.fillStyle = deep ? (dream ? '#a8566a' : '#541422') : (dream ? '#e08488' : '#941b2e');
 
-    // Join tapered quads into one fill so adjacent segments share clean edges.
-    for (let step = 0; step <= 8; step++) {
-      const t = step / 8;
-      const u = 1 - t;
-      const curveX = u * u * x + 2 * u * t * controlX + t * t * endX;
-      const curveY = u * u * y + 2 * u * t * controlY + t * t * endY;
-      const tangentX = u * (controlX - x) + t * (endX - controlX);
-      const tangentY = u * (controlY - y) + t * (endY - controlY);
-      const halfWidth = (u * widthStart + t * widthEnd) / 2;
-      const normalScale = halfWidth / Math.hypot(tangentX, tangentY);
-      sides[0].push([curveX - tangentY * normalScale, curveY + tangentX * normalScale]);
-      sides[1].push([curveX + tangentY * normalScale, curveY - tangentX * normalScale]);
+  for (const root of fornices[edge]) {
+    const x = (root + (random() - 0.5) * 0.042) * span;
+    const reach = deep ? depth * (0.79 + random() * 0.18) : depth * (0.53 + random() * 0.42);
+    const bearing = (0.5 - root) * 0.85 + (random() - 0.5) * 0.64;
+    const phase = random() * Math.PI * 2;
+    const steps = 24;
+    const trunk: Point[] = [[x, 0]];
+    let lateral = x;
+    let angle = bearing;
+    for (let step = 1; step <= steps; step++) {
+      if (deep) {
+        angle = bearing + 0.16 * Math.sin(phase + step / steps * Math.PI);
+      } else {
+        angle += Math.sin(step * 0.65 + phase) * 0.42;
+        angle += (bearing - angle) * 0.23;
+      }
+      lateral += Math.tan(angle) * reach / steps;
+      trunk.push([lateral, step * reach / steps]);
     }
 
-    const ink = context.createLinearGradient(x, y, endX, endY);
-    ink.addColorStop(0, colors[depth]);
-    ink.addColorStop(1, colors[depth + 1]);
-    context.fillStyle = ink;
-    context.beginPath();
-    context.moveTo(...sides[0][0]);
-    for (const point of sides[0].slice(1)) context.lineTo(...point);
-    for (const point of sides[1].reverse()) context.lineTo(...point);
-    context.closePath();
-    context.fill();
+    const caliber = (deep ? 2.8 : early ? 1.05 : 2.2) * (0.65 + random() * 0.35);
+    fillVessel(context, trunk, caliber, deep ? 0.8 : 0.35);
+    if (deep) continue;
 
-    if (depth === 0) {
-      context.strokeStyle = dream ? 'rgba(112,47,63,0.13)' : 'rgba(53,12,23,0.16)';
-      context.lineWidth = Math.min(1, trunkWidth * 0.32);
-      context.beginPath();
-      context.moveTo(x, y);
-      context.quadraticCurveTo(controlX, controlY, endX, endY);
-      context.stroke();
-    }
+    // A branch leaves a feeder and rejoins it downstream. Smaller collaterals
+    // extend from these arcades toward the clear zone and end in fine tips.
+    const firstSide = random() < 0.5 ? -1 : 1;
+    for (let branch = 0; branch < (early ? 1 : 3); branch++) {
+      const start = 3 + branch * 5 + Math.floor(random() * 3);
+      const end = Math.min(steps - 1, start + 5 + Math.floor(random() * 5));
+      const side = branch === 1 ? -firstSide : firstSide;
+      const spread = reach * (0.08 + random() * 0.17) * (1 - branch * 0.17);
+      const arcade = trunk.slice(start, end + 1).map(([px, py], index): Point => {
+        const t = index / (end - start);
+        const bow = Math.sin(t * Math.PI) * spread;
+        return [px + side * bow * (1 + 0.27 * Math.sin(index * 1.2 + phase)), py];
+      });
+      fillVessel(context, arcade, caliber * (0.65 - branch * 0.13), 0.35);
 
-    if (depth === 4) return;
-    const exitAngle = Math.atan2(endY - controlY, endX - controlX);
-    for (const side of [-1, 1]) {
-      const turn = (18 + random() * 16) * Math.PI / 180;
-      const nextBend = bend * 0.55 + (random() - 0.5) * 0.18;
-      branch(endX, endY, exitAngle + side * turn, length * 0.72, widthEnd, depth + 1, nextBend);
+      const [tipX, tipY] = arcade[Math.floor(arcade.length / 2)];
+      const tipReach = Math.min(depth * 0.96 - tipY, reach * (0.12 + random() * 0.23));
+      const sweep = spread * (0.35 + random() * 0.85) * side;
+      const collateral = Array.from({ length: 12 }, (_, index): Point => {
+        const t = index / 11;
+        return [
+          tipX + sweep * Math.sin(t * 2.1) + spread * 0.20 * Math.sin(t * 8 + phase) * t,
+          tipY + tipReach * t,
+        ];
+      });
+      fillVessel(context, collateral, caliber * (0.48 - branch * 0.08), 0.35);
     }
-  };
-
-  for (const [right, bottom] of [[false, false], [true, false], [false, true], [true, true]]) {
-    context.save();
-    context.translate(right ? width : 0, bottom ? height : 0);
-    context.scale(right ? -1 : 1, bottom ? -1 : 1);
-    const trunks = 3 + Math.floor(random() * 2);
-    for (let i = 0; i < trunks; i++) {
-      const angle = 0.10 + 1.36 * (i + random() * 0.65) / trunks;
-      const x = i < trunks / 2 ? 0 : reach * random() * 0.06;
-      const y = i < trunks / 2 ? reach * random() * 0.06 : 0;
-      branch(x, y, angle, reach * (0.30 + random() * 0.04), trunkWidth, 0, (random() - 0.5) * 0.28);
-    }
-    context.restore();
   }
 }
 
@@ -125,17 +147,26 @@ const pollenStyles = Array.from({ length: 12 }, () => ({
 export function PerceptualAlienationLayer({ stage, route }: { stage: ActStage; route: 'A' | 'B' | null }) {
   const layer = useRef<HTMLDivElement>(null);
   const apparition = useRef<HTMLDivElement>(null);
-  const capillaries = useRef<HTMLCanvasElement>(null);
+  const conjunctival = useRef<HTMLDivElement>(null);
   const floaters = useRef<HTMLDivElement>(null);
   const tone = stage >= 3 ? route : null;
 
   useLayoutEffect(() => {
-    const canvas = capillaries.current;
-    if (!canvas) return;
-    const redraw = () => drawCapillaries(canvas, stage, route);
+    if (stage < 2 || !layer.current) return;
+    const canvases = layer.current.querySelectorAll<HTMLCanvasElement>('canvas[data-vessel-edge]');
+    const redraw = () => {
+      canvases.forEach((canvas) => {
+        const edge = canvas.dataset.vesselEdge as VesselEdge;
+        const deep = canvas.parentElement?.classList.contains('perceptual-episcleral') ?? false;
+        drawVascularBed(canvas, edge, deep, stage, stage >= 3 && route === 'B');
+      });
+    };
     redraw();
     window.addEventListener('resize', redraw);
-    return () => window.removeEventListener('resize', redraw);
+    return () => {
+      window.removeEventListener('resize', redraw);
+      canvases.forEach((canvas) => { canvas.width = canvas.height = 0; });
+    };
   }, [stage, route]);
 
   useEffect(() => {
@@ -151,6 +182,7 @@ export function PerceptualAlienationLayer({ stage, route }: { stage: ActStage; r
     let idleSighting = false;
     let floaterFrame = 0;
     const floaterLayer = floaters.current;
+    const mobileVessels = conjunctival.current;
     const pointerHistory: { time: number; x: number; y: number }[] = [];
     const followGaze = (now: number) => {
       floaterFrame = 0;
@@ -159,10 +191,11 @@ export function PerceptualAlienationLayer({ stage, route }: { stage: ActStage; r
       while (pointerHistory.length && pointerHistory[0].time <= gazeTime) {
         delayedPointer = pointerHistory.shift();
       }
-      if (floaterLayer && delayedPointer) {
-        const x = (delayedPointer.x / innerWidth - 0.5) * 44;
-        const y = (delayedPointer.y / innerHeight - 0.5) * 32;
-        floaterLayer.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      if (delayedPointer) {
+        const x = delayedPointer.x / innerWidth - 0.5;
+        const y = delayedPointer.y / innerHeight - 0.5;
+        if (floaterLayer) floaterLayer.style.transform = `translate3d(${x * 44}px, ${y * 32}px, 0)`;
+        mobileVessels?.style.setProperty('--vessel-drift', `${x * 4}px ${y * 4}px`);
       }
       if (pointerHistory.length) floaterFrame = requestAnimationFrame(followGaze);
     };
@@ -181,7 +214,7 @@ export function PerceptualAlienationLayer({ stage, route }: { stage: ActStage; r
     };
     const move = (event: PointerEvent) => {
       pointer = [event.clientX, event.clientY];
-      if (floaterLayer) {
+      if (floaterLayer || mobileVessels) {
         pointerHistory.push({ time: performance.now(), x: event.clientX, y: event.clientY });
         if (!floaterFrame) floaterFrame = requestAnimationFrame(followGaze);
       }
@@ -217,6 +250,7 @@ export function PerceptualAlienationLayer({ stage, route }: { stage: ActStage; r
       window.clearTimeout(mint);
       cancelAnimationFrame(floaterFrame);
       floaterLayer?.style.removeProperty('transform');
+      mobileVessels?.style.removeProperty('--vessel-drift');
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerdown', move);
       window.removeEventListener('keydown', restartIdle);
@@ -228,7 +262,12 @@ export function PerceptualAlienationLayer({ stage, route }: { stage: ActStage; r
     {tone && <div className="perceptual-haze">
       {tone === 'B' && pollenStyles.map((style, index) => <i className="perceptual-pollen" key={index} style={style} />)}
     </div>}
-    {stage >= 2 && <canvas className="perceptual-capillaries" ref={capillaries} />}
+    {stage >= 3 && <div className="perceptual-episcleral">
+      {vesselEdges.map((edge) => <canvas key={edge} className="perceptual-vessel-bed" data-vessel-edge={edge} />)}
+    </div>}
+    {stage >= 2 && <div className="perceptual-conjunctival" data-early={stage === 2 || undefined} ref={conjunctival}>
+      {vesselEdges.map((edge) => <canvas key={edge} className="perceptual-vessel-bed" data-vessel-edge={edge} />)}
+    </div>}
     {tone && <div className="perceptual-floater-field">
       <div className="perceptual-floater-track" ref={floaters}>
         {floaterStyles.map((style, index) => <i className="perceptual-floater" key={index} style={style} />)}

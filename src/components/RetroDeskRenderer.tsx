@@ -3,13 +3,49 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { ActStage } from '../types';
 
+const LUT_SIZE = 64;
+const paletteRamps = [
+  [[0, 1, 1, 1], [.22, 54, 57, 54], [.58, 147, 149, 139], [1, 255, 255, 246]],
+  [[0, 4, 6, 7], [.22, 46, 55, 58], [.58, 142, 149, 145], [1, 252, 247, 226]],
+  [[0, 12, 18, 23], [.14, 31, 44, 53], [.42, 83, 108, 115], [.73, 173, 188, 187], [1, 255, 248, 218]],
+  [[0, 22, 11, 15], [.14, 57, 32, 41], [.42, 138, 87, 90], [.73, 220, 166, 132], [1, 255, 244, 206]],
+];
+
+function createPaletteLut(stops: number[][]) {
+  const data = new Uint8Array(LUT_SIZE * 4);
+  let stop = 0;
+  for (let i = 0; i < LUT_SIZE; i++) {
+    const tone = i / (LUT_SIZE - 1);
+    while (tone > stops[stop + 1][0]) stop++;
+    const [from, ...low] = stops[stop];
+    const [to, ...high] = stops[stop + 1];
+    const mix = (tone - from) / (to - from);
+    for (let channel = 0; channel < 3; channel++) {
+      data[i * 4 + channel] = Math.round(THREE.MathUtils.lerp(low[channel], high[channel], mix));
+    }
+    data[i * 4 + 3] = 255;
+  }
+  // These are authored display-space values, sampled after scene output conversion.
+  const texture = new THREE.DataTexture(data, LUT_SIZE, 1);
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 const fragmentShader = /* glsl */ `
   #include <packing>
   uniform sampler2D sceneColor;
   uniform sampler2D sceneDepth;
   uniform vec2 texel;
   uniform vec2 clipPlanes;
-  uniform int uGrade;
+  uniform sampler2D fluorescentLut;
+  uniform sampler2D archiveLut;
+  uniform sampler2D clinicLut;
+  uniform sampler2D feverLut;
+  uniform vec4 uLutMix;
+  uniform bool clinicFloor;
+  uniform bool floorOnly;
   uniform float uTime;
   varying vec2 screenUV;
   const vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722);
@@ -23,7 +59,30 @@ const fragmentShader = /* glsl */ `
     return max(a, b) - center - max(center - min(a, b), 0.0);
   }
 
+  vec4 displayedScene(vec2 uv) {
+    vec4 scene = texture2D(sceneColor, uv);
+    #ifdef TONE_MAPPING
+      scene.rgb = toneMapping(scene.rgb);
+    #endif
+    return linearToOutputTexel(scene);
+  }
+
+  float highlight(vec3 displayed) {
+    return smoothstep(0.78, 1.0, dot(displayed, lumaWeights));
+  }
+
+  float bayer2(vec2 cell) {
+    return 2.0 * cell.x + 3.0 * cell.y - 4.0 * cell.x * cell.y;
+  }
+
   void main() {
+    gl_FragColor = displayedScene(screenUV);
+    vec3 clinicalMinimum = vec3(9.0, 14.0, 18.0) / 255.0;
+    if (floorOnly) {
+      gl_FragColor.rgb = max(gl_FragColor.rgb, clinicalMinimum);
+      return;
+    }
+
     vec2 offsetX = vec2(texel.x, 0.0);
     vec2 offsetY = vec2(0.0, texel.y);
     float center = viewDistance(screenUV);
@@ -31,42 +90,51 @@ const fragmentShader = /* glsl */ `
     float vertical = depthGap(viewDistance(screenUV - offsetY), viewDistance(screenUV + offsetY), center);
     float outline = step(0.012 + center * 0.025, max(horizontal, vertical));
 
-    gl_FragColor = texture2D(sceneColor, screenUV);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
+    vec3 source = gl_FragColor.rgb;
+    float sourceLuma = dot(source, lumaWeights);
+    vec2 lutUV = vec2((clamp(sourceLuma, 0.0, 1.0) * 63.0 + 0.5) / 64.0, 0.5);
+    vec3 ramp = vec3(0.0);
+    if (uLutMix.x > 0.0) ramp += texture2D(fluorescentLut, lutUV).rgb * uLutMix.x;
+    if (uLutMix.y > 0.0) ramp += texture2D(archiveLut, lutUV).rgb * uLutMix.y;
+    if (uLutMix.z > 0.0) ramp += texture2D(clinicLut, lutUV).rgb * uLutMix.z;
+    if (uLutMix.w > 0.0) ramp += texture2D(feverLut, lutUV).rgb * uLutMix.w;
+    float routeMix = uLutMix.z + uLutMix.w;
+    vec3 color = ramp + (source - sourceLuma) * mix(0.94, 0.76, uLutMix.z);
 
-    bool clinic = uGrade == 1;
-    bool dream = uGrade == 2;
-    vec3 shadowTint = clinic ? vec3(0.043, 0.067, 0.082)
-      : dream ? vec3(0.110, 0.063, 0.075) : vec3(0.0);
-    vec3 minimumColor = clinic ? vec3(9.0, 14.0, 18.0) / 255.0
-      : dream ? shadowTint * 0.65 : vec3(1.0 / 255.0);
-    vec3 color = gl_FragColor.rgb;
-    float sourceLuma = dot(color, lumaWeights);
-    float toe = 1.0 - smoothstep(0.0, 0.14, sourceLuma);
-    color = max(color, shadowTint * (0.55 + 0.45 * toe)) + shadowTint * (0.35 * toe);
-    vec3 highlights = clinic ? vec3(1.04, 0.97, 0.82)
-      : dream ? vec3(1.05, 0.98, 0.93) : vec3(1.0);
-    color *= mix(vec3(1.0), highlights, smoothstep(0.45, 0.9, sourceLuma));
-    if (clinic) color = mix(vec3(dot(color, lumaWeights)), color, 0.82);
-    if (dream) color += smoothstep(0.7, 1.0, sourceLuma) * vec3(1.0, 0.82, 0.7) * 0.06;
+    // Reuse the center sample and gather four diagonals from the existing scene target.
+    vec2 diagonal = 2.0 * texel;
+    vec2 crossDiagonal = vec2(diagonal.x, -diagonal.y);
+    float glow = 0.2 * (
+      highlight(source)
+      + highlight(displayedScene(screenUV + diagonal).rgb)
+      + highlight(displayedScene(screenUV - diagonal).rgb)
+      + highlight(displayedScene(screenUV + crossDiagonal).rgb)
+      + highlight(displayedScene(screenUV - crossDiagonal).rgb)
+    );
 
-    // Keep the retro bands in the midtones and let the toe retain continuous contrast.
     vec2 pixel = floor(screenUV / texel);
-    vec2 cell = mod(pixel, 2.0);
+    float rank = 4.0 * bayer2(mod(pixel, 2.0)) + bayer2(mod(floor(pixel * 0.5), 2.0));
+    float threshold = (rank + 0.5) / 16.0 - 0.5;
     float luminance = dot(color, lumaWeights);
-    float dither = (2.0 * cell.x + 3.0 * cell.y - 4.0 * cell.x * cell.y - 1.5)
-      * mix(0.10, 0.14, smoothstep(0.0, 0.23, luminance));
-    float band = max(floor(luminance * 18.0 + 0.5 + dither) / 18.0, shadowTint.g * 0.9);
-    color += (band - luminance) * 0.78 * smoothstep(0.0, 0.14, luminance);
-    vec3 ink = uGrade == 0 ? vec3(0.051, 0.059, 0.055) : shadowTint * 1.6;
+    float band = floor(luminance * 18.0 + 0.5 + threshold * 0.65) / 18.0;
+    color += (band - luminance) * 0.72 * smoothstep(0.015, 0.14, luminance);
+
+    vec3 ink = vec3(0.051, 0.059, 0.055) * (uLutMix.x + uLutMix.y)
+      + vec3(0.069, 0.107, 0.131) * uLutMix.z + vec3(0.176, 0.101, 0.120) * uLutMix.w;
     color = mix(color, min(color, ink), outline);
-    if (uGrade != 0) {
+    vec3 glowTint = vec3(1.0, 0.82, 0.63) * (uLutMix.x + uLutMix.y) * 0.08
+      + vec3(1.0, 0.90, 0.67) * uLutMix.z * 0.10
+      + vec3(1.0, 0.66, 0.51) * uLutMix.w * 0.14;
+    color += glow * glowTint;
+
+    if (routeMix > 0.0) {
       float tick = mod(floor(uTime * 8.0), 256.0);
       vec3 hash = fract(vec3(pixel, tick) * 0.1031);
       hash += dot(hash, hash.yzx + 33.33);
-      color += (fract((hash.x + hash.y) * hash.z) - 0.5) * 0.024;
+      color += (fract((hash.x + hash.y) * hash.z) - 0.5) * 0.024 * routeMix;
     }
+    vec3 minimumColor = mix(vec3(1.0), vec3(18.0, 10.0, 12.0), uLutMix.w) / 255.0;
+    if (clinicFloor) minimumColor = clinicalMinimum;
     gl_FragColor.rgb = clamp(color, minimumColor, vec3(1.0));
   }
 `;
@@ -82,11 +150,15 @@ export function RetroDeskRenderer({ mode, cacheIdleShadows, stage, routeTone }: 
   const height = useThree((state) => state.size.height);
   const dpr = useThree((state) => state.viewport.dpr);
   const nextShadowRefresh = useRef(0);
+  const palette = stage < 2 ? 0 : stage < 3 ? 1 : routeTone === 'A' ? 2 : routeTone === 'B' ? 3 : 1;
   const supported = gl.extensions.has('EXT_color_buffer_float');
 
+  const floorOnly = palette === 2 && (mode === 'reading' || !supported);
+  const bypass = !floorOnly && (mode === 'reading' || !supported);
   const pass = useMemo(() => {
+    const luts = paletteRamps.map(createPaletteLut);
     const target = new THREE.WebGLRenderTarget(1, 1, {
-      type: THREE.HalfFloatType,
+      type: supported ? THREE.HalfFloatType : THREE.UnsignedByteType,
       depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType),
       minFilter: THREE.NearestFilter,
       magFilter: THREE.NearestFilter,
@@ -98,7 +170,13 @@ export function RetroDeskRenderer({ mode, cacheIdleShadows, stage, routeTone }: 
         sceneDepth: { value: target.depthTexture },
         texel: { value: new THREE.Vector2(1, 1) },
         clipPlanes: { value: new THREE.Vector2() },
-        uGrade: { value: 0 },
+        fluorescentLut: { value: luts[0] },
+        archiveLut: { value: luts[1] },
+        clinicLut: { value: luts[2] },
+        feverLut: { value: luts[3] },
+        uLutMix: { value: new THREE.Vector4(1, 0, 0, 0) },
+        clinicFloor: { value: false },
+        floorOnly: { value: false },
         uTime: { value: 0 },
       },
       depthTest: false,
@@ -118,21 +196,28 @@ export function RetroDeskRenderer({ mode, cacheIdleShadows, stage, routeTone }: 
     const scene = new THREE.Scene();
     const camera = new THREE.Camera();
     scene.add(quad);
-    return { target, material, geometry, scene, camera };
-  }, []);
+    return { target, material, geometry, scene, camera, luts };
+  }, [supported]);
+  const paletteTarget = useMemo(() => new THREE.Vector4(0, 0, 0, 0).setComponent(palette, 1), [palette]);
+
+  const lastGradeTime = useRef<number>();
+  useLayoutEffect(() => {
+    lastGradeTime.current = undefined;
+  }, [pass, bypass]);
 
   useLayoutEffect(() => {
-    if (!supported || mode === 'reading' || width < 1 || height < 1) return;
+    if (bypass || width < 1 || height < 1) return;
     const maxHeight = mode === 'rest' ? (cacheIdleShadows ? 360 : 450) : 600;
-    const scale = Math.min(dpr, maxHeight / height, 1440 / width);
+    const scale = floorOnly ? dpr : Math.min(dpr, maxHeight / height, 1440 / width);
     const targetWidth = Math.max(1, Math.round(width * scale));
     const targetHeight = Math.max(1, Math.round(height * scale));
     pass.target.setSize(targetWidth, targetHeight);
     pass.material.uniforms.texel.value.set(1 / targetWidth, 1 / targetHeight);
-  }, [cacheIdleShadows, dpr, height, mode, pass, supported, width]);
+  }, [bypass, cacheIdleShadows, dpr, floorOnly, height, mode, pass, width]);
 
   useEffect(() => () => {
     pass.target.dispose();
+    pass.luts.forEach((lut) => lut.dispose());
     pass.material.dispose();
     pass.geometry.dispose();
   }, [pass]);
@@ -150,7 +235,7 @@ export function RetroDeskRenderer({ mode, cacheIdleShadows, stage, routeTone }: 
       gl.shadowMap.needsUpdate = true;
       nextShadowRefresh.current = clock.elapsedTime + .20;
     }
-    if (mode === 'reading' || !supported || !(camera instanceof THREE.PerspectiveCamera)) {
+    if (bypass || !(camera instanceof THREE.PerspectiveCamera)) {
       gl.render(scene, camera);
       return;
     }
@@ -160,7 +245,17 @@ export function RetroDeskRenderer({ mode, cacheIdleShadows, stage, routeTone }: 
     gl.info.autoReset = false;
     const previousTarget = gl.getRenderTarget();
     pass.material.uniforms.clipPlanes.value.set(camera.near, camera.far);
-    pass.material.uniforms.uGrade.value = stage < 3 ? 0 : routeTone === 'A' ? 1 : routeTone === 'B' ? 2 : 0;
+    const mix = pass.material.uniforms.uLutMix.value as THREE.Vector4;
+    if (lastGradeTime.current === undefined) {
+      mix.copy(paletteTarget);
+    } else {
+      const elapsed = clock.elapsedTime - lastGradeTime.current;
+      mix.lerp(paletteTarget, 1 - Math.exp(-elapsed * 7));
+      if (mix.dot(paletteTarget) > 0.999) mix.copy(paletteTarget);
+    }
+    lastGradeTime.current = clock.elapsedTime;
+    pass.material.uniforms.clinicFloor.value = palette === 2;
+    pass.material.uniforms.floorOnly.value = floorOnly;
     pass.material.uniforms.uTime.value = clock.elapsedTime;
     try {
       gl.setRenderTarget(pass.target);

@@ -1,33 +1,57 @@
 ﻿.perceptual-layer { position: fixed; inset: 0; z-index: 34; pointer-events: none; overflow: hidden; }
 
-@property --capillary-length {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 1;
+.perceptual-episcleral,
+.perceptual-conjunctival { position: absolute; inset: 0; }
+
+.perceptual-episcleral {
+  --vessel-band: 18%;
+  opacity: .26;
+}
+.perceptual-episcleral .perceptual-vessel-bed { filter: blur(.8px); }
+
+.perceptual-conjunctival {
+  --vessel-band: 22%;
+  translate: var(--vessel-drift, 0 0);
+  transition: translate 90ms ease-out;
+  opacity: .44;
+  animation: perceptual-conjunctival-pulse 1.17647s infinite;
+}
+.perceptual-conjunctival[data-early] {
+  --vessel-band: 5.5%;
+  opacity: .36;
+  animation: none;
 }
 
-.perceptual-capillaries {
+.perceptual-vessel-bed {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  --capillary-reach: min(7.5vw, 9.9vh);
-  --capillary-length: 1;
-  --capillary-radius: calc(var(--capillary-reach) * var(--capillary-length));
-  /* Soften the ends as the four masks retract toward their respective corners. */
-  mask-image:
-    radial-gradient(circle var(--capillary-radius) at top left, #fff 72%, transparent),
-    radial-gradient(circle var(--capillary-radius) at top right, #fff 72%, transparent),
-    radial-gradient(circle var(--capillary-radius) at bottom left, #fff 72%, transparent),
-    radial-gradient(circle var(--capillary-radius) at bottom right, #fff 72%, transparent);
-  opacity: .55;
-  animation: perceptual-capillary-breath 5.5s ease-in-out infinite;
-  transition: --capillary-length 30s ease-in-out;
+  --vessel-reach: 1;
+  /* Overscan keeps roots attached to the border through drift and retraction. */
+  --vessel-overscan: 8px;
+  transition: transform 30s ease-in-out;
 }
-.perceptual-layer[data-tone] .perceptual-capillaries { --capillary-reach: min(25vw, 33vh); }
-.perceptual-layer[data-eased] .perceptual-capillaries {
-  --capillary-length: .4;
+.perceptual-vessel-bed:is([data-vessel-edge="top"], [data-vessel-edge="bottom"]) {
+  left: 0;
+  width: 100%;
+  height: calc(var(--vessel-band) + var(--vessel-overscan));
+  transform: scaleY(var(--vessel-reach));
+}
+.perceptual-vessel-bed:is([data-vessel-edge="left"], [data-vessel-edge="right"]) {
+  top: 0;
+  width: calc(var(--vessel-band) + var(--vessel-overscan));
+  height: 100%;
+  transform: scaleX(var(--vessel-reach));
+}
+.perceptual-vessel-bed[data-vessel-edge="top"] { top: calc(-1 * var(--vessel-overscan)); transform-origin: center top; }
+.perceptual-vessel-bed[data-vessel-edge="right"] { right: calc(-1 * var(--vessel-overscan)); transform-origin: right center; }
+.perceptual-vessel-bed[data-vessel-edge="bottom"] { bottom: calc(-1 * var(--vessel-overscan)); transform-origin: center bottom; }
+.perceptual-vessel-bed[data-vessel-edge="left"] { left: calc(-1 * var(--vessel-overscan)); transform-origin: left center; }
+.perceptual-layer[data-eased] .perceptual-vessel-bed {
+  --vessel-reach: .38;
   transition-duration: 1.2s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .perceptual-conjunctival { animation: none; translate: none; }
 }
 
 .perceptual-haze,
@@ -74,9 +98,10 @@
   border-left-color: transparent;
 }
 
-@keyframes perceptual-capillary-breath {
-  0%, 100% { opacity: .55; }
-  50% { opacity: .8; }
+@keyframes perceptual-conjunctival-pulse {
+  0%, 100% { opacity: .39; }
+  18% { opacity: .49; }
+  42% { opacity: .44; }
 }
 @keyframes perceptual-dream-breath {
   0%, 100% { transform: scale(1); }

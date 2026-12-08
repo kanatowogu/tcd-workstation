@@ -6,6 +6,7 @@ interface PonyStgAppProps {
   lang: Language;
   actStage?: ActStage;
   routeBias?: 'neutral' | 'A' | 'B';
+  isActive?: boolean;
   onTriggerBossCrash: () => void;
 }
 
@@ -894,10 +895,15 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
   lang,
   actStage = 1,
   routeBias = 'neutral',
+  isActive = true,
   onTriggerBossCrash,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const crashedRef = useRef(false);
+  const isActiveRef = useRef(isActive);
+  useEffect(() => {
+    isActiveRef.current = isActive;
+  }, [isActive]);
 
   // Direct DOM refs for zero-React-re-render 60 FPS HUD updates
   const scoreElRef = useRef<HTMLDivElement>(null);
@@ -957,6 +963,7 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
     if (screen === 'playing') return;
 
     const onMenuKeyDown = (e: KeyboardEvent) => {
+      if (!isActiveRef.current) return;
       const k = e.key.toLowerCase();
 
       if (screen === 'title') {
@@ -1282,6 +1289,10 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!isActiveRef.current) {
+        keys.clear();
+        return;
+      }
       const k = e.key.toLowerCase();
       if (isGameOver) {
         if (k === 'enter' || k === 'r' || k === 'z') {
@@ -1664,13 +1675,24 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
             }
           }
 
-          // Preserve Stage 1 Archangel Boss Phase 1 BSOD anomaly trigger on ALL difficulties
+          // Gate boss BSOD crash to S2+ so S1 stays 99% grounded normal arcade STG
           if (
             !crashedRef.current &&
             (en.hp <= 0 || stageTime - bossEnteredAt >= 28)
           ) {
             crashedRef.current = true;
-            onTriggerBossCrash();
+            if (actStage >= 2) {
+              onTriggerBossCrash();
+              return true;
+            }
+            isGameOver = true;
+            const mins = Math.floor(stageTime / 60);
+            const secs = Math.floor(stageTime % 60);
+            setGameOver({
+              score: score + 25000,
+              graze,
+              timeText: `${mins}:${String(secs).padStart(2, '0')}`,
+            });
             return true;
           }
         }

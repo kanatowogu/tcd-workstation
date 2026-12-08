@@ -2021,3 +2021,25 @@ export type {
   V5DarkroomLayer,
   V5PolyStep,
 } from './v5EndingsAndSetpieces';
+export {
+  V6_OPTIONAL_LORE,
+  getOptionalLoreDocs,
+  getOptionalLoreTitle,
+} from './v6OptionalLore';
+export type { OptionalLoreApp, OptionalLoreDoc } from './v6OptionalLore';
+export {
+  V6_FABLES,
+  V6_RULE_PATCH,
+  getFable,
+  getFableList,
+  getFableTitle,
+} from './v6NestedGames';
+export type {
+  FableId,
+  FableVisualStyle,
+  FableHotspot,
+  FableRoom,
+  AllegoryFableSpec,
+  RulePatchRow,
+  RulePatchSpec,
+} from './v6NestedGames';
