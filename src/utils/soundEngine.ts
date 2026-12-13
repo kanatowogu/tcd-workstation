@@ -1,12 +1,140 @@
-// Lightweight Web Audio API sound engine for TCD analog horror desk interactions
+import { withBase } from './withBase';
+
+type Ambience = 'routine' | 'irregular' | 'penance' | 'grace' | 'silent';
+const effects = {
+  paper_rustle: .095, page_flip: .14, marker_stroke: .065, stamp: .31,
+  pneumatic_send: .25, pneumatic_return: .26, drawer_open: .16, drawer_close: .2,
+  lock_tick: .13, lock_unlock: .21, paperclip_snap: .11, biscuit_crunch: .15,
+  mint_tin: .11, coffee_sip: .12, key_click: .085, tape_clunk: .17,
+};
+type Effect = keyof typeof effects;
 
 class SoundEngine {
+  private buffers = new Map<string, AudioBuffer>();
+  private requested = new Set<string>();
+  private unlocked = false;
+  private mode: Ambience = 'silent';
+  private level = 0;
+  private ending = false;
+  private loop?: { mode: Ambience; source: AudioBufferSourceNode; gain: GainNode };
+
+  constructor() {
+    if (typeof window === 'undefined') return;
+    const events = ['pointerdown', 'keydown', 'touchend', 'click'];
+    const unlock = (event: Event) => {
+      if (!event.isTrusted) return;
+      this.unlocked = true;
+      const ctx = this.getContext();
+      if (!ctx) return;
+      for (const type of events) window.removeEventListener(type, unlock, true);
+      this.syncLoop();
+      for (const name of Object.keys(effects)) void this.load(ctx, 'sfx_' + name);
+    };
+    for (const type of events) window.addEventListener(type, unlock, true);
+    if (import.meta.hot) import.meta.hot.dispose(() => {
+      for (const type of events) window.removeEventListener(type, unlock, true);
+      void this.ctx?.close().catch(() => {});
+    });
+  }
+
+  private async load(ctx: AudioContext, name: string) {
+    if (this.requested.has(name)) return;
+    this.requested.add(name);
+    try {
+      const response = await fetch(withBase('audio/' + name + '.mp3'));
+      if (!response.ok) return;
+      this.buffers.set(name, await ctx.decodeAudioData(await response.arrayBuffer()));
+      if (name === 'bgm_' + this.mode) this.syncLoop();
+    } catch {
+      // Keep the procedural path available offline.
+    }
+  }
+
+  private sample(name: Effect) {
+    const ctx = this.ctx;
+    const buffer = this.buffers.get('sfx_' + name);
+    if (!ctx || ctx.state !== 'running' || !buffer) return false;
+    try {
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      source.buffer = buffer;
+      source.playbackRate.value = .96 + Math.random() * .08;
+      gain.gain.value = effects[name] * (.92 + Math.random() * .16);
+      source.connect(gain).connect(ctx.destination);
+      source.start();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public setStageAmbience(stage: number, route: 'A' | 'B' | null) {
+    this.ending = stage === 4;
+    this.setAmbienceMode(stage === 1 ? 'routine' : stage === 2 ? 'irregular'
+      : route === 'B' ? 'grace' : 'penance');
+  }
+
+  public setAmbienceMode(mode: Ambience) {
+    this.mode = mode;
+    this.syncLoop();
+  }
+
+  private syncLoop() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const old = this.loop;
+      const mode = this.mode;
+      const volume = this.ending && !this.level ? 0
+        : mode === 'routine' ? .12 : mode === 'irregular' ? .15 : .18;
+      if (old?.mode === mode) {
+        old.gain.gain.setTargetAtTime(volume, now, .3);
+        return;
+      }
+      if (mode !== 'silent') {
+        const name = 'bgm_' + mode;
+        const buffer = this.buffers.get(name);
+        if (!buffer) {
+          void this.load(ctx, name);
+        } else {
+          const source = ctx.createBufferSource();
+          const gain = ctx.createGain();
+          source.buffer = buffer;
+          source.loop = true;
+          gain.gain.value = 0;
+          gain.gain.setTargetAtTime(volume, now, .48);
+          source.connect(gain).connect(ctx.destination);
+          source.start();
+          this.loop = { mode, source, gain };
+        }
+      }
+      if (old) {
+        old.gain.gain.setTargetAtTime(0, now, .44);
+        old.source.stop(now + 3.6);
+        if (old === this.loop) this.loop = undefined;
+      }
+    } catch {
+      // The room oscillator remains independent of the music bus.
+    } finally {
+      this.updateRoomTone();
+    }
+  }
+
   private ctx: AudioContext | null = null;
   private roomTone: { voice: OscillatorNode; gain: GainNode } | null = null;
 
   public setRoomTone(level: number) {
+    this.level = level;
+    if (this.ending) this.syncLoop();
+    this.updateRoomTone();
+  }
+
+  private updateRoomTone() {
+    const fallback = !this.loop && !this.ending && this.mode !== 'silent';
+    const level = this.level || (fallback ? .012 : 0);
     const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running') return;
+    if (!ctx) return;
     try {
       if (!this.roomTone && level > 0) {
         const voice = ctx.createOscillator();
@@ -25,7 +153,7 @@ class SoundEngine {
   }
 
   private getContext(): AudioContext | null {
-    if (typeof window === 'undefined') return null;
+    if (!this.unlocked || typeof window === 'undefined') return null;
     try {
       if (!this.ctx) {
         const AudioCtx =
@@ -37,7 +165,7 @@ class SoundEngine {
         }
       }
       if (this.ctx && this.ctx.state === 'suspended') {
-        void this.ctx.resume();
+        void this.ctx.resume().catch(() => {});
       }
       return this.ctx;
     } catch {
@@ -46,6 +174,7 @@ class SoundEngine {
   }
 
   public playKeyClick() {
+    if (this.sample('key_click')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -143,6 +272,7 @@ class SoundEngine {
   }
 
   public playPaperRustle() {
+    if (this.sample('paper_rustle')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -175,6 +305,7 @@ class SoundEngine {
   }
 
   public playStamp() {
+    if (this.sample('stamp')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -284,6 +415,7 @@ class SoundEngine {
   }
 
   public playLockRattle() {
+    if (this.sample('lock_tick')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -307,6 +439,7 @@ class SoundEngine {
   }
 
   public playDrawerSlide(opening: boolean) {
+    if (this.sample(opening ? 'drawer_open' : 'drawer_close')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -341,6 +474,7 @@ class SoundEngine {
   }
 
   public playTapeMechanism(playing: boolean) {
+    if (this.sample('tape_clunk')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -397,6 +531,7 @@ class SoundEngine {
   }
 
   public playMarkerStroke() {
+    if (this.sample('marker_stroke')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -431,6 +566,7 @@ class SoundEngine {
   }
 
   public playLockUnlock() {
+    if (this.sample('lock_unlock')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -464,6 +600,7 @@ class SoundEngine {
   }
 
   public playPneumaticSuction() {
+    if (this.sample('pneumatic_send')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -513,6 +650,7 @@ class SoundEngine {
   }
 
   public playPneumaticReturn() {
+    if (this.sample('pneumatic_return')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -576,6 +714,7 @@ class SoundEngine {
   }
 
   public playMintRattle() {
+    if (this.sample('mint_tin')) return;
     this.playSupplyMetal([1300, 1070, 1790, 890], 0.027, 0.027);
     this.playConsume('mint');
   }
@@ -585,6 +724,7 @@ class SoundEngine {
   }
 
   public playSip() {
+    if (this.sample('coffee_sip')) return;
     this.playConsume('coffee');
     const ctx = this.getContext();
     if (!ctx) return;
@@ -628,6 +768,7 @@ class SoundEngine {
   }
 
   public playConsume(kind: 'biscuit' | 'mint' | 'coffee') {
+    if (this.sample(kind === 'biscuit' ? 'biscuit_crunch' : kind === 'mint' ? 'mint_tin' : 'coffee_sip')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -685,6 +826,7 @@ class SoundEngine {
   }
 
   public playManualFlip() {
+    if (this.sample('page_flip')) return;
     this.playPaperRustle();
   }
 
@@ -906,6 +1048,7 @@ class SoundEngine {
   }
 
   public playTapeEject(opening: boolean) {
+    if (this.sample('tape_clunk')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -969,6 +1112,7 @@ class SoundEngine {
   }
 
   public playPaperclipSnap() {
+    if (this.sample('paperclip_snap')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {

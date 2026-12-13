@@ -344,9 +344,10 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const stage = gameState.actStage;
+    soundEngine.setStageAmbience(stage, gameState.endingChoice ?? gameState.lockedRoute);
     soundEngine.setRoomTone(stage === 1 || gameState.endingChoice === 'A' ? 0 : stage === 2 ? 0.022 : 0.036);
-    return () => soundEngine.setRoomTone(0);
-  }, [gameState.actStage, gameState.endingChoice]);
+    return () => { soundEngine.setAmbienceMode('silent'); soundEngine.setRoomTone(0); };
+  }, [gameState.actStage, gameState.endingChoice, gameState.lockedRoute]);
 
   useEffect(() => {
     if (focusTarget !== 'desk_docs') return;
