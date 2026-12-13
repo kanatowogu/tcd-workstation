@@ -294,14 +294,14 @@ const CameraController: React.FC<{
       targetPos.set(-1.01, 0.61, 0.70);
       desiredLookAt.set(-1.11, 0.15, 0.42);
     } else if (focusTarget === 'desk_docs') {
-      // Crisp overhead framing guaranteeing full desk mat + walnut edges + right stations with ZERO clipping
-      const desiredSpanZ = 0.74;
-      const desiredSpanX = 2.02;
+      // Frame the reading surface. A tiny Z offset keeps the overhead camera upright.
+      const desiredSpanZ = 0.58;
+      const desiredSpanX = 1.24;
       const distZ = desiredSpanZ / (2 * halfTan);
       const distX = desiredSpanX / (2 * halfTan * aspect);
-      const dist = Math.max(distZ, distX);
-      targetPos.set(0.11, DESK_TOP_Y + dist, 0.312);
-      desiredLookAt.set(0.11, DESK_TOP_Y, 0.31);
+      const dist = Math.min(2.15, Math.max(distZ, distX));
+      targetPos.set(0.04, DESK_TOP_Y + dist, 0.3001);
+      desiredLookAt.set(0.04, DESK_TOP_Y, 0.30);
     } else if (focusTarget === 'tape_deck') {
       // Tactile angled close-up framing BOTH the multi-cassette tape deck AND the side cassette rack
       targetPos.set(0.62, 1.18, 0.14);
@@ -543,6 +543,7 @@ const OfficeAndDiscoLighting: React.FC<{
 
   return (
     <>
+      {isOverheadDocs && <pointLight position={[.04, DESK_TOP_Y+.85,.30]} color="#ffd6a0" intensity={.38} distance={1.9} />}
       <ambientLight
         intensity={isOverheadDocs ? 0.50 : isS3A ? 0.28 : 0.36}
         color={warmFluorescent ? '#ffd9a8' : isS3A ? '#6c929e' : '#cfd8cc'}
@@ -691,7 +692,7 @@ const VintageCRTMonitorMesh: React.FC<{
 
   return (
     <group
-      position={MONITOR_GROUP_POS}
+      visible={!isOverheadDocs} position={MONITOR_GROUP_POS}
       onPointerOver={(e: ThreeEvent<PointerEvent>) => {
         e.stopPropagation();
         if (!interactionEnabled) return;
@@ -1399,7 +1400,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         />
 
         {/* 2583 DESK CALENDAR (NOV 2583 · DAY 13 CIRCLED IN RED INK — CLEAR OF ENLARGED CRT BEZEL) */}
-        <DeskCalendarMesh
+        {!isOverheadDocs && <DeskCalendarMesh
           position={[0.66, 0.76, -0.10]}
           rotation={[0, -0.26, 0]}
           lang={lang}
@@ -1407,7 +1408,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           interactionEnabled={isDeskIdle}
           onInspect={onInspectCalendar}
           onHoverLabel={onHoverPropChange}
-        />
+        />}
 
         {/* INTERACTIVE MULTI-CASSETTE TAPE DECK + SIDE RACK (Back-Right Desk Corner) */}
         <TapeDeckCloseup3D
@@ -1437,7 +1438,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         />
 
         {/* DESK PROPS (360° ORBIT + BOUNDED SCROLL ZOOM — PERIMETER FRAMING) */}
-        <InteractableProp
+        {!isOverheadDocs && <InteractableProp
           restPosition={[-0.73, 0.766, -0.02]}
           restRotation={[0, 0.28, 0]}
           showWorldPrompt={showWorldPrompts}
@@ -1458,7 +1459,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           }
         >
           <LunchboxMesh lensBroken={lensBroken} lang={lang} />
-        </InteractableProp>
+        </InteractableProp>}
 
         {/* ZONE 4 (OUTER PERIMETER): LIFE SUPPLIES — MUG, COFFEE CAN & MINT TIN (CLEAR OF WORKFLOW) */}
         {/* Independent Cork Coaster stays grounded on desk while Ceramic Mug lifts cleanly */}

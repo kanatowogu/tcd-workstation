@@ -610,41 +610,48 @@ export function ReedBiscuitPackMesh({
   const empty = visibleWafers === 0 && !peelOpen;
   const stackTiers = Math.ceil(visibleWafers / 2);
   const sleeveH = empty ? 0.013 : 0.024 + stackTiers * 0.0082;
-  const sleeveZ = empty ? -0.03 : peelOpen ? -0.037 : -0.024;
-  return <group rotation={[0, Math.PI / 2, 0]}>
-    {/* Outer kraft/foil tray base */}
-    <mesh position={[0, 0.0035, 0]} castShadow={!empty} receiveShadow>
-      <boxGeometry args={[0.082, empty ? 0.005 : 0.008, 0.136]} />
-      <meshStandardMaterial color={empty ? '#7f6e59' : '#967249'} roughness={0.72} metalness={0.18} flatShading />
+  // Fold the printed sheet around the stack, pinching both faces into a fin seal.
+  const wrapper = useMemo(()=>{
+    const mesh = new THREE.BufferGeometry();
+    const xyz:number[]=[], uv:number[]=[], indices:number[]=[];
+    const section = [[-1,0],[-1,.82],[-.89,.98],[0,1],[.89,.98],[1,.82],[1,0],[0,0],[-1,0]];
+    for(let j=0;j<=32;j++){
+      const u=j/32;
+      const fold=Math.min(1,j/6);
+      section.forEach(([x,y],k)=>{
+        const torn=j===32 ? .006*Math.sin(k*17)+.002*Math.cos(k*5) : 0;
+        xyz.push(x*(.044-.004*fold),.003+sleeveH*(.42*(1-fold)+y*fold)+.0006*Math.sin(j*2+k),
+          -.086+u*(peelOpen?.086:.105)+torn);
+        uv.push(u, (x+1)/2);
+        const n=j*section.length+k;
+        if(j && k) indices.push(n-10,n-1,n,n-10,n,n-9);
+      });
+    }
+    mesh.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+    mesh.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    mesh.setIndex(indices);
+    mesh.computeVertexNormals();
+    return mesh;
+  },[sleeveH,peelOpen]);
+  useEffect(()=>()=>wrapper.dispose(),[wrapper]);
+  return <group rotation={[0, Math.PI / 2, 0]} position={[0,highlighted?.004:0,0]}>
+    <mesh geometry={wrapper} castShadow receiveShadow>
+      <meshStandardMaterial map={map} color="#ffdfac" side={THREE.DoubleSide} roughness={.67}/>
     </mesh>
-    {/* Inner brushed silver-foil trough floor */}
-    <mesh position={[0, empty ? 0.0064 : 0.0082, 0.008]} receiveShadow>
-      <boxGeometry args={[0.074, 0.002, 0.118]} />
-      <meshStandardMaterial color="#aba390" metalness={0.58} roughness={0.46} flatShading />
-    </mesh>
-    {/* Raised foil tray side walls so wafers visibly nest inside */}
-    {[-1, 1].map((side) => (
-      <mesh
-        key={`wall-${side}`}
-        position={[side * 0.038, empty ? 0.0095 : 0.0155, 0.008]}
-        rotation={[0, 0, side * (empty ? 0.35 : 0.08)]}
-        receiveShadow
-      >
-        <boxGeometry args={[0.003, empty ? 0.007 : 0.015, 0.118]} />
-        <meshStandardMaterial color="#b4ac99" metalness={0.56} roughness={0.48} flatShading />
-      </mesh>
-    ))}
-    {/* Front lip of foil tray */}
-    <mesh position={[0, empty ? 0.0085 : 0.013, 0.066]} rotation={[empty ? 0.42 : 0.15, 0, 0]}>
-      <boxGeometry args={[0.076, empty ? 0.006 : 0.011, 0.003]} />
-      <meshStandardMaterial color="#b7af9c" metalness={0.55} roughness={0.48} flatShading />
+    {Array.from({length:24},(_,i)=><mesh key={i} position={[(i-11.5)*.00365,.003+sleeveH*.42,-.089]} rotation={[0,0,i%2?.28:-.28]}>
+      <boxGeometry args={[.0038,.0015,.009]}/>
+      <meshStandardMaterial color="#d2ad71" metalness={.32}/>
+    </mesh>)}
+    <mesh position={[0,.008,.024]} rotation={[0,.02,0]}>
+      <boxGeometry args={[.074,.001,.105]}/>
+      <meshStandardMaterial color="#f5e7c5" roughness={.38}/>
     </mesh>
 
     {/* Actual remaining wafers stacked inside the pack (100% diegetic depletion) */}
     {visibleWafers > 0 && Array.from({ length: visibleWafers }, (_, idx) => {
       const col = idx % 2;
       const tier = Math.floor(idx / 2);
-      const zOff = .014 - col*.008;
+      const zOff = .024 - col*.008;
       const yOff = 0.0096 + tier * 0.0102;
       return (
         <group
@@ -666,35 +673,6 @@ export function ReedBiscuitPackMesh({
       </mesh>
     ))}
 
-    {/* Wrap-around Paper Sleeve (top + side skirts, collapses & crinkles when empty) */}
-    <group
-      position={[0, 0, sleeveZ]}
-      rotation={[empty ? 0.06 : peelOpen ? -0.14 : 0, 0, empty ? 0.04 : 0]}
-    >
-      {/* Top sleeve panel */}
-      <mesh position={[0, sleeveH, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.084, 0.0035, 0.08]} />
-        <meshStandardMaterial color="#b38e60" roughness={0.78} flatShading />
-      </mesh>
-      {/* Printed Little Reed archival label */}
-      <mesh position={[0, sleeveH + 0.0022, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 2]}>
-        <planeGeometry args={[0.078, 0.080]} />
-        <meshStandardMaterial
-          map={map}
-          roughness={0.76}
-          emissive="#bc924b"
-          emissiveIntensity={highlighted ? 0.34 : 0}
-        />
-      </mesh>
-      {/* Side skirts wrapping down to the tray */}
-      {[-1, 1].map((side) => (
-        <mesh key={`skirt-${side}`} position={[side * 0.0415, sleeveH * 0.54, 0]} castShadow>
-          <boxGeometry args={[0.003, sleeveH * 0.92, 0.08]} />
-          <meshStandardMaterial color="#9e7a4e" roughness={0.8} flatShading />
-        </mesh>
-      ))}
-    </group>
-
     {/* Torn/peeled foil side flaps */}
     {[-1, 1].map((side) => (
       <mesh key={side} position={[side * 0.04, empty ? 0.0085 : 0.016, 0.029]}
@@ -705,7 +683,7 @@ export function ReedBiscuitPackMesh({
     ))}
     {/* Crimped foil tear collar at sleeve opening */}
     {Array.from({ length: 6 }, (_, fold) => (
-      <mesh key={fold} position={[(fold - 2.5) * 0.012, empty ? 0.014 : sleeveH + 0.002, sleeveZ + .044 + (fold % 2) * 0.003]}
+      <mesh key={fold} position={[(fold - 2.5) * 0.012, empty ? 0.014 : sleeveH + 0.002, (peelOpen ? 0 : .019) + (fold % 2) * 0.003]}
         rotation={[peelOpen ? -0.82 : -0.45, 0, (fold % 2 - 0.5) * 0.28]}>
         <boxGeometry args={[0.013, 0.0018, 0.014]} />
         <meshStandardMaterial color={fold % 2 ? '#9c907c' : '#cfc5ac'} metalness={0.58} roughness={0.42} flatShading />

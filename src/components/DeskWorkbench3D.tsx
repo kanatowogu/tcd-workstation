@@ -108,23 +108,23 @@ interface SurfaceItemLayout {
 const DESK_RAY_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -DESK_TOP_Y);
 
 // Physical document dimensions (meters)
-const DOSSIER_3D_W = 0.304;
-const DOSSIER_3D_H = 0.404;
-const REF_3D_W = 0.304;
-const REF_3D_H = 0.404;
-const NOTE_3D_SIZE = 0.134;
-const PHOTO_3D_W = 0.172;
-const PHOTO_3D_H = 0.138;
+const DOSSIER_3D_W = 0.336;
+const DOSSIER_3D_H = 0.446;
+const REF_3D_W = 0.336;
+const REF_3D_H = 0.446;
+const NOTE_3D_SIZE = 0.124;
+const PHOTO_3D_W = 0.160;
+const PHOTO_3D_H = 0.128;
 const TAG_3D_W = 0.142;
 const TAG_3D_H = 0.094;
 const SLIP_3D_W = 0.132;
 const SLIP_3D_H = 0.056;
 
 // Fixed right/left perimeter desk station coordinates (clear of unified archival blotter)
-const TAG_HOLDER_POS: [number, number, number] = [0.75, DESK_TOP_Y, 0.08];
-const MARKER_PARK_POS: [number, number, number] = [.73, DESK_TOP_Y, .524];
-const MANUAL_BOOK_POS: [number, number, number] = [-0.68, DESK_TOP_Y, 0.25];
-const BISCUIT_PACK_POS: [number, number, number] = [-0.66, DESK_TOP_Y + 0.001, 0.52];
+const TAG_HOLDER_POS: [number, number, number] = [0.50, DESK_TOP_Y, 0.47];
+const MARKER_PARK_POS: [number, number, number] = [.44, DESK_TOP_Y, .55];
+const MANUAL_BOOK_POS: [number, number, number] = [-0.57, DESK_TOP_Y, 0.30];
+const BISCUIT_PACK_POS: [number, number, number] = [-0.47, DESK_TOP_Y, 0.52];
 
 // Strict monotonic vertical layering ladder (zero z-fighting, zero cross-sheet clipping)
 // Blotter top <= 0.766, DESK_TOP_Y = 0.768 (2mm clearance)
@@ -173,13 +173,13 @@ const DEFAULT_DOSSIERS: Record<Ch01DocId, DossierRuntimeState> = {
 };
 
 const INITIAL_LAYOUT: Record<SurfaceItemKey, SurfaceItemLayout> = {
-  arthur_note: { x:-.44,z:.21,w:NOTE_3D_SIZE,h:NOTE_3D_SIZE,order:2,scale:1,targetY:SHEET_BASE_Y },
-  family_photo: { x:-.44,z:.36,w:PHOTO_3D_W,h:PHOTO_3D_H,order:3,scale:1,targetY:SHEET_BASE_Y },
-  ref102: { x: -0.22, z: 0.25, w: REF_3D_W, h: REF_3D_H, order: 4, scale: 1, targetY: SHEET_BASE_Y },
-  ref101: { x:zones[0],z:.3,w:REF_3D_W,h:REF_3D_H,order:5,scale:1,targetY:SHEET_BASE_Y },
-  d103: { x: 0.29, z: 0.24, w: DOSSIER_3D_W, h: DOSSIER_3D_H, order: 6, scale: 1, targetY: SHEET_BASE_Y },
-  d102: { x: 0.245, z: 0.265, w: DOSSIER_3D_W, h: DOSSIER_3D_H, order: 7, scale: 1, targetY: SHEET_BASE_Y },
-  d101: { x:zones[1],z:.3,w:DOSSIER_3D_W,h:DOSSIER_3D_H,order:8,scale:1,targetY:SHEET_BASE_Y },
+  arthur_note: { x:-.46,z:.27,w:NOTE_3D_SIZE,h:NOTE_3D_SIZE,order:2,scale:1,targetY:SHEET_BASE_Y },
+  family_photo: { x:-.46,z:.40,w:PHOTO_3D_W,h:PHOTO_3D_H,order:3,scale:1,targetY:SHEET_BASE_Y },
+  ref102: { x: zones[0], z: .305, w: REF_3D_W, h: REF_3D_H, order: 4, scale: 1, targetY: SHEET_BASE_Y },
+  ref101: { x:zones[0],z:.305,w:REF_3D_W,h:REF_3D_H,order:5,scale:1,targetY:SHEET_BASE_Y },
+  d103: { x: zones[1], z: .305, w: DOSSIER_3D_W, h: DOSSIER_3D_H, order: 6, scale: 1, targetY: SHEET_BASE_Y },
+  d102: { x: zones[1], z: .305, w: DOSSIER_3D_W, h: DOSSIER_3D_H, order: 7, scale: 1, targetY: SHEET_BASE_Y },
+  d101: { x:zones[1],z:.305,w:DOSSIER_3D_W,h:DOSSIER_3D_H,order:8,scale:1,targetY:SHEET_BASE_Y },
 };
 
 const ALL_DOSSIERS: Ch01DocId[] = ['d101', 'd102', 'd103'];
@@ -236,6 +236,32 @@ function RolledSheet() {
   return <mesh geometry={geometry}><meshStandardMaterial color="#e8d9b4" side={THREE.DoubleSide}/></mesh>;
 }
 
+function Turning({r,h,y,color,inner=0,sides=48}:{
+  r:number; h:number; y:number; color:string; inner?:number; sides?:number;
+}) {
+  const finish = {color, metalness:color==='#252524'?0:.56, roughness:.38, side:THREE.DoubleSide} as const;
+  return <group position={[0,y,0]}>
+    <mesh castShadow><cylinderGeometry args={[r,r,h,sides,1,!!inner]}/><meshStandardMaterial {...finish}/></mesh>
+    {inner>0 && <>
+      <mesh rotation={[-Math.PI/2,0,0]} position={[0,h/2,0]}>
+        <ringGeometry args={[inner,r,sides]}/><meshStandardMaterial {...finish}/>
+      </mesh>
+      <mesh><cylinderGeometry args={[inner,inner,h,sides,1,true]}/>
+        <meshStandardMaterial color="#211d19" side={THREE.BackSide}/></mesh>
+    </>}
+  </group>;
+}
+
+const steel = '#979891';
+const arc = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(-.026,0,0),new THREE.Vector3(-.02,.013,0),
+  new THREE.Vector3(.02,.013,0),new THREE.Vector3(.026,0,0)
+]);
+function Bail({wire=false}) {
+  return <mesh><tubeGeometry args={[arc,20,wire?.0015:.0035,8,false]}/>
+    <meshStandardMaterial color="#c3c1b6" metalness={.68} roughness={.24}/></mesh>;
+}
+
 function Station({phase, loaded, tagged, ready, hot, incoming, dispense, dispatch, grab, complete}:{
   phase:Phase; loaded:boolean; tagged:boolean; ready:boolean; hot:boolean; incoming:boolean;
   dispense:()=>void; dispatch:()=>void; grab:(e:ThreeEvent<PointerEvent>)=>void;
@@ -245,13 +271,24 @@ function Station({phase, loaded, tagged, ready, hot, incoming, dispense, dispatc
   const cap = useRef<THREE.Group>(null);
   const flap = useRef<THREE.Group>(null);
   const lever = useRef<THREE.Group>(null);
-  const lamp = useRef<THREE.MeshStandardMaterial>(null);
+  const hovered = useRef('');
+  const hover = (part:string) => ({
+    onPointerOver:(e:ThreeEvent<PointerEvent>)=>{
+      e.stopPropagation();
+      hovered.current=part;
+      document.body.style.cursor=part==='carrier'?'grab':'pointer';
+    },
+    onPointerOut:()=>{
+      hovered.current='';
+      document.body.style.cursor='default';
+    }
+  });
   const previous = useRef('');
   const elapsed = useRef(0);
   const origin = useRef(new THREE.Vector3());
   const settled = useRef(false);
   const motion = incoming ? 'incoming' : phase;
-  useFrame(({clock},dt)=>{
+  useFrame((_,dt)=>{
     const carrier = body.current!;
     if (previous.current !== motion) {
       previous.current = motion;
@@ -267,25 +304,25 @@ function Station({phase, loaded, tagged, ready, hot, incoming, dispense, dispatc
     const swivel = ramp(.46,.82);
     const drop = Math.min(1,Math.max(0,(t-.84)/.47));
     flap.current!.rotation.x = -1.75 * (send ? ramp(0,.2)-ramp(1.31,1.54)
-      : receive ? ramp(0,.17)-ramp(.79,1.04) : 0);
+      : receive ? ramp(0,.17)-ramp(.79,1.04) : hovered.current==='mouth' ? .64 : .31);
     lever.current!.rotation.x = send ? .72*(ramp(0,.12)-ramp(.34,.67)) : 0;
     cap.current!.rotation.x = motion === 'open' ? 1.68*ramp(.18,.44)
       : motion === 'latched' ? 1.68*(1-ramp(0,.17)) : 0;
-    lamp.current!.emissiveIntensity = ready && phase==='idle' ? .55+.35*Math.sin(clock.elapsedTime*4) : .04;
     carrier.visible = send ? drop<1 : receive ? t<1.04 : phase==='open'||phase==='latched';
     if (send) {
-      carrier.rotation.x = Math.PI/2*(1-swivel);
-      carrier.position.set(THREE.MathUtils.lerp(origin.current.x,.78,swivel),
-        THREE.MathUtils.lerp(origin.current.y,.295,lift)-.55*drop*drop,
-        THREE.MathUtils.lerp(origin.current.z,.29,swivel));
+      carrier.rotation.set(.42*swivel,0,-Math.PI/2*(1-swivel));
+      carrier.position.set(THREE.MathUtils.lerp(origin.current.x,.52,swivel),
+        THREE.MathUtils.lerp(origin.current.y,.31,lift)-.36*drop*drop,
+        THREE.MathUtils.lerp(origin.current.z,.256,swivel)-.161*drop*drop);
       if (t>=1.54 && !settled.current) { settled.current=true; complete(); }
     } else if (receive) {
-      carrier.rotation.x=0;
-      carrier.position.set(.78,-.24+.48*(ramp(.17,.44)-ramp(.51,.79)),.29);
+      const travel=.34*(ramp(.17,.44)-ramp(.51,.79));
+      carrier.rotation.set(.42,0,0);
+      carrier.position.set(.52,-.044+travel,.098+travel*.447);
     } else if (!carrier.userData.held) {
-      carrier.rotation.x=Math.PI/2;
+      carrier.rotation.set(0,0,-Math.PI/2);
       const eject = motion==='open' ? 1-ramp(0,.24) : 0;
-      carrier.position.set(.515+.101*eject,.054+.076*Math.min(1,eject*2),.31);
+      carrier.position.set(.51,.059+.076*eject+(hovered.current==='carrier'?.006:0),.34);
     }
   });
   const click = (fn:()=>void)=>(e:ThreeEvent<PointerEvent>)=>{
@@ -293,50 +330,70 @@ function Station({phase, loaded, tagged, ready, hot, incoming, dispense, dispatc
     if (e.button===0) fn();
   };
   return <group position={[0,DESK_TOP_Y,0]}>
-    <group onPointerDown={click(dispense)}>
-      <Block at={[.616,.022,.31]} size={[.092,.048,.346]}/>
-      <Block at={[.616,.05,.31]} size={[.064,.009,.29]} color="#242c28"/>
-      <Block at={[.616,.064,.29]} size={[.022,.03,.102]} color={brass}/>
-      <mesh position={[.616,.056,.422]}><cylinderGeometry args={[.011,.011,.006,16]}/>
-        <meshStandardMaterial ref={lamp} color={brass} emissive="#ffb342"/></mesh>
-    </group>
-    {[-1,1].map(i=><group key={i} position={[.515,0,.31+i*.104]}>
-      <Block at={[0,.008,0]} size={[.106,.016,.03]} color={hot?brass:olive}/>
-      {[-1,1].map(j=><Block key={j} at={[j*.045,.024,0]} size={[.013,.036,.03]} color={brass}/>)}
-    </group>)}
-    <group position={[.78,0,.29]} onPointerDown={click(dispatch)}>
-      <mesh position={[0,-.248,0]}><cylinderGeometry args={[.052,.052,.58,40,1,true]}/>
-        <meshStandardMaterial side={THREE.DoubleSide} color="#30291f" roughness={.75}/></mesh>
-      <mesh position={[0,.009,0]}><cylinderGeometry args={[.084,.084,.06,40,1,true]}/>
-        <meshStandardMaterial color={olive} metalness={.48}/></mesh>
-      <mesh position={[0,.04,0]} rotation={[-Math.PI/2,0,0]}><ringGeometry args={[.052,.084,48]}/>
-        <meshStandardMaterial color={brass} metalness={.54} emissive="#ffae49" emissiveIntensity={phase==='latched'?.48:.02}/></mesh>
-      <group ref={flap} position={[0,.046,-.064]}>
-        <Block at={[0,0,0]} size={[.072,.013,.015]} color={brass}/>
-        <mesh position={[0,0,.064]}><cylinderGeometry args={[.063,.063,.009,40]}/>
-          <meshStandardMaterial color={brass} metalness={.62}/></mesh>
-        <Block at={[0,.007,.064]} size={[.016,.008,.084]}/>
-      </group>
-      <group ref={lever} position={[.095,0,.041]}>
-        <Block at={[0,.04,0]} size={[.012,.094,.014]} color={brass}/>
-        <Block at={[0,.085,.015]} size={[.031,.024,.062]} color="#833f2e"/>
-      </group>
-    </group>
-    <group ref={body} onPointerDown={phase==='open'||phase==='latched'?grab:undefined}>
-      <mesh><cylinderGeometry args={[.036,.036,.32,36,1,true]}/>
-        <meshStandardMaterial color="#bce1df" transparent opacity={.29} depthWrite={false} roughness={.16} side={THREE.DoubleSide}/></mesh>
-      {[-1,1].map(i=><group key={i}>
-        <mesh position={[0,i*.152,0]}><cylinderGeometry args={[.04,.04,.016,32,1,true]}/>
-          <meshStandardMaterial color={hot?'#ffcc73':brass} metalness={.66} side={THREE.DoubleSide}/></mesh>
-        <mesh position={[0,i*.135,0]}><cylinderGeometry args={[.044,.044,.015,32,1,true]}/>
-          <meshStandardMaterial color="#362e2a" roughness={1}/></mesh>
+    <group position={[.51,0,.34]} onPointerDown={click(dispense)} {...hover('tray')}>
+      <Block at={[0,.009,0]} size={[.211,.018,.098]}/>
+      <Block at={[0,.019,0]} size={[.194,.004,.081]} color="#292924"/>
+      {[-1,1].map(i=><group key={i} position={[i*.068,.02,0]}>
+        <Block at={[0,.004,0]} size={[.021,.009,.092]} color={hot ? '#ceb27b' : ready ? brass : steel}/>
+        {[-1,1].map(j=><Block key={j} at={[0,.013,j*.038]} size={[.022,.026,.011]} color={brass}/>)}
       </group>)}
-      {loaded && <RolledSheet/>}
-      {tagged && <Block at={[0,0,-.031]} size={[.029,.142,.002]} color="#cc8c44"/>}
-      <group ref={cap} position={[0,.16,.036]}>
-        <mesh position={[0,0,-.036]}><cylinderGeometry args={[.039,.039,.008,36]}/>
-          <meshStandardMaterial color={brass} metalness={.6}/></mesh>
-        <Block at={[0,.005,-.069]} size={[.023,.018,.013]} color={olive}/>
+      <Block at={[0,.029,.036]} size={[.065,.015,.017]} color={brass}/>
+    </group>
+    <group position={[.52,0,.16]} onPointerDown={click(dispatch)} {...hover('mouth')}>
+      <Turning r={.081} h={.014} y={.007} color="#373833" inner={.04}/>
+      {Array.from({length:6},(_,i)=><group key={i} rotation={[0,i*Math.PI/3,0]}>
+        <group position={[0,0,.07]}><Turning r={.006} h={.007} y={.017} sides={6} color={steel}/></group>
+      </group>)}
+      <Turning r={.054} h={.094} y={.058} inner={.039} color={steel}/>
+      <Turning r={.06} h={.012} y={.025} inner={.04} color={brass}/>
+      {[0,1,2,3].map(i=><Turning key={i} r={.058} h={.006} y={.069+i*.009} inner={.04} color="#252524"/>)}
+      <group position={[-.068,.088,-.014]} rotation={[.25,0,0]}>
+        <Turning r={.023} h={.018} y={0} color={brass}/>
+        <Turning r={.019} h={.002} y={.009} color="#f5e9c9"/>
+        {Array.from({length:13},(_,i)=><group key={i} rotation={[0,(i-6)*.39,0]}>
+          <Block at={[0,.0105,-.015]} size={[.001,.001,.003]} color="#252524"/>
+        </group>)}
+        <group rotation={[0,-.73,0]}><Block at={[0,.011,-.005]} size={[.002,.001,.018]} color="#ad2619"/></group>
+      </group>
+      <group position={[0,.094,0]} rotation={[.42,0,0]}>
+        <Turning r={.055} h={.055} y={.022} inner={.04} color={steel}/>
+        <Turning r={.061} h={.012} y={.05} inner={.04} color={brass}/>
+        <Turning r={.047} h={.005} y={.057} inner={.039} color="#252524"/>
+        <group ref={flap} position={[0,.061,-.052]}>
+          <Block at={[0,0,0]} size={[.068,.012,.014]} color={steel}/>
+          <group position={[0,0,.052]}>
+            <Turning r={.051} h={.007} y={.004} color={brass}/>
+            <mesh scale={[1,.19,1]} position={[0,.007,0]}><sphereGeometry args={[.046,36,12,0,Math.PI*2,0,Math.PI/2]}/>
+              <meshStandardMaterial color="#a57b40" metalness={.58} roughness={.35}/></mesh>
+            <group position={[0,.012,.01]}><Bail/></group>
+          </group>
+        </group>
+      </group>
+      <group ref={lever} position={[.063,.024,.026]}>
+        <Turning r={.01} h={.024} y={.012} color={brass}/>
+        <Turning r={.004} h={.081} y={.056} color={steel}/>
+        <mesh position={[0,.098,0]}><sphereGeometry args={[.013,24,16]}/><meshStandardMaterial color="#851e16" roughness={.23}/></mesh>
+      </group>
+    </group>
+    <group ref={body} {...hover('carrier')} onPointerDown={phase==='open'||phase==='latched'?grab:undefined}>
+      <mesh><cylinderGeometry args={[.029,.029,.178,48,1,true]}/>
+        <meshPhysicalMaterial color="#cceae5" transparent opacity={.21} clearcoat={1} depthWrite={false} roughness={.12} side={THREE.DoubleSide}/></mesh>
+      {[-1,1].map(i=><group key={i} position={[0,i*.081,0]}>
+        <Turning r={.032} h={.021} y={0} inner={.027} color={brass}/>
+        <mesh rotation={[Math.PI/2,0,0]}><torusGeometry args={[.031,.005,12,48]}/>
+          <meshStandardMaterial color="#ddcba5" roughness={1}/></mesh>
+      </group>)}
+      <Turning r={.031} h={.006} y={-.092} color={brass}/>
+      {loaded && <group scale={[.93,.51,.93]}><RolledSheet/></group>}
+      {tagged && <Block at={[-.026,0,0]} size={[.001,.094,.02]} color="#da994e"/>}
+      <group ref={cap} position={[0,.093,.029]}>
+        <group position={[0,0,-.029]}>
+          <Turning r={.031} h={.008} y={0} color={brass}/>
+          {Array.from({length:32},(_,i)=><group key={i} rotation={[0,i*Math.PI/16,0]}>
+            <Block at={[0,0,.031]} size={[.002,.007,.001]} color="#866334"/>
+          </group>)}
+          <group position={[0,.004,0]}><Bail wire/></group>
+        </group>
       </group>
     </group>
   </group>;
@@ -709,8 +766,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   }, [paperSurface, surfaceKeys]);
 
   const dragSessionRef = useRef<(() => void) | null>(null);
-  const markerHoverRef = useRef(false);
-  const markerParkMaterialRef = useRef<THREE.MeshStandardMaterial>(null);
+  const [markerHovered,setMarkerHovered] = useState(false);
 
   const beginPointerSession = (
     pointerId: number,
@@ -1093,7 +1149,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       ];
     }
     const park = tagPosRef.current[card.id] ??= {
-      x: .387 - (looseIndex % 2) * .008, z: .079 + (looseIndex % 4) * .021,
+      x: .287 - (looseIndex % 2) * .008, z: .09 + (looseIndex % 4) * .021,
     };
     const baseSurfaceY = getSurfaceTopUnder(park.x, park.z, TAG_3D_W * 0.45, TAG_3D_H * 0.45);
     const step = looseTagIndices.size <= 5 ? 0.0024 : 0.012 / Math.max(1, looseTagIndices.size);
@@ -1135,7 +1191,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     item.returnX=item.returnZ=undefined;
     const commit=()=>{ setRack(r=>r.map(k=>k===key?null:k)); bringSheetForward(key); };
     if (!grab) {
-      item.x=zones[Number(isDossierKey(key))]; item.z=.3;
+      item.x=zones[Number(isDossierKey(key))]; item.z=.305;
       commit(); soundEngine.playPaperRustle(); return;
     }
     activeSheetRef.current=key;
@@ -1267,9 +1323,6 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       }
     }
 
-    const parkMaterial = markerParkMaterialRef.current;
-    if (parkMaterial) parkMaterial.emissiveIntensity = markerMode || markerHoverRef.current ? .24 :
-      pending.some(k=>!redactionHistory[k].length) ? .28+.17*Math.sin(now*.0036) : 0;
 
     const stroke = strokeRef.current;
     if (stroke?.dirty) {
@@ -1460,7 +1513,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       const group=itemGroupRefs.current[key];
       if(group) {
         group.position.set(item.x,HAND_HEIGHT,item.z);
-        group.rotation.z=THREE.MathUtils.clamp(-vx*1.35,-.045,.045);
+        group.rotation.z=THREE.MathUtils.clamp(-vx*1.35,-.02,.02);
       }
       const element=document.elementFromPoint(move.clientX,move.clientY);
       const panel=hoverOpen && element?.closest('.cg-panel');
@@ -1892,13 +1945,13 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       <mesh ref={guide} visible={false} raycast={()=>null}>
         <boxGeometry args={[.09,.0003,.002]}/><meshBasicMaterial color="#c7b582"/>
       </mesh>
-      {zones.map(x=><group key={x} position={[x,DESK_TOP_Y,.3]}>
-        {[-1,1].flatMap(i=>[-1,1].map(j=><group key={i+':'+j} position={[i*.156,0,j*.206]}>
+      {zones.map(x=><group key={x} position={[x,DESK_TOP_Y,.305]}>
+        {[-1,1].flatMap(i=>[-1,1].map(j=><group key={i+':'+j} position={[i*.172,0,j*.227]}>
           <Block at={[-i*.012,0,0]} size={[.025,.0002,.0013]} color="#797454"/>
           <Block at={[0,0,-j*.009]} size={[.0012,.0002,.019]} color="#797454"/>
         </group>))}
       </group>)}
-      <group position={[-.44,DESK_TOP_Y,.074]} onPointerDown={e=>{
+      <group position={[-.48,DESK_TOP_Y,.13]} scale={[.84,1,1]} onPointerDown={e=>{
         e.stopPropagation();
         if (e.button!==0 || dragSessionRef.current) return;
         if (isDeskIdle) onEnterDocsFocus();
@@ -1937,8 +1990,8 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
           beginPointerSession(e.pointerId,ev=>{
             const hit=raycastToDesk(ev.clientX,ev.clientY,DESK_TOP_Y+.05);
             if(!hit) return;
-            over=Math.hypot(hit.x-.78,hit.z-.29)<.09;
-            obj.position.set(THREE.MathUtils.clamp(hit.x,.49,.86),.16,THREE.MathUtils.clamp(hit.z,.2,.43));
+            over=Math.hypot(hit.x-.52,hit.z-.16)<.09;
+            obj.position.set(THREE.MathUtils.clamp(hit.x,.36,.56),.21,THREE.MathUtils.clamp(hit.z,.12,.43));
           },cancel=>{
             obj.userData.held=false;
             if (!cancel && over) dispatch();
@@ -2013,14 +2066,14 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       <group
         position={[
           MARKER_PARK_POS[0],
-          MARKER_PARK_POS[1] + 0.007,
+          MARKER_PARK_POS[1] + (markerHovered ? .014 : .007),
           MARKER_PARK_POS[2],
         ]}
         rotation={[0, -0.14, Math.PI / 2]}
         onPointerOver={(e: ThreeEvent<PointerEvent>) => {
           if (!isDeskIdle && !isOverheadDocs) return;
           e.stopPropagation();
-          markerHoverRef.current = true;
+          setMarkerHovered(true);
           document.body.style.cursor = 'pointer';
           onHoverLabel(
             markerMode
@@ -2034,7 +2087,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
         }}
         onPointerOut={(e: ThreeEvent<PointerEvent>) => {
           e.stopPropagation();
-          markerHoverRef.current = false;
+          setMarkerHovered(false);
           onHoverLabel(null);
           document.body.style.cursor = 'default';
         }}
@@ -2055,10 +2108,8 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
         <mesh position={[-0.005, 0, 0]}>
           <boxGeometry args={[0.003, 0.145, 0.022]} />
           <meshStandardMaterial
-            ref={markerParkMaterialRef}
-            emissive="#8c6c3c"
+            roughness={markerHovered ? .3 : .63}
             color={markerMode ? '#3b352a' : '#232824'}
-            roughness={0.82}
             flatShading
           />
         </mesh>
@@ -2107,7 +2158,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
 
       {/* 6. CLOTH-BOUND HARDCOVER EMPLOYEE MANUAL (LEFT EDGE OF DESK - CLICK TO OPEN) */}
       <group
-        position={MANUAL_BOOK_POS}
+        position={MANUAL_BOOK_POS} scale={[.115,1,.94]}
         rotation={[0, 0, 0]}
         onPointerOver={(e: ThreeEvent<PointerEvent>) => {
           if (!isDeskIdle && !isOverheadDocs) return;
