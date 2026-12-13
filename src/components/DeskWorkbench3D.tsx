@@ -1222,6 +1222,8 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     else if (container==='capsule') publish({...common,kind:'capsule',
       capsuleDocId:cargo,capsuleTagId:clip?.id??tag,tagAttached:!!clip,
       loadedDocTitle:cargo?describe(cargo).title:undefined,
+      loadedDocRedacted:cargo?(redactionHistory[cargo]?.length??0)>0:false,
+      allowOriginalDispatch:actStage>=2,
       deskPendingDocs:pending.map(key=>({...describe(key),key})),
       deskLooseTags:tagCards.filter(c=>!c.attachedDocId).map((c,i)=>({id:c.id,title:(lang==='zh'?'标签卡 ':'Tag ')+(i+1)})),
       onLoadCapsuleDoc:loadDoc,onLoadCapsuleTag:loadTag,

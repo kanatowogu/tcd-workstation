@@ -294,14 +294,14 @@ const CameraController: React.FC<{
       targetPos.set(-1.01, 0.61, 0.70);
       desiredLookAt.set(-1.11, 0.15, 0.42);
     } else if (focusTarget === 'desk_docs') {
-      // Frame the reading surface. A tiny Z offset keeps the overhead camera upright.
-      const desiredSpanZ = 0.58;
-      const desiredSpanX = 1.24;
+      // Tight reading frame with clean margins so Manual spine, Rack, Wafer Pack, Lamson lid & Carrier all sit inside view.
+      const desiredSpanZ = 0.61;
+      const desiredSpanX = 1.34;
       const distZ = desiredSpanZ / (2 * halfTan);
       const distX = desiredSpanX / (2 * halfTan * aspect);
       const dist = Math.min(2.15, Math.max(distZ, distX));
-      targetPos.set(0.04, DESK_TOP_Y + dist, 0.3001);
-      desiredLookAt.set(0.04, DESK_TOP_Y, 0.30);
+      targetPos.set(0.025, DESK_TOP_Y + dist, 0.3001);
+      desiredLookAt.set(0.025, DESK_TOP_Y, 0.30);
     } else if (focusTarget === 'tape_deck') {
       // Tactile angled close-up framing BOTH the multi-cassette tape deck AND the side cassette rack
       targetPos.set(0.62, 1.18, 0.14);

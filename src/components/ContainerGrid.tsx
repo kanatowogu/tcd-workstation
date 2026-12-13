@@ -31,6 +31,10 @@ type Capsule = {
   capsuleTagId: string | null
   loadedDocTitle?: string
   loadedTagTitle?: string
+  /** Whether the loaded dossier currently carries ink redactions (for diegetic dispatch clarity in S2/S3). */
+  loadedDocRedacted?: boolean
+  /** True when submitting an unredacted dossier is a deliberate archive-preservation choice (Stage 2+). */
+  allowOriginalDispatch?: boolean
   /** A projected clip leaves with its document. */
   tagAttached?: boolean
   deskPendingDocs: readonly Pending[]
@@ -161,6 +165,13 @@ export function ContainerGrid(p: ContainerGridProps) {
             <button key={a.id} onClick={() => c.onLoadCapsuleTag(a.id)}>+ {a.title}</button>)}
         </section>
       </div>
+      {doc && c.allowOriginalDispatch && (
+        <div className={`cg-dispatch-note ${c.loadedDocRedacted ? 'is-redacted' : 'is-original'}`}>
+          {c.loadedDocRedacted
+            ? t('状态：已涂黑 · 按更正件投递', 'STATUS: REDACTED · DISPATCH AS CORRECTED')
+            : t('状态：原文未涂 · 按原件保留投递', 'STATUS: UNREDACTED · DISPATCH AS ORIGINAL')}
+        </div>
+      )}
       <button className="cg-latch" disabled={!doc} onClick={c.onLatchCapsule}>{t('合盖锁定','LATCH CAP')}</button>
     </>
   }
