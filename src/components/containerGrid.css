@@ -72,11 +72,14 @@
 }
 .cg-panel .cg-paper { touch-action: none; cursor: grab }
 .cg-paper span {
-  display: block;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.25;
 }
 .cg-slots button { grid-template-columns: minmax(0,1fr) }
 .cg-paper b {

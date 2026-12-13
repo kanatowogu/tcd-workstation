@@ -1849,12 +1849,12 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
               <meshBasicMaterial {...PAPER_FACE} map={dossierTextures[key].texture} toneMapped={false} />
             </mesh>
 
-            {/* Physical Returned Feedback Slip Clipped to Dossier Top-Left (single authoritative copy) */}
+            {/* Physical Returned Feedback Slip Clipped to Dossier Bottom-Right Margin (clear of FORM header & rows) */}
             {dState.feedbackSlip && (
               <FeedbackSlip3DMesh
                 slip={dState.feedbackSlip}
                 lang={lang}
-                position={[-item.w * 0.14, SLIP_Y_OFFSET, -item.h * 0.44]}
+                position={[item.w * 0.12, SLIP_Y_OFFSET, item.h * 0.40]}
               />
             )}
           </group>

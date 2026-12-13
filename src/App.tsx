@@ -348,6 +348,20 @@ export const App: React.FC = () => {
     return () => soundEngine.setRoomTone(0);
   }, [gameState.actStage, gameState.endingChoice]);
 
+  useEffect(() => {
+    if (focusTarget !== 'desk_docs') return;
+    if (voiceState.kind !== 'custom' && voiceState.kind !== 'direct') return;
+    if (voiceState.kind === 'direct' && !voiceState.text) return;
+    const timer = window.setTimeout(() => {
+      setVoiceState((prev) =>
+        prev.kind === 'custom' || prev.kind === 'direct'
+          ? { kind: 'direct', text: '', source: '' }
+          : prev
+      );
+    }, 4800);
+    return () => window.clearTimeout(timer);
+  }, [focusTarget, voiceState]);
+
   const bumpInteraction = useCallback(() => {
     setLastInteractionTick((t) => t + 1);
   }, []);
@@ -2449,7 +2463,7 @@ export const App: React.FC = () => {
         onChangeBrightness={setBrightness}
         onToggleLang={toggleLanguage}
       />
-      {devModeEnabled && (
+      {devModeEnabled && (introPhase !== 'startup' || devMenuOpen) && (
         <DevMenu
           open={devMenuOpen}
           stage={gameState.actStage}

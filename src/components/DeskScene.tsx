@@ -1214,7 +1214,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
               roughness={0.92}
             />
           </mesh>
-          <group position={[0.05, 2.75, 0.2]}>
+          <group position={[0.05, 2.75, 0.2]} visible={!isOverheadDocs}>
             <mesh>
               <boxGeometry args={[1.15, 0.05, 0.22]} />
               <meshStandardMaterial color="#3a3f3a" roughness={0.6} flatShading />
