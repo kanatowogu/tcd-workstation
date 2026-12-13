@@ -514,6 +514,7 @@ export const App: React.FC = () => {
   // Global gameplay keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('.cg-overlay')) return;
       if (e.code === 'KeyM' && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey &&
           focusTarget === 'desk_docs' && !manualOpen && !evidenceId &&
           !(e.target instanceof HTMLElement && e.target.closest('input, textarea, [contenteditable="true"]'))) {
@@ -2009,10 +2010,9 @@ export const App: React.FC = () => {
     setConsumingItem(item);
   };
 
-  const commitConsumption = () => {
-    if (!consumingItem) return;
+  const commitConsumption = (item = consumingItem) => {
+    if (!item) return;
     bumpInteraction();
-    const item = consumingItem;
     if (item === 'item_mints') {
       horrorEventEngine.trigger('mint', gameState.actStage);
       const route = gameState.lockedRoute ?? gameState.endingChoice;
@@ -2289,9 +2289,9 @@ export const App: React.FC = () => {
         mintStock={mintStock}
         coffeeStock={coffeeStock}
         coffeeSips={coffeeSips}
-        onUseMintTin={() => startConsumption('item_mints')}
+        onUseMintTin={() => commitConsumption('item_mints')}
         onDrinkCoffee={() => startConsumption('item_coffee')}
-        onEatDeskBiscuit={() => startConsumption('item_biscuits')}
+        onEatDeskBiscuit={() => commitConsumption('item_biscuits')}
         endingARedactedCount={
           gameState.endingChoice === 'A' ? gameState.endingARedacted.length : 0
         }
@@ -2348,6 +2348,7 @@ export const App: React.FC = () => {
         sealedDossierHeld={guiltLineIndex !== null}
         onMagnifierEvade={handleMagnifierEvade}
         onInspectStickyNote={() => setVoiceState({ kind: 'direct', source: 'desk-campaign', text: campaign.stage1.arthurStickyNote.onReadSubtitle })}
+        manualOpen={manualOpen}
         onOpenManual={() => {
           soundEngine.playManualFlip();
           setManualOpen(true);
@@ -2422,14 +2423,14 @@ export const App: React.FC = () => {
         />
       </div>
 
-      {/* Pinned PC Reference Windows Docked on Left Edge of Overhead Desk */}
-      <PinnedRefDock
+      {/* Keep PC reference windows with the monitor, clear of the physical desk. */}
+      {focusTarget === 'monitor' && <PinnedRefDock
         lang={lang}
         pinnedRefs={pinnedPcRefs}
-        visible={focusTarget === 'desk_docs'}
+        visible
         onUnpin={handleUnpinPcRef}
         onFocusMonitor={() => handleSelectFocus('monitor')}
-      />
+      />}
 
       {/* Minimalist HUD: Collapsed Corner Gear + Single Bottom-Edge Subtitle Line */}
       <SubtitleHUD
@@ -2493,7 +2494,7 @@ export const App: React.FC = () => {
             : gameState.deskBiscuitsCount
         }
         item={consumingItem}
-        onConsume={commitConsumption}
+        onConsume={() => commitConsumption()}
         onDismiss={() => setConsumingItem(null)}
       />
 

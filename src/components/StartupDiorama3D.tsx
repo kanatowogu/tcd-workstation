@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Language } from '../types';
@@ -15,713 +15,288 @@ export interface StartupDiorama3DProps {
   onComplete: () => void;
 }
 
-type DioramaPhase = 'warning' | 'awakening' | 'exited';
+type XYZ = [number, number, number];
+const iron = '#242d29', brass = '#b38a50';
 
-/**
- * Builds a smoothly tapered, organically ribbed closed-tip tube along a 3D spline.
- * Prevents abrupt cut-off ends and UV seams.
- */
-function createTaperedTendrilGeometry(
-  curve: THREE.CatmullRomCurve3,
-  tubularSegments: number,
-  radialSegments: number,
-  baseRadius: number,
-  tipRadius: number,
-  ribFrequency: number
-): THREE.BufferGeometry {
-  const frames = curve.computeFrenetFrames(tubularSegments, false);
-  const ringCount = tubularSegments + 1;
-  const cols = radialSegments + 1;
-
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-
-  const pt = new THREE.Vector3();
-  const n = new THREE.Vector3();
-  const v = new THREE.Vector3();
-
-  for (let i = 0; i < ringCount; i++) {
-    const t = i / tubularSegments;
-    curve.getPointAt(t, pt);
-    const N = frames.normals[i];
-    const B = frames.binormals[i];
-
-    // Smooth power taper with rounded dome closure at the very tip (t -> 1)
-    const taper = Math.pow(1 - t, 1.32);
-    const tipClose = t > 0.94 ? Math.cos(((t - 0.94) / 0.06) * (Math.PI * 0.5)) : 1;
-    const rib = 1 + Math.sin(t * Math.PI * ribFrequency) * 0.075 * (1 - t * 0.6);
-    const radius = Math.max(0.002, (tipRadius + (baseRadius - tipRadius) * taper) * rib * tipClose);
-
-    for (let j = 0; j < cols; j++) {
-      const u = j / radialSegments;
-      const theta = u * Math.PI * 2;
-      const cos = Math.cos(theta);
-      const sin = Math.sin(theta);
-
-      n.set(
-        cos * N.x + sin * B.x,
-        cos * N.y + sin * B.y,
-        cos * N.z + sin * B.z
-      ).normalize();
-
-      v.copy(pt).addScaledVector(n, radius);
-      positions.push(v.x, v.y, v.z);
-      normals.push(n.x, n.y, n.z);
-      uvs.push(u, t * 4);
-    }
-  }
-
-  for (let i = 0; i < tubularSegments; i++) {
-    for (let j = 0; j < radialSegments; j++) {
-      const a = i * cols + j;
-      const b = (i + 1) * cols + j;
-      const c = (i + 1) * cols + (j + 1);
-      const d = i * cols + (j + 1);
-      indices.push(a, b, d);
-      indices.push(b, c, d);
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
+function Block({ at, size, color = iron, map }: {
+  at: XYZ; size: XYZ; color?: string; map?: THREE.Texture;
+}) {
+  return <mesh position={at}>
+    <boxGeometry args={size} />
+    <meshStandardMaterial color={color} map={map} roughness={0.72} />
+  </mesh>;
 }
 
-function createEyeballTexture(warmVariant: boolean): THREE.CanvasTexture {
+function paint(draw: (c: CanvasRenderingContext2D) => void) {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const scleraGrad = ctx.createRadialGradient(128, 128, 16, 128, 128, 128);
-    scleraGrad.addColorStop(0, '#dcd2c4');
-    scleraGrad.addColorStop(0.62, '#bba89a');
-    scleraGrad.addColorStop(1, '#5d3230');
-    ctx.fillStyle = scleraGrad;
-    ctx.fillRect(0, 0, 256, 256);
-
-    for (let layer = 0; layer < 2; layer++) {
-      ctx.strokeStyle = layer === 0 ? 'rgba(122, 32, 32, 0.52)' : 'rgba(156, 48, 44, 0.32)';
-      ctx.lineWidth = layer === 0 ? 1.6 : 0.9;
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2 + layer * 0.22;
-        ctx.beginPath();
-        ctx.moveTo(128 + Math.cos(a) * 124, 128 + Math.sin(a) * 124);
-        ctx.quadraticCurveTo(
-          128 + Math.cos(a + 0.14) * 84,
-          128 + Math.sin(a + 0.14) * 84,
-          128 + Math.cos(a - 0.06) * 54,
-          128 + Math.sin(a - 0.06) * 54
-        );
-        ctx.stroke();
-      }
-    }
-
-    const irisGrad = ctx.createRadialGradient(128, 128, 14, 128, 128, 46);
-    irisGrad.addColorStop(0, '#100a09');
-    irisGrad.addColorStop(0.45, warmVariant ? '#694832' : '#3d4c42');
-    irisGrad.addColorStop(0.85, warmVariant ? '#2e1b12' : '#1b241f');
-    irisGrad.addColorStop(1, '#0d0909');
-    ctx.fillStyle = irisGrad;
-    ctx.beginPath();
-    ctx.arc(128, 128, 46, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#050405';
-    ctx.beginPath();
-    ctx.arc(128, 128, 20, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = 'rgba(244, 234, 224, 0.62)';
-    ctx.beginPath();
-    ctx.arc(115, 113, 6.5, 0, Math.PI * 2);
-    ctx.fill();
+  canvas.width = canvas.height = 512;
+  const c = canvas.getContext('2d')!;
+  draw(c);
+  const pixels = c.getImageData(0, 0, 512, 512);
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const grain = (Math.random() - 0.5) * 32;
+    for (let j = 0; j < 3; j++) pixels.data[i + j] += grain;
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.needsUpdate = true;
-  return tex;
+  c.putImageData(pixels, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
-function createOrganicTendrilTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#332226';
-    ctx.fillRect(0, 0, 256, 256);
-
-    // Subtle longitudinal fibrous striations
-    for (let i = 0; i < 64; i++) {
-      const x = (i * 13) % 256;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(18, 11, 14, 0.28)' : 'rgba(116, 76, 78, 0.14)';
-      ctx.fillRect(x, 0, 2 + (i % 3), 256);
+function surfaces() {
+  const concrete = paint(c => {
+    c.fillStyle = '#73796b';
+    c.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 4500; i++) {
+      c.fillStyle = 'rgba(12,19,15,0.09)';
+      c.fillRect(Math.random()*512, Math.random()*512, Math.random()*7, Math.random()**8*88+1);
     }
-
-    // Soft organic mottling / subsurface pores
-    for (let i = 0; i < 90; i++) {
-      const x = (i * 53) % 256;
-      const y = (i * 79) % 256;
-      const r = 4 + (i % 9);
-      const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
-      grad.addColorStop(0, i % 3 === 0 ? 'rgba(128, 66, 68, 0.20)' : 'rgba(14, 9, 12, 0.30)');
-      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 2);
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function createArchivalRibTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#3d3734';
-    ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 80; i++) {
-      const y = (i * 19) % 256;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(18, 14, 14, 0.34)' : 'rgba(128, 118, 108, 0.14)';
-      ctx.fillRect(0, y, 256, 2 + (i % 3));
-    }
-    for (let i = 0; i < 45; i++) {
-      const x = (i * 47) % 256;
-      const y = (i * 71) % 256;
-      ctx.fillStyle = 'rgba(14, 10, 11, 0.38)';
-      ctx.beginPath();
-      ctx.arc(x, y, 2 + (i % 4), 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 3);
-  tex.needsUpdate = true;
-  return tex;
-}
-
-interface ChamberSceneProps {
-  frozen: boolean;
-  awakening: boolean;
-  interactive: boolean;
-  reducedMotion: boolean;
-  pointerRef: React.RefObject<{ x: number; y: number }>;
-}
-
-const ChamberScene: React.FC<ChamberSceneProps> = ({
-  frozen,
-  awakening,
-  interactive,
-  reducedMotion,
-  pointerRef,
-}) => {
-  const tendrilRefs = useRef<Array<THREE.Group | null>>([]);
-  const eyeRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const chamberRef = useRef<THREE.Group>(null);
-  const timeRef = useRef(0);
-
-  const { boneTex, tendrilTex, eyeTexA, eyeTexB, ribGeos, tendrilSpecs, eyeSpecs } = useMemo(() => {
-    const bTex = createArchivalRibTexture();
-    const tTex = createOrganicTendrilTexture();
-    const eA = createEyeballTexture(false);
-    const eB = createEyeballTexture(true);
-
-    // Sculpted structural ribs framing left & right perimeter, deeply anchored off-screen
-    const ribs: Array<{ geo: THREE.BufferGeometry }> = [];
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 4; i++) {
-        const y = -1.45 + i * 0.96;
-        const curve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(side * 4.2, y - 0.25, -2.0),
-          new THREE.Vector3(side * 2.85, y + 0.04, -0.75),
-          new THREE.Vector3(side * 2.38, y + 0.12, 0.15),
-          new THREE.Vector3(side * 3.15, y - 0.12, 1.05),
-        ]);
-        ribs.push({
-          geo: createTaperedTendrilGeometry(curve, 24, 12, 0.145, 0.095, 6),
-        });
+    c.fillStyle = '#343f3b';
+    c.fillRect(0, 322, 512, 190);
+    c.fillStyle = '#998359';
+    c.fillRect(0, 309, 512, 5);
+    c.strokeStyle = '#232d29';
+    c.lineWidth = 4;
+    c.strokeRect(0, 0, 512, 512);
+  });
+  const dial = paint(c => {
+    c.fillStyle = '#ecdcb5';
+    c.fillRect(0,0,512,512);
+    c.translate(256,256);
+    c.fillStyle = '#27231e';
+    c.textAlign = 'center';
+    c.font = 'bold 52px monospace';
+    for (let i=0; i<60; i++) {
+      c.fillRect(-3,-244,6,i%5 ? 12 : 28);
+      if (!(i%5)) {
+        c.save();
+        c.translate(0,-175);
+        c.rotate(-i*Math.PI/30);
+        c.fillText(String(i/5 || 12),0,17);
+        c.restore();
       }
-    }
-
-    // 6 sculpted, smoothly tapered tendrils emerging from outer perimeter alcoves (zero clipping with center title)
-    const tDefs: Array<{
-      points: [number, number, number][];
-      baseR: number;
-      tipR: number;
-      phase: number;
-      hue: string;
-      anchor: [number, number, number];
-    }> = [
-      // Left lower sweep
-      {
-        anchor: [-3.35, -1.65, -0.45],
-        points: [
-          [0, 0, 0],
-          [0.58, 0.26, 0.35],
-          [1.08, 0.42, 0.52],
-          [1.38, 0.28, 0.42],
-        ],
-        baseR: 0.125,
-        tipR: 0.018,
-        phase: 0.3,
-        hue: '#462122',
-      },
-      // Left mid curl
-      {
-        anchor: [-3.45, 0.08, -0.35],
-        points: [
-          [0, 0, 0],
-          [0.52, -0.08, 0.32],
-          [0.98, 0.16, 0.48],
-          [1.24, 0.32, 0.34],
-        ],
-        baseR: 0.11,
-        tipR: 0.016,
-        phase: 1.8,
-        hue: '#3b2426',
-      },
-      // Left upper drape
-      {
-        anchor: [-3.05, 1.72, -0.4],
-        points: [
-          [0, 0, 0],
-          [0.48, -0.32, 0.28],
-          [0.92, -0.52, 0.46],
-          [1.22, -0.38, 0.38],
-        ],
-        baseR: 0.115,
-        tipR: 0.016,
-        phase: 3.1,
-        hue: '#4b2324',
-      },
-      // Right lower sweep
-      {
-        anchor: [3.35, -1.6, -0.45],
-        points: [
-          [0, 0, 0],
-          [-0.58, 0.24, 0.34],
-          [-1.06, 0.44, 0.52],
-          [-1.36, 0.26, 0.4],
-        ],
-        baseR: 0.125,
-        tipR: 0.018,
-        phase: 4.2,
-        hue: '#452021',
-      },
-      // Right mid curl
-      {
-        anchor: [3.45, 0.14, -0.35],
-        points: [
-          [0, 0, 0],
-          [-0.54, 0.1, 0.3],
-          [-0.98, -0.14, 0.48],
-          [-1.24, -0.28, 0.34],
-        ],
-        baseR: 0.11,
-        tipR: 0.016,
-        phase: 5.4,
-        hue: '#3a2325',
-      },
-      // Right upper drape
-      {
-        anchor: [3.05, 1.72, -0.4],
-        points: [
-          [0, 0, 0],
-          [-0.48, -0.3, 0.28],
-          [-0.92, -0.5, 0.46],
-          [-1.2, -0.36, 0.38],
-        ],
-        baseR: 0.115,
-        tipR: 0.016,
-        phase: 0.9,
-        hue: '#4a2324',
-      },
-    ];
-
-    const tSpecs = tDefs.map((def, idx) => {
-      const curve = new THREE.CatmullRomCurve3(
-        def.points.map(([x, y, z]) => new THREE.Vector3(x, y, z))
-      );
-      return {
-        id: idx,
-        anchor: def.anchor,
-        phase: def.phase,
-        hue: def.hue,
-        geo: createTaperedTendrilGeometry(curve, 32, 14, def.baseR, def.tipR, 10),
-      };
-    });
-
-    // 4 recessed eyes tucked deep in outer flank shadow alcoves
-    const eSpecs = [
-      { pos: [-2.42, 0.88, -0.12] as [number, number, number], scale: 0.19, warm: false },
-      { pos: [-2.56, -0.78, -0.18] as [number, number, number], scale: 0.16, warm: true },
-      { pos: [2.42, 0.86, -0.12] as [number, number, number], scale: 0.19, warm: true },
-      { pos: [2.56, -0.76, -0.18] as [number, number, number], scale: 0.16, warm: false },
-    ];
-
-    return {
-      boneTex: bTex,
-      tendrilTex: tTex,
-      eyeTexA: eA,
-      eyeTexB: eB,
-      ribGeos: ribs,
-      tendrilSpecs: tSpecs,
-      eyeSpecs: eSpecs,
-    };
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      boneTex.dispose();
-      tendrilTex.dispose();
-      eyeTexA.dispose();
-      eyeTexB.dispose();
-      ribGeos.forEach((r) => r.geo.dispose());
-      tendrilSpecs.forEach((t) => t.geo.dispose());
-    };
-  }, [boneTex, tendrilTex, eyeTexA, eyeTexB, ribGeos, tendrilSpecs]);
-
-  useFrame((_, delta) => {
-    // SAFETY-FIRST: Completely static poised tableau before user acknowledges (unless interactivePreview)
-    if (frozen && !interactive) return;
-    if (reducedMotion) return;
-
-    const dt = Math.min(delta, 0.05);
-    timeRef.current += dt;
-    const t = timeRef.current;
-    const px = pointerRef.current?.x ?? 0;
-    const py = pointerRef.current?.y ?? 0;
-    const intensity = awakening ? 1.85 : interactive ? 1.0 : 0;
-
-    for (let i = 0; i < tendrilSpecs.length; i++) {
-      const grp = tendrilRefs.current[i];
-      if (!grp) continue;
-      const spec = tendrilSpecs[i];
-      const sway = Math.sin(t * (1.35 + (i % 3) * 0.25) + spec.phase) * 0.11 * intensity;
-      const twist = Math.cos(t * 1.05 + spec.phase) * 0.07 * intensity;
-      grp.rotation.set(
-        twist + (interactive ? py * 0.08 : 0),
-        sway * 0.65 + (interactive ? px * 0.08 : 0),
-        sway
-      );
-    }
-
-    for (let i = 0; i < eyeSpecs.length; i++) {
-      const mesh = eyeRefs.current[i];
-      if (!mesh) continue;
-      const spec = eyeSpecs[i];
-      if (awakening) {
-        mesh.rotation.y = Math.sin(t * 5.2 + i * 1.6) * 0.32;
-        mesh.rotation.x = Math.cos(t * 4.4 + i * 2.0) * 0.24;
-      } else if (interactive) {
-        const targetY = THREE.MathUtils.clamp((px * 2.4 - spec.pos[0]) * 0.2, -0.45, 0.45);
-        const targetX = THREE.MathUtils.clamp(-(py * 1.5 - spec.pos[1]) * 0.2, -0.35, 0.35);
-        mesh.rotation.y = THREE.MathUtils.lerp(mesh.rotation.y, targetY, dt * 6);
-        mesh.rotation.x = THREE.MathUtils.lerp(mesh.rotation.x, targetX, dt * 6);
-      }
-    }
-
-    if (chamberRef.current) {
-      chamberRef.current.rotation.y = THREE.MathUtils.lerp(
-        chamberRef.current.rotation.y,
-        interactive ? px * 0.035 : 0,
-        dt * 3
-      );
-      chamberRef.current.rotation.x = THREE.MathUtils.lerp(
-        chamberRef.current.rotation.x,
-        interactive ? -py * 0.025 : 0,
-        dt * 3
-      );
+      c.rotate(Math.PI/30);
     }
   });
+  const card = paint(c => {
+    c.fillStyle = '#ffedbf';
+    c.fillRect(0,0,512,512);
+    c.fillStyle = '#88391e';
+    c.font = 'bold 78px monospace';
+    c.fillText('302',36,88);
+    for(let i=0;i<36;i++) c.fillRect(246+i*6,32,i%3+2,56);
+    for(let y=112;y<500;y+=45) c.fillRect(32,y,448,3);
+    for(let x=32;x<500;x+=112) c.fillRect(x,112,3,360);
+  });
+  const number = paint(c => {
+    c.fillStyle = '#20241e';
+    c.fillRect(0,0,512,512);
+    c.fillStyle = '#f5ddac';
+    c.scale(1,2);
+    c.font = '900 218px monospace';
+    c.fillText('302',58,205);
+  });
+  const glass = paint(c => {
+    const light = c.createRadialGradient(190,150,20,240,200,385);
+    light.addColorStop(0,'#fff3be');
+    light.addColorStop(0.55,'#e79644');
+    light.addColorStop(1,'#593422');
+    c.fillStyle = light;
+    c.fillRect(0,0,512,512);
+    c.filter = 'blur(15px)';
+    c.fillStyle = '#361b0db0';
+    c.fillRect(355,0,38,512);
+    c.fillRect(0,355,512,160);
+    c.filter = 'none';
+    for(let x=0;x<512;x+=16) {
+      c.fillStyle = '#441d0755';
+      c.fillRect(x,0,5,512);
+      c.fillStyle = '#fffbd343';
+      c.fillRect(x+6,0,3,512);
+    }
+  });
+  const shadow = paint(c => {
+    c.filter = 'blur(34px)';
+    c.fillStyle = '#190f09';
+    c.beginPath();
+    c.ellipse(256,206,72,98,0,0,Math.PI*2);
+    c.fill();
+    c.fillRect(100,292,312,270);
+  });
+  const spill = paint(c => {
+    const g = c.createRadialGradient(300,256,0,300,256,248);
+    g.addColorStop(0,'#ffc369ab');
+    g.addColorStop(1,'#ff982000');
+    c.fillStyle = g;
+    c.transform(1,-0.26,0,1,0,80);
+    for(let y=0;y<600;y+=39) c.fillRect(0,y,512,26);
+  });
+  return { concrete, dial, card, number, glass, shadow, spill };
+}
 
-  return (
-    <>
-      <color attach="background" args={['#07090b']} />
-      <fog attach="fog" args={['#07090b', 3.2, 8.6]} />
-      <ambientLight intensity={0.42} color="#2f3b40" />
-      <directionalLight position={[-2.8, 3.2, 3.4]} intensity={1.35} color="#7fa3ac" />
-      <directionalLight position={[2.6, -2.0, 2.8]} intensity={1.15} color="#a45642" />
-      <pointLight position={[0, 0.2, 2.2]} intensity={0.65} distance={6.0} color="#c5a48e" />
+function Alcove({ start, reduced, preview }: { start: number | null; reduced: boolean; preview: boolean }) {
+  const maps = useMemo(surfaces, []);
+  useEffect(() => () => Object.values(maps).forEach(t => t.dispose()), [maps]);
+  const hand = useRef<THREE.Group>(null!);
+  const paper = useRef<THREE.Mesh>(null!);
+  const figure = useRef<THREE.Mesh>(null!);
+  const dust = useRef<THREE.Points>(null!);
+  const particles = useMemo(() => Float32Array.from({length: 360}, (_, i) =>
+    Math.random()*[5,5,3][i%3] - [1,2.5,0][i%3]), []);
 
-      <group ref={chamberRef}>
-        <mesh position={[0, 0, -2.6]}>
-          <planeGeometry args={[12, 7]} />
-          <meshStandardMaterial color="#0d1114" roughness={0.92} metalness={0.05} />
-        </mesh>
+  useFrame(({ camera, clock, size, pointer }) => {
+    const t = reduced ? 0 : clock.elapsedTime;
+    const elapsed = start === null || reduced ? 0 : performance.now()-start;
+    const push = THREE.MathUtils.smootherstep(elapsed,0,1250);
+    const aspect = size.width/size.height;
+    const narrow = aspect <= 1.1;
+    const x = narrow ? 1.58 : Math.min(0.21, 1.8 - Math.min(aspect,2)*1.02);
+    const sway = preview && !reduced ? 0.19*(1-push) : 0;
+    camera.position.set(THREE.MathUtils.lerp(x,1.3,push)+pointer.x*sway,
+      (narrow ? -0.95 : 0)*(1-push)+pointer.y*sway, 6-3.2*push);
+    camera.lookAt(camera.position.x+0.12, camera.position.y, 0);
+    hand.current.rotation.z = -Math.floor(t+36)*Math.PI/30;
+    paper.current.scale.y = 1-THREE.MathUtils.smoothstep(elapsed,220,460);
+    paper.current.visible = elapsed < 460;
+    paper.current.position.y = -0.77+0.255*paper.current.scale.y;
+    figure.current.position.x = 2.94+Math.sin(t*0.43)*0.24;
+    dust.current.position.y = Math.sin(t*0.23)*0.26;
+    dust.current.rotation.z = Math.sin(t*0.19)*0.09;
+  });
 
-        {/* Deep structural rib pilasters */}
-        {ribGeos.map((rib, idx) => (
-          <mesh key={idx} geometry={rib.geo}>
-            <meshStandardMaterial
-              map={boneTex}
-              color="#59504b"
-              roughness={0.68}
-              metalness={0.14}
-            />
-          </mesh>
-        ))}
-
-        {/* Sculpted tapered tendrils */}
-        {tendrilSpecs.map((spec, idx) => (
-          <group
-            key={spec.id}
-            ref={(el) => {
-              tendrilRefs.current[idx] = el;
-            }}
-            position={spec.anchor}
-          >
-            <mesh geometry={spec.geo}>
-              <meshPhysicalMaterial
-                map={tendrilTex}
-                color={spec.hue}
-                roughness={0.74}
-                metalness={0.02}
-                clearcoat={0.14}
-                clearcoatRoughness={0.62}
-                sheen={0.48}
-                sheenRoughness={0.68}
-                sheenColor="#7d4f52"
-              />
-            </mesh>
-          </group>
-        ))}
-
-        {/* Recessed eyes in deep shadow alcoves */}
-        {eyeSpecs.map((spec, idx) => (
-          <group key={idx} position={spec.pos}>
-            <mesh scale={[spec.scale * 1.48, spec.scale * 1.05, spec.scale * 0.65]}>
-              <torusGeometry args={[0.82, 0.36, 10, 20]} />
-              <meshStandardMaterial color="#231418" roughness={0.78} metalness={0.02} />
-            </mesh>
-            <mesh
-              ref={(el) => {
-                eyeRefs.current[idx] = el;
-              }}
-              scale={spec.scale}
-              rotation={[0, spec.pos[0] < 0 ? 0.22 : -0.22, 0]}
-            >
-              <sphereGeometry args={[1, 18, 18]} />
-              <meshPhysicalMaterial
-                map={spec.warm ? eyeTexB : eyeTexA}
-                roughness={0.14}
-                clearcoat={0.95}
-                clearcoatRoughness={0.08}
-              />
-            </mesh>
-          </group>
-        ))}
+  return <>
+    <hemisphereLight intensity={0.68} color="#c0d5dd" groundColor="#565044" />
+    <directionalLight position={[-4,5,3]} intensity={1.05} color="#bfd6df" />
+    <pointLight position={[2.32,0.76,1.05]} intensity={5} color="#ffb655" />
+    {[-2,-1,0,1,2].map(i => <Block key={i} at={[i*4,0,-0.15]} size={[4,6,0.28]} color="white" map={maps.concrete} />)}
+    <mesh position={[0.25,0.24,0]}>
+      <planeGeometry args={[5,3]} />
+      <meshBasicMaterial map={maps.spill} transparent blending={THREE.AdditiveBlending} depthWrite={false} />
+    </mesh>
+    {[0.12,0.27,1.32].map(x => <group key={x} position={[x,0,0.08]}>
+      <mesh><cylinderGeometry args={[0.052,0.052,6,10]} /><meshStandardMaterial color="#47504b" /></mesh>
+      {[-1.55,1.62].map(y => <Block key={y} at={[0,y,0]} size={[0.15,0.1,0.15]} />)}
+    </group>)}
+    <group position={[3.03,0,0]}>
+      <Block at={[0,-0.35,0.08]} size={[2.38,5.5,0.21]} />
+      <Block at={[0,-0.4,0.2]} size={[2.14,5.32,0.1]} color="#404c45" />
+      <Block at={[0,0.39,0.28]} size={[1.74,1.96,0.13]} />
+      <mesh position={[0,0.39,0.35]}>
+        <planeGeometry args={[1.55,1.76]} />
+        <meshBasicMaterial map={maps.glass} />
+      </mesh>
+      <Block at={[0,1.74,0.31]} size={[1.06,0.51,0.12]} color={brass} />
+      <Block at={[0,1.74,0.38]} size={[1,0.45,0.03]} color="white" map={maps.number} />
+      <Block at={[-0.83,-1,0.34]} size={[0.19,0.54,0.17]} />
+      <Block at={[-0.61,-0.94,0.48]} size={[0.56,0.08,0.12]} color={brass} />
+      {Array.from({length:7},(_,i) => <Block key={i} at={[0,-1.52-i*0.09,0.29]} size={[1.28,0.055,0.08]} />)}
+    </group>
+    <mesh ref={figure} position={[3,0.39,0.36]}>
+      <planeGeometry args={[1,1.75]} />
+      <meshBasicMaterial map={maps.shadow} transparent opacity={0.18} />
+    </mesh>
+    <group position={[1.16,0,0]}>
+      <Block at={[-0.05,-0.05,0.04]} size={[1.21,2.26,0.08]} color="#111613" />
+      <Block at={[0,0,0.25]} size={[1.12,2.12,0.4]} />
+      <Block at={[0,0,0.46]} size={[1.04,2.04,0.05]} color="#485043" />
+      {[-0.46,0.46].flatMap(x => [-0.95,0.95].map(y =>
+        <Block key={x+','+y} at={[x,y,0.495]} size={[0.05,0.05,0.025]} color={brass} />))}
+      <group position={[0,0.42,0.5]}>
+        <mesh rotation={[Math.PI/2,0,0]}><cylinderGeometry args={[0.47,0.49,0.12,32]} /><meshStandardMaterial color={brass} /></mesh>
+        <mesh position={[0,0,0.065]}><circleGeometry args={[0.41,48]} /><meshStandardMaterial map={maps.dial} /></mesh>
+        <group rotation-z={0.92}><Block at={[0,0.1,0.08]} size={[0.04,0.23,0.012]} /></group>
+        <group rotation-z={-1.04}><Block at={[0,0.15,0.09]} size={[0.025,0.32,0.012]} /></group>
+        <group ref={hand}><Block at={[0,0.14,0.1]} size={[0.012,0.43,0.01]} color="#ad3617" /></group>
+        <mesh position={[0,0,0.12]}><circleGeometry args={[0.034,12]} /><meshBasicMaterial color={iron} /></mesh>
       </group>
-    </>
-  );
-};
+      <Block at={[0,-0.16,0.51]} size={[0.8,0.13,0.08]} />
+      <mesh position={[0,-0.16,0.56]}><sphereGeometry args={[0.057,12,8]} /><meshBasicMaterial color="#ffe38a" /></mesh>
+      <pointLight position={[0,-0.16,0.7]} intensity={0.19} color="#ff890c" distance={0.65} />
+      <Block at={[0,-0.83,0.6]} size={[0.93,0.2,0.3]} color={brass} />
+      <Block at={[0,-0.74,0.63]} size={[0.77,0.045,0.18]} color="#090c0b" />
+      <mesh ref={paper} position={[0,-0.515,0.63]} rotation-x={0.13}>
+        <planeGeometry args={[0.57,0.51]} /><meshStandardMaterial map={maps.card} />
+      </mesh>
+    </group>
+    <points ref={dust}>
+      <bufferGeometry><bufferAttribute attach="attributes-position" args={[particles,3]} /></bufferGeometry>
+      <pointsMaterial color="#ffdfa1" size={0.013} transparent opacity={0.39} depthWrite={false} />
+    </points>
+  </>;
+}
 
 export const StartupDiorama3D: React.FC<StartupDiorama3DProps> = ({
-  lang,
-  reducedMotion,
-  interactivePreview = false,
-  onToggleLang,
-  onToggleReducedMotion,
-  onComplete,
+  lang, reducedMotion, interactivePreview = false, onToggleLang, onToggleReducedMotion, onComplete,
 }) => {
-  const [phase, setPhase] = useState<DioramaPhase>('warning');
-  const [interactiveEnabled, setInteractiveEnabled] = useState<boolean>(interactivePreview);
-  const pointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const zh = lang === 'zh';
+  const [preview, setPreview] = useState(interactivePreview);
+  const [exit, setExit] = useState(false);
+  const [start, setStart] = useState<number | null>(null);
+  const [closing, setClosing] = useState(false);
+  const busy = start !== null;
+  useEffect(() => setPreview(interactivePreview), [interactivePreview]);
+
+  const enter = React.useCallback(() => {
+    if (busy || exit) return;
+    soundEngine.playKeyClick();
+    setStart(performance.now());
+  }, [busy, exit]);
 
   useEffect(() => {
-    setInteractiveEnabled(interactivePreview);
-  }, [interactivePreview]);
+    if (start === null) return;
+    const elapsed = performance.now()-start;
+    const stamp = window.setTimeout(() => soundEngine.playStamp(), (reducedMotion ? 0 : 460)-elapsed);
+    const seal = window.setTimeout(() => setClosing(true), (reducedMotion ? 60 : 760)-elapsed);
+    return () => { window.clearTimeout(stamp); window.clearTimeout(seal); };
+  }, [start, reducedMotion]);
 
-  const handleAcknowledge = () => {
-    if (phase !== 'warning') return;
-    soundEngine.playGlassEngulfment(reducedMotion);
-    setPhase('awakening');
-  };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.isComposing ||
+        (e.key !== 'Enter' && e.key !== ' ') || e.target instanceof HTMLButtonElement) return;
+      e.preventDefault();
+      enter();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [enter]);
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const nx = (e.clientX / window.innerWidth) * 2 - 1;
-    const ny = -((e.clientY / window.innerHeight) * 2 - 1);
-    pointerRef.current.x = nx;
-    pointerRef.current.y = ny;
-  };
+  if (exit) return <div className="startup-diorama-root" data-testid="startup-exit-screen">
+    <main><p>{zh ? '已离开工位' : 'SESSION TERMINATED'}</p>
+      <button data-testid="startup-return-btn" onClick={() => setExit(false)}>{zh ? '返回' : 'RETURN'}</button>
+    </main>
+  </div>;
 
-  const isZh = lang === 'zh';
-
-  if (phase === 'exited') {
-    return (
-      <div className="startup-diorama-root startup-exit-root" data-testid="startup-exit-screen">
-        <div className="startup-scanlines" aria-hidden="true" />
-        <main className="startup-exit-stage">
-          <p className="startup-kicker">
-            {isZh ? '综合档案更正署 · 302 号工位 · 会话中止' : 'CORRECTION DEPT. · WORKSTATION #302 · SESSION HALTED'}
-          </p>
-          <h1 className="startup-exit-title">
-            {isZh ? '已离开工位' : 'SESSION TERMINATED'}
-          </h1>
-          <p className="startup-exit-copy">
-            {isZh
-              ? '所有画面与声效已停止。您可关闭页面，或随时返回警示界面。'
-              : 'All visual and audio output has ceased. You may close this window or return.'}
-          </p>
-          <button
-            type="button"
-            className="startup-entry-btn startup-entry-secondary"
-            data-testid="startup-return-btn"
-            onClick={() => setPhase('warning')}
-          >
-            {isZh ? '返回' : 'RETURN'}
-          </button>
-        </main>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      className={`startup-diorama-root ${phase === 'awakening' ? 'is-awakening' : ''}`}
-      data-testid="startup-diorama"
-      data-phase={phase}
-      data-interactive={interactiveEnabled ? 'true' : 'false'}
-      onPointerMove={handlePointerMove}
-    >
-      <div className="startup-canvas-layer" aria-hidden="true">
-        <Canvas
-          gl={{ antialias: true, powerPreference: 'high-performance' }}
-          dpr={[1, 1.5]}
-          camera={{ position: [0, 0, 4.35], fov: 42, near: 0.1, far: 20 }}
-        >
-          <ChamberScene
-            frozen={phase === 'warning'}
-            awakening={phase === 'awakening'}
-            interactive={interactiveEnabled}
-            reducedMotion={reducedMotion}
-            pointerRef={pointerRef}
-          />
-        </Canvas>
-      </div>
-
-      <div className="startup-vignette" aria-hidden="true" />
-      <div className="startup-scanlines" aria-hidden="true" />
-
-      {interactiveEnabled && phase === 'warning' ? (
-        <div className="startup-preview-bar" data-testid="startup-preview-bar">
-          <button
-            type="button"
-            className="startup-entry-btn startup-entry-primary"
-            data-testid="startup-enter-btn"
-            onClick={handleAcknowledge}
-          >
-            {isZh ? '进入工位' : 'ENTER'}
-          </button>
-          <button
-            type="button"
-            className="startup-entry-btn startup-entry-secondary"
-            onClick={() => setInteractiveEnabled(false)}
-          >
-            {isZh ? '返回标题' : 'TITLE'}
-          </button>
-        </div>
-      ) : (
-        <main
-          className={`startup-title-stage ${phase === 'awakening' ? 'is-fading' : ''}`}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="startup-warning-title"
-        >
-          <p className="startup-kicker">
-            {isZh
-              ? '综合档案更正署 · 地下 B 区 · 2583.11.13'
-              : 'GENERAL ARCHIVE & CORRECTION OFFICE · SECTOR B · 2583.11.13'}
-          </p>
-
-          <h1 id="startup-warning-title" className={`startup-monument-title ${isZh ? 'is-zh' : ''}`}>
-            {isZh ? '更 正 部' : 'THE CORRECTION DEPARTMENT'}
-          </h1>
-
-          <p className="startup-subtitle">
-            {isZh ? '302 号工位 · 夜班归档终端' : 'WORKSTATION #302 · NIGHT SHIFT TERMINAL'}
-          </p>
-
-          <div className="startup-hairline" aria-hidden="true" />
-
-          <p className="startup-advisory-note">
-            <span className="startup-advisory-label">
-              {isZh ? '内容警示' : 'CONTENT ADVISORY'}
-            </span>
-            {isZh
-              ? '本作品包含 CRT 频闪畸变、肉体异化、昆虫意象、近场环境音与持续心理压迫。进入前背景保持完全静止。'
-              : 'Contains CRT flicker, body horror, insect motifs, close-mic ambient audio, and sustained psychological dread. Background remains static until entry.'}
-          </p>
-
-          <nav className="startup-primary-nav" aria-label={isZh ? '主入口' : 'Primary navigation'}>
-            <button
-              type="button"
-              className="startup-entry-btn startup-entry-primary"
-              data-testid="startup-enter-btn"
-              onClick={handleAcknowledge}
-            >
-              {isZh ? '进入工位' : 'ENTER WORKSTATION'}
-            </button>
-            <button
-              type="button"
-              className="startup-entry-btn startup-entry-secondary"
-              data-testid="startup-exit-btn"
-              onClick={() => setPhase('exited')}
-            >
-              {isZh ? '离开' : 'EXIT'}
-            </button>
-          </nav>
-        </main>
-      )}
-
-      {/* Subtle, borderless archival footer switches — never competing with Enter / Exit */}
-      {phase === 'warning' && (
-        <footer className="startup-archival-footer">
-          <button
-            type="button"
-            className="startup-text-switch"
-            data-testid="startup-lang-toggle"
-            onClick={onToggleLang}
-          >
-            {isZh ? '语言：中文 / EN' : 'LANG: EN / 中文'}
-          </button>
-          <span className="startup-footer-sep" aria-hidden="true">/</span>
-          <button
-            type="button"
-            className={`startup-text-switch ${reducedMotion ? 'is-active' : ''}`}
-            data-testid="startup-reduced-motion-toggle"
-            aria-pressed={reducedMotion}
-            onClick={onToggleReducedMotion}
-          >
-            {isZh
-              ? `动态效果：${reducedMotion ? '减弱' : '标准'}`
-              : `MOTION: ${reducedMotion ? 'REDUCED' : 'FULL'}`}
-          </button>
-        </footer>
-      )}
-
-      <GlassEngulfment3D
-        active={phase === 'awakening'}
-        reducedMotion={reducedMotion}
-        variant="mixed"
-        onComplete={onComplete}
-      />
+  return <div className="startup-diorama-root" lang={zh ? 'zh' : 'en'} data-testid="startup-diorama"
+    data-phase={busy ? 'awakening' : 'warning'} data-interactive={preview}>
+    <div className="alcove-view" aria-hidden>
+      <Canvas dpr={[1, 1.5]} camera={{ position: [0,0,6], fov: 42 }} gl={{ antialias: false }}
+        frameloop={reducedMotion ? 'demand' : 'always'}>
+        <Alcove start={start} reduced={reducedMotion} preview={preview} />
+      </Canvas>
     </div>
-  );
+    <main role="dialog" aria-modal="true" aria-label={zh ? '更正部' : 'The Correction Department'}
+      data-testid={preview ? 'startup-preview-bar' : undefined}>
+      {!preview && <>
+        <div className="alcove-id">{zh ? '地下二层　/　夜班' : 'B2   /   NIGHT SHIFT'}　 2583.11.13</div>
+        <h1>{zh ? '更正部' : <>THE<br/>CORRECTION<br/>DEPARTMENT</>}</h1>
+        <p>{zh ? '含频闪画面、身体恐怖与昆虫意象。光敏感者请谨慎游玩。' :
+          'Contains flashing lights, body horror and insect imagery. Caution if photosensitive.'}</p>
+      </>}
+      <nav>
+        <button disabled={busy} data-testid="startup-enter-btn" onClick={enter}>{zh ? '打卡上岗' : 'CLOCK IN'}　↵</button>
+        {preview ? <button disabled={busy} onClick={() => setPreview(false)}>{zh ? '返回标题' : 'TITLE'}</button> :
+          <button disabled={busy} data-testid="startup-exit-btn" onClick={() => setExit(true)}>{zh ? '离开' : 'EXIT'}</button>}
+      </nav>
+      <footer>
+        <button disabled={busy} data-testid="startup-lang-toggle" onClick={onToggleLang}>
+          <b aria-current={zh}>ZH</b> / <b aria-current={!zh}>EN</b>
+        </button>
+        <button disabled={busy} data-testid="startup-reduced-motion-toggle" aria-pressed={reducedMotion} onClick={onToggleReducedMotion}>
+          {reducedMotion ? '☒ ' : '☐ '}{zh ? '减弱动态效果' : 'REDUCED MOTION'}
+        </button>
+      </footer>
+    </main>
+    <GlassEngulfment3D active={closing} reducedMotion={reducedMotion} onComplete={onComplete} />
+  </div>;
 };
