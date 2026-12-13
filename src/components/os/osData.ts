@@ -1,7 +1,8 @@
+import { campaignDossierAt } from '../../utils/campaignDesk';
 import { getCampaignScript } from '../../data/campaignScript';
 import type { ActStage, Language } from '../../types';
 
-export function getMyDocuments(stage: ActStage, lang: Language) {
+export function getMyDocuments(stage: ActStage, lang: Language, route?: 'A' | 'B' | null) {
   const script = getCampaignScript(lang);
   const manual = script.stage1.operatingManual;
   const files = [{ id: 'manual', title: manual.title, date: manual.edition,
@@ -12,7 +13,7 @@ export function getMyDocuments(stage: ActStage, lang: Language) {
       lines: [prescription.issuer, '', ...prescription.body], sensitive: true });
   }
   if (stage >= 3) {
-    const dossier = script.stage3Dossiers.d301;
+    const dossier = campaignDossierAt(3, 'd101', lang, route)!;
     files.push({ id: dossier.id, title: dossier.title, date: dossier.date,
       lines: [dossier.department, '', ...dossier.lines.map((line) => `${line.label} · ${line.value}`)], sensitive: true });
   }

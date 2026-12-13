@@ -3363,3 +3363,14 @@
 @media (prefers-reduced-motion: reduce) {
   .os-v5-calibration-stamp { animation: none; }
 }
+
+/* A glint on an unopened reel or the album mentioned on the tape. */
+@keyframes reel-glint {
+  0%, 100% { transform: translateY(0); filter: none; }
+  45% { transform: translateY(-3px); filter: drop-shadow(0 0 4px #ffdb86) brightness(1.38); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tcd-desktop-icon[data-discovery] .tcd-pixel-icon-frame {
+    animation: reel-glint 1.6s ease-in-out 2s 3;
+  }
+}

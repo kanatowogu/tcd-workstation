@@ -1,3 +1,4 @@
+import { RecorderTrim, TapeSpindle } from './WorkshopJoinery';
 import { horrorEventEngine } from '../utils/horrorEventEngine';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ThreeEvent, useFrame } from '@react-three/fiber';
@@ -488,7 +489,7 @@ export const TapeDeckCloseup3D: React.FC<TapeDeckCloseup3DProps> = ({
           onFocusTapeDeck();
         }}
       >
-        {/* Main Faceted Dark-Slate Housing */}
+        <RecorderTrim />
         <mesh position={[0, 0.036, 0]} castShadow receiveShadow>
           <boxGeometry args={[0.28, 0.072, 0.195]} />
           <meshStandardMaterial
@@ -584,11 +585,13 @@ export const TapeDeckCloseup3D: React.FC<TapeDeckCloseup3DProps> = ({
               )}
               {/* Dual Spinning Tape Reels */}
               <mesh ref={leftReelRef} position={[-0.024, 0.0068, 0]}>
-                <cylinderGeometry args={[0.014, 0.014, 0.003, 6]} />
+                <TapeSpindle />
+                <cylinderGeometry args={[0.013, 0.013, 0.003, 16]} />
                 <meshStandardMaterial color="#23211d" roughness={0.5} flatShading />
               </mesh>
               <mesh ref={rightReelRef} position={[0.024, 0.0068, 0]}>
-                <cylinderGeometry args={[0.014, 0.014, 0.003, 6]} />
+                <TapeSpindle />
+                <cylinderGeometry args={[0.013, 0.013, 0.003, 16]} />
                 <meshStandardMaterial color="#23211d" roughness={0.5} flatShading />
               </mesh>
             </group>
@@ -652,6 +655,8 @@ export const TapeDeckCloseup3D: React.FC<TapeDeckCloseup3DProps> = ({
               flatShading
             />
           </mesh>
+          {isFocused && loadedCassetteId && !isPlaying && !tapeDeckLidOpen &&
+            <pointLight position={[0,0.043,0]} intensity={0.005} color="#ffba52" distance={0.09} />}
           <ButtonTopIcon kind="play" />
         </group>
 

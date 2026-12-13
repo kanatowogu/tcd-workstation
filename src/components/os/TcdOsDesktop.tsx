@@ -52,6 +52,7 @@ interface TcdOsDesktopProps {
   endingARedacted: EndingARedactId[];
   endingBSelection: 'E' | 'F' | null;
   peelStage: 0 | 1 | 2 | 3;
+  personalTape?: boolean;
   isMonitorFocused: boolean;
   isScreenVisible: boolean;
   workCredits: number;
@@ -466,6 +467,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   endingARedacted,
   endingBSelection,
   peelStage,
+  personalTape,
   isMonitorFocused,
   isScreenVisible,
   workCredits,
@@ -492,6 +494,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   onPinRef,
   onRewardCredits,
 }) => {
+  const [discovered, setDiscovered] = useState<Partial<Record<OsAppId, boolean>>>({});
   const desktopRef = useRef<HTMLDivElement>(null);
   const [windows, setWindows] = useState<Record<OsAppId, OsWindowState>>(
     createInitialWindows
@@ -587,21 +590,13 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
       }, 1600));
     }, 2200));
   }, [onStgCrashedAndRemoved, onEmitSubtitle, stgLines]);
-  const [clockText, setClockText] = useState<string>(() =>
-    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  );
-
-
+  const shiftStart = useRef(performance.now());
+  const [clockText, setClockText] = useState('23:00');
   useEffect(() => {
     const tick = () => {
-      const now = new Date();
-      setClockText(
-        now.toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: actStage >= 3 ? '2-digit' : undefined,
-        })
-      );
+      const elapsed = Math.floor((performance.now() - shiftStart.current) / 1000);
+      const time = new Date(Date.UTC(2583, 10, 13, 23, 0, elapsed));
+      setClockText(time.toISOString().slice(11, actStage >= 3 ? 19 : 16));
       if (isMonitorFocused) {
         setSessionSeconds((s) => s + 1);
       }
@@ -862,6 +857,9 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             <button
               key={icon.id}
               type="button"
+              data-discovery={isMonitorFocused && !discovered[icon.id] && actStage <= 2 &&
+                !Object.values(windows).some(w => w.isOpen) &&
+                icon.id === (personalTape && !discovered.pictures ? 'pictures' : 'fable') ? 'true' : undefined}
               data-testid={`desktop-icon-${icon.id}`}
               className={`tcd-desktop-icon ${
                 selectedIcon === icon.id ? 'icon-selected' : ''
@@ -869,6 +867,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               onClick={(e) => {
                 e.stopPropagation();
                 if (e.detail === 0) {
+                  setDiscovered(prev => ({ ...prev, [icon.id]: true }));
                   openOrFocusApp(icon.id);
                 } else {
                   soundEngine.playKeyClick();
@@ -877,6 +876,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
               }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
+                setDiscovered(prev => ({ ...prev, [icon.id]: true }));
                 openOrFocusApp(icon.id);
               }}
               title={
@@ -1168,7 +1168,9 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             <span className="tcd-tray-clock">
               {canDriftClock && clockDrift === 'SHIFT 1095' ? clockDrift : (
                 <>
-                  {lang === 'zh' ? '2583年11月13日' : 'Nov 13, 2583'}{' '}
+                  {clockText.startsWith('23') || clockDrift
+                    ? lang === 'zh' ? '2583年11月13日' : 'Nov 13, 2583'
+                    : lang === 'zh' ? '2583年11月14日' : 'Nov 14, 2583'}{' '}
                   {canDriftClock && clockDrift ? clockDrift : clockText}
                 </>
               )}

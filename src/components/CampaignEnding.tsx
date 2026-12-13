@@ -87,78 +87,101 @@ function DreadSequence({ cards, variant, start, onEnd }: {
   </section>;
 }
 
-const BAND_WIDTH = 640;
-const BAND_HEIGHT = 76;
-const NIB_WIDTH = [25, 22, 18];
+// Keep the evidence legible around the specific words the clerk must strike.
+const subjects = {
+  erase_crime: /WEST SECTOR BLDG 4 ALERT|西区 4 栋紧急警报/,
+  erase_family: /NORA & CLARA HALE|诺拉与克拉拉·黑尔/,
+  erase_self: /MARTIN HALE|马丁·黑尔/,
+};
 
-function InkBand({ beat, index, onCovered }: { beat: V5SelfErasureBeat; index: number; onCovered: () => void }) {
-  const stroke = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
+function InkBand({ beat, onCovered }: { beat: V5SelfErasureBeat; onCovered: () => void }) {
+  const match = beat.targetText.match(subjects[beat.id]);
+  const start = match?.index ?? 0;
+  const subject = match?.[0] ?? beat.targetText;
+  const stroke = useRef<{ id: number; x: number; y: number } | null>(null);
   const sealed = useRef(false);
   const lastSound = useRef(0);
+  // Track ink crossing the type baseline, not the area of blank paper around it.
+  const columns = useRef(new Uint8Array(100));
 
   const sample = (event: PointerEvent<HTMLCanvasElement>) => {
     const canvas = event.currentTarget;
-    const bounds = canvas.getBoundingClientRect();
-    const x = (event.clientX - bounds.left) * BAND_WIDTH / bounds.width;
-    const y = (event.clientY - bounds.top) * BAND_HEIGHT / bounds.height;
-    const previous = stroke.current;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx || !previous) return;
-    const distance = Math.hypot(x - previous.x, y - previous.y);
-    if (distance < .5) return;
-    const segments = Math.max(1, Math.ceil(distance / 3));
-    for (let i = 0; i <= segments; i++) {
+    const rect = canvas.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const prev = stroke.current;
+    const ctx = canvas.getContext('2d');
+    if (!ctx || !prev || sealed.current) return;
+    const dx = x - prev.x, dy = y - prev.y;
+    const steps = Math.ceil(Math.hypot(dx, dy) / 2);
+    ctx.setTransform(canvas.width / rect.width, 0, 0, canvas.height / rect.height, 0, 0);
+    const radius = rect.height * .32;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / (steps || 1);
+      const px = prev.x + dx * t, py = prev.y + dy * t;
+      if (px < -5 || px > rect.width + 5 || py < -radius || py > rect.height + radius) continue;
       ctx.save();
-      ctx.translate(previous.x + (x - previous.x) * i / segments, previous.y + (y - previous.y) * i / segments);
-      ctx.rotate(-.25);
-      ctx.fillStyle = '#121011';
-      ctx.fillRect(-NIB_WIDTH[index] / 2, -7, NIB_WIDTH[index], 14);
-      ctx.fillStyle = '#211b1d';
-      ctx.fillRect(-NIB_WIDTH[index] / 2, 5, NIB_WIDTH[index], 2);
+      ctx.translate(px, py);
+      ctx.rotate(.14);
+      ctx.fillStyle = '#141011';
+      ctx.fillRect(-5, -radius, 10, 2 * radius);
+      ctx.fillStyle = '#31292a';
+      ctx.fillRect(-5, radius - 1, 10, 1);
       ctx.restore();
+      if (Math.abs(py - rect.height / 2) <= radius) {
+        const col = px * 100 / rect.width;
+        const half = 500 / rect.width;
+        columns.current.fill(1, Math.max(0, Math.floor(col - half)), Math.ceil(col + half));
+      }
     }
-    previous.x = x;
-    previous.y = y;
-    previous.moved ||= distance >= .5;
-    if (performance.now() - lastSound.current > 125) {
+    prev.x = x;
+    prev.y = y;
+    const coverage = columns.current.reduce((sum, bit) => sum + bit, 0);
+    canvas.style.setProperty('--ink', String(coverage / 100));
+    if (coverage >= 76) {
+      sealed.current = true;
+      stroke.current = null;
+      soundEngine.playStamp();
+      onCovered();
+    } else if (performance.now() - lastSound.current > 125 && x >= 0 && x <= rect.width && y >= 0 && y <= rect.height) {
       soundEngine.playMarkerStroke();
       lastSound.current = performance.now();
     }
   };
 
-  return <div className="erasure-band">
-    <p>{beat.targetText}</p>
-    <canvas width={BAND_WIDTH} height={BAND_HEIGHT} aria-label={beat.instruction}
-      data-testid="erasure-band"
-      onPointerDown={(event) => {
-        if (!event.isPrimary || event.button !== 0 || stroke.current || sealed.current) return;
-        const rect = event.currentTarget.getBoundingClientRect();
-        stroke.current = { id: event.pointerId, x: (event.clientX - rect.left) * BAND_WIDTH / rect.width,
-          y: (event.clientY - rect.top) * BAND_HEIGHT / rect.height, moved: false };
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }}
-      onPointerMove={(event) => {
-        if (stroke.current?.id === event.pointerId) sample(event);
-      }}
-      onPointerUp={(event) => {
-        if (stroke.current?.id !== event.pointerId) return;
-        sample(event);
-        const moved = stroke.current.moved;
-        stroke.current = null;
-        if (!moved) return;
-        const ctx = event.currentTarget.getContext('2d', { willReadFrequently: true });
-        const rgba = ctx?.getImageData(0, 0, BAND_WIDTH, BAND_HEIGHT).data;
-        if (!rgba) return;
-        let covered = 0;
-        for (let i = 3; i < rgba.length; i += 4) if (rgba[i] >= 224) covered++;
-        if (covered / (BAND_WIDTH * BAND_HEIGHT) >= .65) {
-          sealed.current = true;
-          soundEngine.playStamp();
-          onCovered();
-        }
-      }}
-      onLostPointerCapture={() => { stroke.current = null; }}
-      onPointerCancel={() => { stroke.current = null; }} />
+  return <div className="erasure-entry">
+    {beat.targetText.slice(0, start)}
+    <span className="erasure-band">
+      {subject}
+      <canvas width={640} height={96} aria-label={beat.instruction}
+        data-testid="erasure-band"
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0 || stroke.current || sealed.current) return;
+          const canvas = event.currentTarget;
+          const rect = canvas.getBoundingClientRect();
+          stroke.current = { id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top };
+          canvas.setPointerCapture(event.pointerId);
+          sample(event);
+        }}
+        onPointerMove={(event) => {
+          if (stroke.current?.id === event.pointerId) sample(event);
+        }}
+        onPointerUp={(event) => {
+          if (stroke.current?.id !== event.pointerId) return;
+          sample(event);
+          stroke.current = null;
+        }}
+        onLostPointerCapture={() => { stroke.current = null; }}
+        onPointerCancel={() => { stroke.current = null; }} />
+      <span className="erasure-gesture" aria-hidden="true">
+        <svg width="48" height="22" viewBox="0 0 48 22">
+          <rect x="1" y="1" width="13" height="20" rx="6" fill="none" stroke="currentColor" strokeWidth="2"/>
+          <path d="M2 9V7Q2 2 7 2V9Z" fill="currentColor"/>
+          <path d="M19 11H45M39 5L45 11L39 17" stroke="currentColor" strokeWidth="2" fill="none"/>
+        </svg>
+      </span>
+    </span>
+    {beat.targetText.slice(start + subject.length)}
   </div>;
 }
 
@@ -184,11 +207,12 @@ function Erasure({ script, start, onEnd }: {
       </g>
       <use href="#ending-a-capillary" transform="translate(800 480) scale(-1 -1)"/>
     </svg>
-    <article className="erasure-paper" key={beat.id}>
+    <article className="erasure-paper" data-sealed={sealed} key={beat.id}>
       <header><h2>{script.headerTitle}</h2></header>
       <h3>{beat.recordLabel}</h3>
       {beat.id === 'erase_family' && <img className="erasure-photo" src={withBase(VINTAGE_PHOTOS.family_2582.src)} alt="" />}
-      <InkBand key={beat.id} beat={beat} index={index} onCovered={() => setSealed(true)} />
+      <InkBand key={beat.id} beat={beat} onCovered={() => setSealed(true)} />
+      <div className="erasure-receipt" role="status">{sealed && beat.complianceVoice}</div>
     </article>
   </section>;
 }

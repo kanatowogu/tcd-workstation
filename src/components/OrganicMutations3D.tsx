@@ -54,13 +54,11 @@ function pointerProximity(pointer: EcosystemPointer, point: THREE.Vector3, radiu
 function startledThrob(motion: { near: boolean; age: number }, near: boolean, delta: number) {
   motion.age = near && !motion.near ? 0 : motion.age + delta;
   motion.near = near;
-  const age = motion.age;
-  if (age < .23) return .15 * Math.sin(Math.PI * age / .23) ** 2;
-  return age < .52 ? .095 * Math.sin(Math.PI * (age - .23) / .29) ** 2 : 0;
+  return .061 * Math.sin(Math.PI * Math.min(1, motion.age / .94)) ** 2;
 }
 
 function wetShudder(age: number, t: number) {
-  return Math.sin(t * 47) * .043 * (1 - smoothstep(age, .04, .64));
+  return Math.sin(t * 5.2) * .019 * smoothstep(age, 0, .28) * (1 - smoothstep(age, .31, 1.13));
 }
 
 function bakeOrganicAO(geometry: THREE.BufferGeometry, center: Position,
@@ -76,7 +74,7 @@ function bakeOrganicAO(geometry: THREE.BufferGeometry, center: Position,
     point.fromBufferAttribute(position, i);
     outward.fromBufferAttribute(normal, i);
     direction.copy(point).sub(centroid).normalize();
-    const u = uv.getX(i), v = uv.getY(i);
+    const u = uv.getX(i) / (geometry.userData.arcRepeat ?? 1), v = uv.getY(i);
     const contact = 1 - THREE.MathUtils.smoothstep(contactDistance(point, u, v), 0, .08);
     const crevice = 1 - THREE.MathUtils.smoothstep(outward.dot(direction), -.42, .22);
     const shade = 1 - .24 * contact - .13 * crevice;
@@ -315,9 +313,24 @@ function createTissueMaterials(): TissueMaterials {
     color.addColorStop(1, vessel);
     ctx.fillStyle = color;
     ctx.fillRect(0, 0, 128, 128);
-    wet.fillStyle = kind === 'bone' ? '#dedede' : '#999999';
+    wet.fillStyle = kind === 'bone' ? '#ededed' : '#dedede';
     wet.fillRect(0, 0, 128, 128);
-    for (let i = 0; i < 44; i++) {
+    // A wet capillary bed follows the fibre direction; drier pale edges
+    // catch the desk lamp. Identical endpoints keep the lengthwise tile continuous.
+    for (let vein = 0; vein < 8; vein++) {
+      const y = 8 + 16 * vein;
+      for (const layer of [ctx, wet]) {
+        layer.beginPath();
+        for (let x = 0; x <= 128; x += 2) {
+          const t = TAU * x / 128;
+          layer.lineTo(x, y + 3 * Math.sin(t + vein) + 1.4 * Math.cos(3 * t + vein));
+        }
+        layer.lineWidth = vein % 3 ? 1 : 2;
+        layer.strokeStyle = layer === wet ? '#979797' : vein % 3 ? vessel + '66' : edge + '88';
+        layer.stroke();
+      }
+    }
+    for (let i = 0; i < 26; i++) {
       const x = (i * 41 + i * i * 3) % 128;
       const y = (i * 67 + i * i * 9) % 128;
       ctx.fillStyle = kind === 'bone' ? edge : vessel;
@@ -325,7 +338,7 @@ function createTissueMaterials(): TissueMaterials {
       ctx.beginPath();
       ctx.ellipse(x, y, 1 + i % 3, 2 + i % 6, i * 0.74, 0, TAU);
       ctx.fill();
-      wet.fillStyle = '#555555';
+      wet.fillStyle = '#a0a0a0';
       wet.fillRect(x, y, 3, 2 + i % 6);
     }
     ctx.globalAlpha = 1;
@@ -338,7 +351,8 @@ function createTissueMaterials(): TissueMaterials {
     for (const texture of [map, roughnessMap]) {
       texture.wrapS = THREE.RepeatWrapping;
       texture.wrapT = THREE.RepeatWrapping;
-      texture.magFilter = texture.minFilter = THREE.LinearFilter;
+      texture.magFilter = THREE.NearestFilter;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
       texture.generateMipmaps = true;
     }
     const finish = {
@@ -350,7 +364,7 @@ function createTissueMaterials(): TissueMaterials {
     return new THREE.MeshPhysicalMaterial({
       ...finish,
       roughness: kind === 'fascia' ? 0.58 : finish.roughness,
-      clearcoat: kind === 'fascia' ? 0.22 : 0.14,
+      clearcoat: kind === 'fascia' ? 0.13 : 0.075,
       clearcoatRoughness: 0.54, transparent: kind === 'petal', opacity: kind === 'petal' ? 0.83 : 1, depthWrite: kind !== 'petal', forceSinglePass: kind === 'petal',
       sheen: kind === 'velvet' ? 0.82 : kind === 'fascia' ? 0.38 : 0, sheenColor: new THREE.Color(edge),
     });
@@ -373,56 +387,21 @@ function useTissueMaterials() {
   return materials;
 }
 
-function strandGeometry({ points, radius, ribs = 0 }: Strand) {
-  const curve = new THREE.CatmullRomCurve3(points.map(point => new THREE.Vector3(...point)));
-  const curveLen = Math.max(0.05, curve.getLength());
+// A fluted dorsal muscle and a pair of softer lateral lobes turn around the
+// centreline. Pleats narrow at the tip instead of reading as stacked collars.
+function muscleRadius(u: number, angle: number, ribs: number, phase: number) {
+  const turn = angle + phase + 1.65 * u + .36 * Math.sin(6 * u + phase);
+  const channel = Math.pow(.5 + .5 * Math.cos(turn), 10);
+  const lobes = .105 * Math.cos(2 * turn) - .072 * Math.cos(3 * turn);
+  const pleat = ribs ? Math.pow(.5 + .5 * Math.cos(TAU * ribs * u +
+    .86 * Math.sin(turn) + .65 * Math.sin(9 * u)), 2) : 0;
+  return 1 + lobes - .14 * channel - .13 * pleat * (1 - .6 * u)
+    + .048 * Math.sin(14 * u + phase);
+}
+
+function strandGeometry({ points, radius, ribs = 0 }: Strand, anchoredTip = false) {
   const segments = Math.max(18, points.length * 7, ribs * 4);
-  const radialSegments = 8;
-  const geometry = new THREE.TubeGeometry(curve, segments, radius, radialSegments, false);
-  const position = geometry.attributes.position;
-  const normals = geometry.attributes.normal;
-  const uv = geometry.attributes.uv;
-  const center = new THREE.Vector3();
-  const uvScale = clamp(curveLen * 2.2, 0.75, 2.8);
-  for (let ring = 0; ring <= segments; ring++) {
-    const u = ring / segments;
-    curve.getPointAt(u, center);
-    // Smooth organic root flare at u=0, natural slender taper, and closed pointed tip at u=1
-    const rootFlare = 1 + 0.26 * Math.pow(1 - u, 4);
-    const bodyTaper = 0.24 + 0.76 * Math.pow(1 - u, 0.62);
-    const tipClose = 1 - smoothstep(u, 0.84, 1.0);
-    const swell = 1 + 0.08 * Math.sin(u * 13);
-    const rib = ribs ? (0.86 + 0.22 * Math.pow(0.5 + 0.5 * Math.cos(u * TAU * ribs), 2)) : 1;
-    const baseWidth = Math.max(0.00035, radius * rootFlare * bodyTaper * tipClose * swell * rib);
-    for (let spoke = 0; spoke <= radialSegments; spoke++) {
-      const i = ring * (radialSegments + 1) + spoke;
-      const angle = (TAU * (spoke % radialSegments)) / radialSegments;
-      const organicCross = 1 + 0.08 * Math.sin(angle * 2 + u * 9);
-      const width = u >= 0.999 ? 0.00025 : baseWidth * organicCross;
-      position.setXYZ(
-        i,
-        center.x + normals.getX(i) * width,
-        center.y + normals.getY(i) * width,
-        center.z + normals.getZ(i) * width,
-      );
-      uv.setXY(i, u * uvScale, spoke / radialSegments);
-    }
-  }
-  geometry.computeVertexNormals();
-  // Weld UV seam normals so specular highlights wrap seamlessly around the tendril
-  const nAttr = geometry.attributes.normal;
-  for (let ring = 0; ring <= segments; ring++) {
-    const first = ring * (radialSegments + 1);
-    const last = first + radialSegments;
-    center.set(
-      nAttr.getX(first) + nAttr.getX(last),
-      nAttr.getY(first) + nAttr.getY(last),
-      nAttr.getZ(first) + nAttr.getZ(last),
-    ).normalize();
-    nAttr.setXYZ(first, center.x, center.y, center.z);
-    nAttr.setXYZ(last, center.x, center.y, center.z);
-  }
-  return geometry;
+  return lowPolyTube(points, radius, radius * (anchoredTip ? .8 : .12), 8, segments, ribs, !anchoredTip);
 }
 
 function Tendons({ strands, materials, phase = 0 }: {
@@ -445,13 +424,13 @@ function Tendons({ strands, materials, phase = 0 }: {
       for (let i = 0; i < posCount; i++) {
         const u = clamp(Math.floor(i / ringSize) / segments, 0, 1);
         // Anchored at root (u=0) with subtle breathing along length
-        wave[i * 3] = Math.sin(Math.PI * u) * strand.radius * 0.085;
+        wave[i * 3] = Math.sin(Math.PI * u) * strand.radius * 0.053;
         wave[i * 3 + 1] = -u * 6.5 + index + phase;
-        wave[i * 3 + 2] = 3.2 * u * (1 - u * 0.65);
+        wave[i * 3 + 2] = smoothstep(u, .06, .94) * (1 - .75 * smoothstep(u, .72, 1));
       }
       geometry.setAttribute('wave', new THREE.BufferAttribute(wave, 3));
       const samples = strand.points.slice(1).map(point => new THREE.Vector3(...point));
-      const reach = clamp(samples[0].distanceTo(samples[samples.length - 1]) * .16, .006, .052);
+      const reach = Math.min(.035, strand.radius * 1.25, samples[0].distanceTo(samples[samples.length - 1]) * .14);
       const strandPart = { geometry, samples, reach };
       const batch = batches.get(strand.material);
       if (batch) batch.push(strandPart);
@@ -462,7 +441,7 @@ function Tendons({ strands, materials, phase = 0 }: {
       let start = 0;
       const runs = batch.map(({ geometry: part, samples, reach }) => {
         const end = start + part.attributes.position.count;
-        const run = { start, end, samples, reach, bend: new THREE.Vector3(), age: Infinity, near: false };
+        const run = { start, end, samples, reach, bend: new THREE.Vector3(), impulse: new THREE.Vector3() };
         start = end;
         part.dispose();
         return run;
@@ -513,15 +492,13 @@ function Tendons({ strands, materials, phase = 0 }: {
             if (proximity <= strength) continue;
             strength = proximity;
             pointer.ray.closestPointToPoint(point, closest).applyMatrix4(inverse);
-            target.subVectors(closest, sample).multiplyScalar(1 / Math.max(.04, target.length()));
+            target.subVectors(closest, sample).multiplyScalar(1 / Math.max(.10, target.length()));
           }
         }
-        const near = strength > .14;
-        run.age = near && !run.near ? 0 : run.age + step;
-        run.near = near;
-        const whip = 1 + .35 * (1 - smoothstep(run.age, .06, .34));
-        target.multiplyScalar(run.reach * strength * (bloom ? .85 : -.62 * whip));
-        run.bend.lerp(target, 1 - Math.exp(-step * (near ? bloom ? 2.6 : 7.5 : 3.0)));
+        // Muscle tension builds before the strand bends. A quick pass barely registers.
+        target.multiplyScalar(run.reach * strength * (bloom ? .30 : -.24));
+        run.impulse.lerp(target, 1 - Math.exp(-step * 5));
+        run.bend.lerp(run.impulse, 1 - Math.exp(-step * (strength > 0 ? 3.6 : 2.2)));
         const curl = .90 + .10 * Math.sin(curlTime + run.start);
         for (let i = run.start; i < run.end; i++) {
           const pulse = Math.sin(t + wave[i * 3 + 1]) * wave[i * 3];
@@ -707,7 +684,7 @@ export function DrawerSeamSinew({ drawers }: { drawers: React.RefObject<(THREE.G
   const closest = useMemo(() => new THREE.Vector3(), []);
   const inverse = useMemo(() => new THREE.Matrix4(), []);
   const strands = useMemo(() => drawerStrands.map(strand => {
-    const geometry = strandGeometry(strand);
+    const geometry = strandGeometry(strand, true);
     return {
       geometry, rest: (geometry.attributes.position.array as Float32Array).slice(),
       center: new THREE.Vector3(...strand.points[2]), bend: new THREE.Vector3(),
@@ -735,13 +712,14 @@ export function DrawerSeamSinew({ drawers }: { drawers: React.RefObject<(THREE.G
         const near = pointerProximity(pointer, point, .125);
         if (near > 0) {
           pointer.ray.closestPointToPoint(point, closest);
-          closest.sub(point).transformDirection(inverse).multiplyScalar(near * .012);
+          closest.sub(point).transformDirection(inverse).multiplyScalar(near * .004);
         }
       }
-      bend.lerp(closest, 1 - Math.exp(-Math.min(delta, .05) * (closest.lengthSq() > 0 ? 16 : 4)));
+      bend.lerp(closest, 1 - Math.exp(-Math.min(delta, .05) * (closest.lengthSq() > 0 ? 4 : 2)));
       const position = geometry.attributes.position;
       for (let i = 0; i < position.count; i++) {
-        const u = geometry.attributes.uv.getX(i);
+        // A stretched tether spans the full slide, independent of UV repeats.
+        const u = Math.floor(i / (geometry.parameters.radialSegments + 1)) / geometry.parameters.tubularSegments;
         const slack = Math.sin(u * Math.PI);
         position.setXYZ(i, rest[i * 3] + drawer.position.x * u + slack * bend.x,
           rest[i * 3 + 1] - slack * Math.max(0, drawer.position.z) * 0.095
@@ -860,9 +838,9 @@ function leanBloom(pointer: EcosystemPointer, center: THREE.Vector3, orientation
     pointer.ray.closestPointToPoint(center, offset).sub(center);
     offset.applyQuaternion(inverse.copy(orientation).invert()).multiplyScalar(1 / Math.max(.055, offset.length()));
   }
-  lean.x = damp(lean.x, offset.z * near * .34, 3.3, delta);
-  lean.y = damp(lean.y, near, 3.8, delta);
-  lean.z = damp(lean.z, -offset.x * near * .34, 3.3, delta);
+  lean.x = damp(lean.x, offset.z * near * .119, 2.3, Math.min(delta, .05));
+  lean.y = damp(lean.y, near, 2.2, Math.min(delta, .05));
+  lean.z = damp(lean.z, -offset.x * near * .119, 2.3, Math.min(delta, .05));
 }
 
 function FloraOrgan({ position, scale, rotation = [0, 0, 0], species, materials }: {
@@ -926,7 +904,7 @@ function FloraOrgan({ position, scale, rotation = [0, 0, 0], species, materials 
     }
     core.current?.scale.set(1 + 0.07 * Math.sin(t * 2), 1 + 0.14 * Math.sin(t * 2.4), 1);
     petals.current?.children.forEach((petal, i) => {
-      petal.rotation.x = .08 * Math.sin(t * 1.6 - i * .71) - .29 * lean.y
+      petal.rotation.x = .055 * Math.sin(t * 1.17 - i * .71) - .115 * lean.y
         + (species === 'mug' && i % 2 === 1 ? -.26 : 0);
     });
   });
@@ -1936,9 +1914,9 @@ function colonyStrands(bloom: boolean): Strand[] {
     const middle: Position = [(ax + x) / 2 + bend, (ay + y) / 2, (az + z) / 2 + radius * .43];
     return [
       { points: [anchor, middle, [x, y, z]], radius: radius * .29, ribs: 7, material: rind },
-      ...[1, 2, 3].map((branch): Strand => {
+      ...(i % 3 ? [1, 2] : [1, 2, 3]).map((branch): Strand => {
         const angle = i * 2.41 + branch * 2.1;
-        const reach = radius * (1.1 + branch * .22 + .35 * Math.sin(angle));
+        const reach = radius * (.94 + branch * .19 + .24 * Math.sin(angle));
         const across = Math.cos(angle) * reach;
         const drift = drop * reach * (.65 + Math.sin(angle) * .32);
         const curl = Math.sin(angle * 2) * radius * .31;
@@ -1999,7 +1977,7 @@ function TissueBatch({ instances, geometry, material, reactive = false }: {
       const motion = motions[i];
       pose.position.set(...position);
       const near = pointerProximity(pointer, pose.position, Math.max(motion.near ? .2 : .17, scale[0] + .095)) > 0;
-      if (motion.age > .7 && (!near || motion.near)) {
+      if (motion.age > 1.14 && (!near || motion.near)) {
         motion.near = near;
         continue;
       }
@@ -2249,6 +2227,12 @@ function peripheryMaterial<T extends THREE.MeshStandardMaterial>(
       uniform float peripheryDim;
       uniform float peripheryTime;
     ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
+      // Warm light leaking through thin, grazing edges. Keep this additive term
+      // proportional to the existing illumination so it cannot glow in darkness.
+      ${sculpted ? `
+        float tissueRim = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
+        outgoingLight += min(outgoingLight.r, 0.46) * tissueRim * vec3(0.26, 0.075, 0.045);
+      ` : ''}
       outgoingLight *= peripheryDim;
       #include <opaque_fragment>
     `);
@@ -2275,13 +2259,13 @@ function peripheryMaterial<T extends THREE.MeshStandardMaterial>(
         float wave = sin(peripheryTime * 2.1 - position.y * 7.5 + position.x * 1.9);
         transformed.x += flex * (0.006 * breath + 0.003 * wave);
         transformed.y += flex * 0.003 * wave;
-        transformed.z += flex * (0.015 * breath + 0.006 * wave);
-        transformed += normal * (0.0035 * flex * wave);
+        transformed.z += flex * (0.009 * breath + 0.003 * wave);
+        transformed += normal * (0.0016 * flex * wave);
         vec3 fromRay = position - flexOrigin;
         vec3 bend = fromRay - flexDirection * max(0.0, dot(fromRay, flexDirection));
         float reach = length(bend);
         float attention = 1.0 - smoothstep(0.08, 0.46, reach);
-        float curl = 0.85 + 0.15 * sin(peripheryTime * 4.2 - position.y * 12.0);
+        float curl = 0.9 + 0.10 * sin(peripheryTime * 1.5 - position.y * 5.0);
         transformed += bend * (flex * flexStrength * attention * curl / max(0.10, reach));
       `).replace('#include <project_vertex>', `
         #include <project_vertex>
@@ -2361,22 +2345,29 @@ function lowPolyTube(points: Position[], start: number, end: number, sides = 8, 
   const uv = tube.attributes.uv;
   const center = new THREE.Vector3();
   const uvScale = clamp(curveLen * 1.4, 0.8, 3.0);
+  const phase = points[0][0] * 5 + points[0][1] * 7;
+  const before = new THREE.Vector3(), after = new THREE.Vector3();
+  const spacing = curveLen / segments;
   for (let ring = 0; ring <= segments; ring++) {
     const u = ring / segments;
     path.getPointAt(u, center);
-    const rootFlare = 1 + 0.22 * Math.pow(1 - u, 4);
+    // Reduce girth inside sharp bends to prevent the inner wall folding through itself.
+    path.getTangentAt(Math.max(0, u - 1 / segments), before);
+    path.getTangentAt(Math.min(1, u + 1 / segments), after);
+    const bendLimit = 1.37 * spacing / Math.max(.001, before.distanceTo(after));
+    const rootFlare = 1 + .26 * Math.pow(1 - u, 5);
+    const girth = THREE.MathUtils.lerp(start, end, .65 * u + .35 * u * u);
     const tipClose = closeTip ? (1 - smoothstep(u, 0.86, 1.0)) : 1;
     for (let spoke = 0; spoke <= sides; spoke++) {
       const i = ring * (sides + 1) + spoke;
       const angle = TAU * (spoke % sides) / sides;
-      const ridge = ribs ? 1 - .16 * (.5 - .5 * Math.cos(TAU * u * ribs)) : 1;
-      const baseR = THREE.MathUtils.lerp(start, end, Math.pow(u, 0.85)) * rootFlare * tipClose * ridge;
-      const radius = u >= 0.999 && closeTip ? 0.0004 : Math.max(0.0004, baseR * (1 + .07 * Math.cos(angle * 2 + u * 14)));
+      const radius = Math.max(.00008, Math.min(bendLimit, girth * rootFlare * tipClose * muscleRadius(u, angle, ribs, phase)));
       position.setXYZ(i, center.x + normal.getX(i) * radius, center.y + normal.getY(i) * radius,
         center.z + normal.getZ(i) * radius);
       uv.setXY(i, u * uvScale, spoke / sides);
     }
   }
+  tube.userData.arcRepeat = uvScale;
   tube.computeVertexNormals();
   // TubeGeometry duplicates the UV seam. Weld its normals for continuous baked shading.
   for (let ring = 0; ring <= segments; ring++) {
@@ -2387,6 +2378,21 @@ function lowPolyTube(points: Position[], start: number, end: number, sides = 8, 
     normal.setXYZ(last, center.x, center.y, center.z);
   }
   return tube;
+}
+
+// Follow adjacent spokes instead of offsetting a second spline in world space.
+// This keeps vessels half embedded as the trunk narrows and twists.
+function traceVessel(tube: THREE.TubeGeometry, turns: number, phase: number): Position[] {
+  const { tubularSegments, radialSegments } = tube.parameters;
+  const left = new THREE.Vector3(), right = new THREE.Vector3();
+  return Array.from({ length: tubularSegments + 1 }, (_, row) => {
+    const u = row / tubularSegments;
+    const spoke = ((phase + turns * u + .035 * Math.sin(TAU * u)) % 1) * radialSegments;
+    const i = row * (radialSegments + 1) + Math.floor(spoke);
+    left.fromBufferAttribute(tube.attributes.position, i);
+    right.fromBufferAttribute(tube.attributes.position, i + 1);
+    return left.lerp(right, spoke % 1).toArray();
+  });
 }
 
 function mergeOrganicParts(parts: THREE.BufferGeometry[]) {
@@ -2414,7 +2420,7 @@ function sculptedPart(geometry: THREE.BufferGeometry, center: Position,
   flex: (u: number, v: number) => number, bloom: boolean,
 ) {
   const uv = geometry.attributes.uv;
-  const weights = Float32Array.from({ length: uv.count }, (_, i) => flex(uv.getX(i), uv.getY(i)));
+  const weights = Float32Array.from({ length: uv.count }, (_, i) => flex(uv.getX(i) / (geometry.userData.arcRepeat ?? 1), uv.getY(i)));
   geometry.setAttribute('flex', new THREE.BufferAttribute(weights, 1));
   return bakeOrganicAO(geometry, center, contact, flex, bloom);
 }
@@ -2531,13 +2537,10 @@ function makeRotFascia(runtime: PeripheryRuntime, map: THREE.Texture): Periphery
     if (calcified) {
       bone.push(bakeOrganicAO(lowPolyTube(path, r0, r1, 7, 26, ribs), mid, sideWallContact, u => u, false));
     } else {
-      fibers.push(sculptedPart(lowPolyTube(path, r0, r1, 8, 38, ribs), mid, sideWallContact, tension, false));
-      const veinPath = path.map(([x, y, z], j): Position => [
-        x + (x < 0 ? 0.036 : -0.036),
-        y + 0.018 * Math.sin(j * 1.9),
-        z + 0.034,
-      ]);
-      slick.push(sculptedPart(lowPolyTube(veinPath, r0 * 0.34, r1 * 0.5, 6, 32, 7), mid, sideWallContact, tension, false));
+      const trunk = lowPolyTube(path, r0, r1, 10, 52, ribs);
+      fibers.push(sculptedPart(trunk, mid, sideWallContact, tension, false));
+      const vessel = traceVessel(trunk, .81, .4);
+      slick.push(sculptedPart(lowPolyTube(vessel, r0 * .19, r1 * .22, 6, 52), mid, sideWallContact, tension, false));
     }
   }
 
@@ -2742,19 +2745,10 @@ function makeBloomFlanks(runtime: PeripheryRuntime, map: THREE.Texture): Periphe
     ];
     for (const [idx, stalk] of [mainStalk, frontStalk].entries()) {
       const mid = stalk[2];
-      roots.push(sculptedPart(
-        lowPolyTube(stalk, idx === 0 ? 0.108 : 0.078, 0.014, 9, 42, 9),
-        mid, sideRoomContact, rootFlex, true,
-      ));
-      const spiralVein = stalk.map(([x, y, z], j): Position => [
-        x + inward * (0.048 + 0.018 * Math.cos(j * 1.6)),
-        y + 0.016 * Math.sin(j * 2.1),
-        z + 0.042 * Math.sin(j * 1.4),
-      ]);
-      veins.push(sculptedPart(
-        lowPolyTube(spiralVein, 0.022, 0.005, 6, 36),
-        mid, sideRoomContact, rootFlex, true,
-      ));
+      const trunk = lowPolyTube(stalk, idx === 0 ? .108 : .078, .014, 10, 46, 9);
+      roots.push(sculptedPart(trunk, mid, sideRoomContact, rootFlex, true));
+      const vessel = traceVessel(trunk, 1.2, .15);
+      veins.push(sculptedPart(lowPolyTube(vessel, .016, .003, 6, 46), mid, sideRoomContact, rootFlex, true));
     }
 
     // Lush warm fleshy floral canopy petals draping inward from each upper wall/ceiling corner
@@ -3328,12 +3322,12 @@ function SpatialPeriphery({ bloom, early, pointerEnabled }: {
     if (pointer.active) {
       raycaster.setFromCamera(input.ndc, camera);
       pointer.ray.copy(raycaster.ray);
-      const ease = runtime.flexStrength.value === 0 ? 1 : 1 - Math.exp(-runtime.delta * (bloom ? 4 : 12));
+      const ease = runtime.flexStrength.value === 0 ? 1 : 1 - Math.exp(-runtime.delta * 3.4);
       runtime.flexRay.origin.copy(pointer.ray.origin);
       runtime.flexRay.direction.lerp(pointer.ray.direction, ease).normalize();
     }
     runtime.flexStrength.value = damp(runtime.flexStrength.value,
-      pointer.active && !early ? (bloom ? -.082 : .102) : 0, pointer.active ? 12 : 4, runtime.delta);
+      pointer.active && !early ? (bloom ? -.017 : .018) : 0, pointer.active ? 3.6 : 2.4, runtime.delta);
   }, -.5);
   return <group visible={!paused}>
     {!early && <LargePeriphery bloom={bloom} runtime={runtime} />}

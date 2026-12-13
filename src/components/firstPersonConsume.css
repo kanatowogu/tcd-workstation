@@ -22,12 +22,53 @@
   background: transparent;
   border: 0;
   padding: 0;
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   filter: drop-shadow(0 14px 18px rgba(8, 7, 6, 0.56));
   animation: fp-consume-rise 280ms cubic-bezier(.19,.76,.29,1) both;
 }
 
 .fp-consume-use:focus { outline: none; }
+.fp-consume-use:active { cursor: grabbing; }
+.fp-consume-use.is-inspecting .fp-consume-steam,
+.fp-consume-use.is-inspecting .fp-inspect-gesture { display: none; }
+.fp-inspect-click {
+  position: absolute;
+  left: 50%;
+  bottom: -28px;
+  transform: translateX(-50%);
+  font: bold 15px var(--font-mono);
+  color: #e7dbc0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  pointer-events: none;
+  text-shadow: 1px 2px 2px #131611;
+  animation: fp-click 350ms 5s both;
+}
+@keyframes fp-click { from { opacity:0 } to { opacity:.9 } }
+.fp-inspect-gesture {
+  position: absolute;
+  left: calc(50% - 37px);
+  bottom: -28px;
+  width: 74px;
+  color: #e7dbc0;
+  pointer-events: none;
+  filter: drop-shadow(1px 2px 1px #16120d);
+  animation: fp-gesture 5s both;
+}
+@keyframes fp-gesture {
+  0%, 12%, 100% { opacity: 0; }
+  24%, 82% { opacity: .8; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fp-inspect-gesture g { animation: fp-drag 1.8s .8s 2; }
+  @keyframes fp-drag {
+    30% { transform: translateX(-6px); }
+    65% { transform: translateX(6px); }
+  }
+}
 .fp-consume-use:focus-visible { filter: drop-shadow(0 0 6px #e6c989); }
 .fp-consume-use canvas { image-rendering: pixelated; }
 .fp-consume-use.is-lowering { animation: fp-consume-lower 420ms 70ms ease-in both; }

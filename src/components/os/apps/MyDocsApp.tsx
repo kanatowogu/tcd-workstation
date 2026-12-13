@@ -28,8 +28,8 @@ export function MyDocsApp({
   pinnedRefIds?: string[];
   onPinRef?: (ref: PinnedPcRef) => void;
 }) {
-  const docsZh = getMyDocuments(actStage, 'zh');
-  const docsEn = getMyDocuments(actStage, 'en');
+  const docsZh = getMyDocuments(actStage, 'zh', lockedRoute);
+  const docsEn = getMyDocuments(actStage, 'en', lockedRoute);
   const loreDocs = getOptionalLoreDocs(actStage, lockedRoute, 'mydocs');
 
   const files: BilingualDocEntry[] = [
