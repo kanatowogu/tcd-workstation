@@ -1,0 +1,21 @@
+﻿.graphic-cues {
+  position: fixed;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 54;
+  pointer-events: none;
+  display: flex;
+  background: #252b24;
+  color: #d8ccb0;
+  border: 2px solid #d8ccb0;
+  border-radius: 0;
+  opacity: .88;
+}
+.graphic-cues span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px;
+}
+.graphic-cues span + span { border-left: 2px solid #d8ccb0; }
+.graphic-cues svg { image-rendering: pixelated; shape-rendering: crispEdges; }
