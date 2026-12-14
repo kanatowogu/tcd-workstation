@@ -1364,9 +1364,9 @@ export function createBiscuitPackTexture(lang: Language): THREE.CanvasTexture {
 
 export function createArthurNoteTexture(lang: Language): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = canvas.height = 1024;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(2, 2);
 
   // Warm canary sticky note paper
   ctx.fillStyle = '#efe092';
@@ -1386,40 +1386,40 @@ export function createArthurNoteTexture(lang: Language): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // Handwritten dark navy ballpoint note
-  ctx.fillStyle = '#1b2740';
+  ctx.fillStyle = '#10151c';
   ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
+  ctx.textBaseline = 'middle';
 
   const note = getCampaignScript(lang).stage1.arthurStickyNote;
-  ctx.font = 'bold 40px serif';
-  ctx.fillText(note.header, 26, 10, 460);
-  ctx.font = 'bold 28px serif';
-  ctx.fillText(note.date, 26, 72, 460);
+  ctx.font = 'bold 42px serif';
+  ctx.fillText(note.header, 16, 32, 218);
+  ctx.font = 'bold 26px serif';
+  ctx.fillText(note.date, 245, 33, 252);
 
-  const bodyTop = 114;
-  const paragraphGap = 9;
-  let fontSize = lang === 'zh' ? 32 : 30;
+  ctx.textBaseline = 'top';
+  const bodyTop = 74;
+  const paragraphGap = 6;
+  let fontSize = 42;
   const wrapParagraphs = () => {
-    ctx.font = fontSize + 'px serif';
-    return note.lines.map((paragraph) => wrapCanvasText(ctx, paragraph, 460, lang === 'en'));
+    ctx.font = '600 ' + fontSize + 'px serif';
+    return note.lines.map(paragraph => wrapCanvasText(ctx, paragraph, 480, lang === 'en'));
   };
   let paragraphs = wrapParagraphs();
-  while (paragraphs.flat().length * (fontSize + 5) + (paragraphs.length - 1) * paragraphGap > 490 - bodyTop) {
+  while (paragraphs.flat().length * (fontSize + 3) + (paragraphs.length - 1) * paragraphGap > 501 - bodyTop) {
     fontSize -= 1;
     paragraphs = wrapParagraphs();
   }
   let y = bodyTop;
   for (const paragraph of paragraphs) {
     for (const line of paragraph) {
-      ctx.fillText(line, 26, y);
-      y += fontSize + 5;
+      ctx.fillText(line, 16, y);
+      y += fontSize + 3;
     }
     y += paragraphGap;
   }
 
-  addLowResGrain(ctx, 512, 512, 0.04);
   const tex = finalizeTexture(canvas, false);
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.anisotropy = 8;
   return tex;
 }

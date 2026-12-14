@@ -619,7 +619,7 @@ export function ReedBiscuitPackMesh({
       const u=j/32;
       const fold=Math.min(1,j/6);
       section.forEach(([x,y],k)=>{
-        const torn=j===32 ? .006*Math.sin(k*17)+.002*Math.cos(k*5) : 0;
+        const torn=j===32 ? .0015*Math.sin((k%8)*17) : 0;
         xyz.push(x*(.044-.004*fold),.003+sleeveH*(.42*(1-fold)+y*fold)+.0006*Math.sin(j*2+k),
           -.086+u*(peelOpen?.086:.105)+torn);
         uv.push(u, (x+1)/2);
@@ -673,20 +673,11 @@ export function ReedBiscuitPackMesh({
       </mesh>
     ))}
 
-    {/* Torn/peeled foil side flaps */}
-    {[-1, 1].map((side) => (
-      <mesh key={side} position={[side * 0.04, empty ? 0.0085 : 0.016, 0.029]}
-        rotation={[empty ? 0.42 : 0.16, side * 0.16, side * (empty ? 0.88 : 0.52)]}>
-        <boxGeometry args={[0.017, 0.0018, 0.07]} />
-        <meshStandardMaterial color="#c0b69f" metalness={0.62} roughness={0.44} flatShading />
-      </mesh>
-    ))}
-    {/* Crimped foil tear collar at sleeve opening */}
-    {Array.from({ length: 6 }, (_, fold) => (
-      <mesh key={fold} position={[(fold - 2.5) * 0.012, empty ? 0.014 : sleeveH + 0.002, (peelOpen ? 0 : .019) + (fold % 2) * 0.003]}
-        rotation={[peelOpen ? -0.82 : -0.45, 0, (fold % 2 - 0.5) * 0.28]}>
-        <boxGeometry args={[0.013, 0.0018, 0.014]} />
-        <meshStandardMaterial color={fold % 2 ? '#9c907c' : '#cfc5ac'} metalness={0.58} roughness={0.42} flatShading />
+    {/* Rolled foil stays inside the sleeve width along both edges. */}
+    {[-1,1].map(side => (
+      <mesh key={side} position={[side*.037,.010,peelOpen?.037:.046]} rotation={[0,0,side*.94]}>
+        <boxGeometry args={[.009,.0012,peelOpen?.074:.056]}/>
+        <meshStandardMaterial color="#dfc799" metalness={.36} roughness={.49}/>
       </mesh>
     ))}
   </group>;

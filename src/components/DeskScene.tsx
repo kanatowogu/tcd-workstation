@@ -36,6 +36,7 @@ import {
 import { createCrtHousingGeometry, DESK_TOP_Y } from '../utils/deskGeometry';
 import type { DeskPaperSampler } from '../utils/deskGeometry';
 import { DeskWorkbench3D } from './DeskWorkbench3D';
+import { soundEngine } from '../utils/soundEngine';
 import { EmployeeManualDrawer } from './EmployeeManualDrawer';
 import { RetroDeskRenderer } from './RetroDeskRenderer';
 import {
@@ -299,14 +300,14 @@ const CameraController: React.FC<{
       targetPos.set(-1.01, 0.61, 0.70);
       desiredLookAt.set(-1.11, 0.15, 0.42);
     } else if (focusTarget === 'desk_docs') {
-      // Tight reading frame with clean margins so Manual spine, Rack, Wafer Pack, Lamson lid & Carrier all sit inside view.
-      const desiredSpanZ = 0.61;
-      const desiredSpanX = 1.34;
+      // Reserve the front rail even on ultrawide displays.
+      const desiredSpanZ = .73;
+      const desiredSpanX = 1.47;
       const distZ = desiredSpanZ / (2 * halfTan);
       const distX = desiredSpanX / (2 * halfTan * aspect);
       const dist = Math.min(2.15, Math.max(distZ, distX));
-      targetPos.set(0.025, DESK_TOP_Y + dist, 0.3001);
-      desiredLookAt.set(0.025, DESK_TOP_Y, 0.30);
+      targetPos.set(.015, DESK_TOP_Y + dist, .3201);
+      desiredLookAt.set(.015, DESK_TOP_Y, .32);
     } else if (focusTarget === 'tape_deck') {
       // Tactile angled close-up framing BOTH the multi-cassette tape deck AND the side cassette rack
       targetPos.set(0.62, 1.18, 0.14);
@@ -1015,7 +1016,12 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   const [stack,setStack]=useState<Kind[]>([])
   const container=stack[stack.length-1]??null
   const [grid,publish]=useState<Storage|null>(null)
-  const open=(kind:Kind|null)=>setStack(old=>kind?[...old.filter(k=>k!==kind),kind]:[])
+  const open = (kind: Kind | null) => {
+    if (kind === 'mints') soundEngine.playTinSlide();
+    else if (kind === 'capsule') soundEngine.playKeyClick();
+    else if (kind) soundEngine.playPaperRustle();
+    setStack(old => kind ? [...old.filter(k => k !== kind), kind] : []);
+  };
   useEffect(() => { if (container) setCue(null); }, [container]);
   const close=(kind:Kind)=>setStack(old=>old.filter(k=>k!==kind))
   useEffect(()=>{
@@ -1268,7 +1274,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             <meshStandardMaterial map={walnutTex} color={tabletopMaps ? "#e1bca8" : "#bfa388"} roughness={tabletopMaps ? 1 : 0.67} {...tabletopMaps} bumpScale={0.009} />
           </mesh>
 
-          {/* UNIFIED WORN DARK-GREEN ARCHIVAL LEATHER BLOTTER (x in [-0.56, 0.64], z in [0.02, 0.58], top <= 0.766) */}
+          {/* UNIFIED WORN DARK-GREEN ARCHIVAL LEATHER BLOTTER */}
           <group
             onPointerOver={(e: ThreeEvent<PointerEvent>) => {
               if (!isDeskIdle) return;
@@ -1293,8 +1299,8 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
               <meshStandardMaterial color="#121813" roughness={0.92} flatShading />
             </mesh>
             {/* Single worn dark-green archival leather blotter (top = 0.7658 <= 0.766, below DESK_TOP_Y = 0.768) */}
-            <mesh position={[0.04, 0.763, 0.30]} receiveShadow>
-              <boxGeometry args={[1.20, 0.0056, 0.56]} />
+            <mesh position={[0, 0.763, .314]} receiveShadow>
+              <boxGeometry args={[1.22, 0.0056, .658]} />
               <meshStandardMaterial
                 map={deskMatTex}
                 roughness={blotterMaps ? 1 : 0.82}
@@ -1548,7 +1554,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
 
         {(actStage >= 2 || mintStock > 0) && (
           <InteractableProp
-            restPosition={[.621, DESK_TOP_Y, .505]}
+            restPosition={[.642, DESK_TOP_Y, .58]}
             restRotation={[0, Math.PI / 2, 0]}
             hoverOffset={[0, .003, 0]}
             isFocused={false}
@@ -1582,7 +1588,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
 
         {deskPropItems.includes('prop_stamp') && (
           <InteractableProp
-            restPosition={[-0.02, 0.766, 0.56]}
+            restPosition={[.85, .766, .56]}
             restRotation={[0, 0.25, 0]}
             showWorldPrompt={showWorldPrompts}
             inspectRotation={[0.35, -0.2, 0]}

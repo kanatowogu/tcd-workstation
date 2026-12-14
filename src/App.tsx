@@ -2033,6 +2033,9 @@ export const App: React.FC = () => {
 
   const commitConsumption = (item = consumingItem) => {
     if (!item) return;
+    if (!consumingItem) {
+      soundEngine.playConsume(item === 'item_biscuits' ? 'biscuit' : item === 'item_mints' ? 'mint' : 'coffee');
+    }
     bumpInteraction();
     if (item === 'item_mints') {
       horrorEventEngine.trigger('mint', gameState.actStage);
