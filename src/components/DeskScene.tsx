@@ -123,6 +123,8 @@ export interface DeskSceneProps {
     attachedDocId: Ch01DocId | null
   ) => void;
   onDetachTagCard?: (cardId: string) => void;
+  onUnpackDelivery?: () => void;
+  onSaddleChange?: (occupied: boolean) => void;
   onSubmitDossier?: (docId: Ch01DocId) => void;
   onInspectDossier?: (docId: Ch01DocId) => void;
   sealedDossierHeld?: boolean;
@@ -913,6 +915,8 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   onToggleTagCategory,
   onReturnTagCard, onMoveTagCard,
   onDetachTagCard,
+  onUnpackDelivery,
+  onSaddleChange,
   onSubmitDossier,
   onInspectDossier,
   sealedDossierHeld,
@@ -1633,6 +1637,8 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           onReturnTagCard={onReturnTagCard} onMoveTagCard={onMoveTagCard}
           onDetachTagCard={onDetachTagCard}
           onSubmitDossier={onSubmitDossier}
+          onUnpackDelivery={onUnpackDelivery}
+          onSaddleChange={onSaddleChange}
           onInspectDossier={onInspectDossier}
           sealedDossierHeld={sealedDossierHeld}
           onMagnifierEvade={onMagnifierEvade}

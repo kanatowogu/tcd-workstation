@@ -16,287 +16,207 @@ export interface StartupDiorama3DProps {
 }
 
 type XYZ = [number, number, number];
-const iron = '#242d29', brass = '#b38a50';
+import { useFBO } from '@react-three/drei';
 
-function Block({ at, size, color = iron, map }: {
-  at: XYZ; size: XYZ; color?: string; map?: THREE.Texture;
-}) {
-  return <mesh position={at}>
-    <boxGeometry args={size} />
-    <meshStandardMaterial color={color} map={map} roughness={0.72} />
-  </mesh>;
-}
+const limbs: XYZ[][] = [
+  [[4.6,-1,-.9],[3.1,-.48,-.54],[2.58,.65,-.45],[1.8,1.26,-.49],[.89,1.04,-.3],[.53,.53,-.21],[.73,.23,-.19],[1,.36,-.22]],
+  [[1.4,2.7,-.65],[1.77,1.68,-.61],[2.7,1.08,-.87],[3,.18,-.72],[2.45,-.52,-.34],[1.64,-.73,-.21],[1.32,-.45,-.16],[1.56,-.24,-.19]],
+  [[3.9,-2.6,-.68],[2.62,-1.26,-.48],[1.44,-1.14,-.36],[.37,-1.55,-.35],[-.55,-1.34,-.22],[-.79,-.93,-.16],[-.59,-.73,-.14]],
+  [[-.92,2.7,-.53],[-.4,1.67,-.41],[.52,1.46,-.35],[1.43,1.82,-.31],[2.16,1.68,-.25],[2.46,1.32,-.2],[2.3,1.18,-.13]],
+  [[-4.5,-1,-.53],[-3.16,-1.58,-.48],[-2,-1.89,-.36],[-1,-1.72,-.23],[-.13,-1.97,-.17],[.7,-1.88,-.12]],
+  [[.62,-2.8,-.56],[.91,-1.83,-.45],[.48,-.86,-.59],[.81,-.35,-.45],[1.63,-.15,-.26],[2,.21,-.22],[1.9,.49,-.18],[1.69,.46,-.12]],
+];
+const rings = 144, sides = 32;
+const {sin,cos,PI} = Math;
 
-function paint(draw: (c: CanvasRenderingContext2D) => void) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 512;
-  const c = canvas.getContext('2d')!;
-  draw(c);
-  const pixels = c.getImageData(0, 0, 512, 512);
-  for (let i = 0; i < pixels.data.length; i += 4) {
-    const grain = (Math.random() - 0.5) * 32;
-    for (let j = 0; j < 3; j++) pixels.data[i + j] += grain;
+function sculpt(path: XYZ[], id: number) {
+  const curve = new THREE.CatmullRomCurve3(path.map(p => new THREE.Vector3(...p)));
+  const geo = new THREE.BufferGeometry();
+  const pos = new THREE.BufferAttribute(new Float32Array((rings+1)*sides*3),3);
+  const colors = new THREE.BufferAttribute(new Float32Array(pos.array.length),3);
+  const indices: number[] = [];
+  const pad = new THREE.InstancedMesh(new THREE.TorusGeometry(1,.32,7,14),
+    new THREE.MeshStandardMaterial({color:'#88463c', roughness:.34}), 23);
+  const joint = new THREE.Object3D();
+  const point = new THREE.Vector3(), tangent = new THREE.Vector3();
+  const color = new THREE.Color();
+  for(let i=0;i<=rings;i++) for(let j=0;j<sides;j++){
+    const a=i*sides+j,b=i*sides+(j+1)%sides;
+    if(i<rings) indices.push(a,b,a+sides,b,b+sides,a+sides);
+    const vein = sin(i*.27 + sin(j*PI/8)*2 + id);
+    color.set('#341c20').lerp(new THREE.Color('#984039'),
+      .43+.22*vein+.15*sin(j*PI/4+i*.06)+.13*sin(i*1.8+j*.3));
+    colors.setXYZ(a,color.r,color.g,color.b);
   }
-  c.putImageData(pixels, 0, 0);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-function surfaces() {
-  const concrete = paint(c => {
-    c.fillStyle = '#73796b';
-    c.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 4500; i++) {
-      c.fillStyle = 'rgba(12,19,15,0.09)';
-      c.fillRect(Math.random()*512, Math.random()*512, Math.random()*7, Math.random()**8*88+1);
-    }
-    c.fillStyle = '#343f3b';
-    c.fillRect(0, 322, 512, 190);
-    c.fillStyle = '#998359';
-    c.fillRect(0, 309, 512, 5);
-    c.strokeStyle = '#232d29';
-    c.lineWidth = 4;
-    c.strokeRect(0, 0, 512, 512);
-  });
-  const dial = paint(c => {
-    c.fillStyle = '#ecdcb5';
-    c.fillRect(0,0,512,512);
-    c.translate(256,256);
-    c.fillStyle = '#27231e';
-    c.textAlign = 'center';
-    c.font = 'bold 52px monospace';
-    for (let i=0; i<60; i++) {
-      c.fillRect(-3,-244,6,i%5 ? 12 : 28);
-      if (!(i%5)) {
-        c.save();
-        c.translate(0,-175);
-        c.rotate(-i*Math.PI/30);
-        c.fillText(String(i/5 || 12),0,17);
-        c.restore();
+  geo.setIndex(indices);
+  geo.setAttribute('position',pos);
+  geo.setAttribute('color',colors);
+  function update(time:number, rush:number) {
+    curve.points.forEach((v,i)=>{
+      const [x,y,z]=path[i], phase=time*.62+id*3-i*.78;
+      const weight=i/(path.length-1);
+      v.set(x+weight*(.16*sin(phase)-rush*x*.32),
+        y+weight*(.12*cos(phase*1.32)-rush*y*.43),z+.055*sin(phase));
+    });
+    for(let i=0;i<=rings;i++){
+      const u=i/rings, wave=u*14-time*1.15+id;
+      curve.getPoint(u,point);
+      curve.getTangent(u,tangent);
+      const len=Math.hypot(tangent.x,tangent.y)||1;
+      const nx=-tangent.y/len, ny=tangent.x/len;
+      const radius=[.49,.38,.44,.32,.41,.32][id]*Math.pow(1-u,.68)*
+        (1+.105*sin(wave)+.05*cos(23*u+id))+.002;
+      const depth=Math.min(point.z,-radius*.8-.035);
+      for(let j=0;j<sides;j++){
+        const angle=j*2*PI/sides;
+        const rib=sin(i*1.63+.9*cos(angle*3)+.6*sin(wave));
+        const r=radius*(1+.038*rib+.025*sin(angle*7+u*20)+.017*cos(i*3+j*PI/4));
+        const offset=r*cos(angle);
+        pos.setXYZ(i*sides+j,point.x+nx*offset,point.y+ny*offset,
+          depth+r*.85*sin(angle));
       }
-      c.rotate(Math.PI/30);
+      if(i%6===0 && i>0 && i<rings){
+        const twist=.74*sin(wave*.45)+.38;
+        joint.position.set(point.x+nx*radius*sin(twist),point.y+ny*radius*sin(twist),
+          depth+.85*radius*cos(twist));
+        joint.rotation.set(0,0,Math.atan2(ny,nx));
+        joint.rotateY(twist);
+        joint.scale.set(.21,.155,.13).multiplyScalar(Math.min(.31,radius));
+        joint.updateMatrix();
+        pad.setMatrixAt(i/6-1,joint.matrix);
+      }
     }
-  });
-  const card = paint(c => {
-    c.fillStyle = '#ffedbf';
-    c.fillRect(0,0,512,512);
-    c.fillStyle = '#88391e';
-    c.font = 'bold 78px monospace';
-    c.fillText('302',36,88);
-    for(let i=0;i<36;i++) c.fillRect(246+i*6,32,i%3+2,56);
-    for(let y=112;y<500;y+=45) c.fillRect(32,y,448,3);
-    for(let x=32;x<500;x+=112) c.fillRect(x,112,3,360);
-  });
-  const number = paint(c => {
-    c.fillStyle = '#20241e';
-    c.fillRect(0,0,512,512);
-    c.fillStyle = '#f5ddac';
-    c.scale(1,2);
-    c.font = '900 218px monospace';
-    c.fillText('302',58,205);
-  });
-  const glass = paint(c => {
-    const light = c.createRadialGradient(190,150,20,240,200,385);
-    light.addColorStop(0,'#fff3be');
-    light.addColorStop(0.55,'#e79644');
-    light.addColorStop(1,'#593422');
-    c.fillStyle = light;
-    c.fillRect(0,0,512,512);
-    c.filter = 'blur(15px)';
-    c.fillStyle = '#361b0db0';
-    c.fillRect(355,0,38,512);
-    c.fillRect(0,355,512,160);
-    c.filter = 'none';
-    for(let x=0;x<512;x+=16) {
-      c.fillStyle = '#441d0755';
-      c.fillRect(x,0,5,512);
-      c.fillStyle = '#fffbd343';
-      c.fillRect(x+6,0,3,512);
-    }
-  });
-  const shadow = paint(c => {
-    c.filter = 'blur(34px)';
-    c.fillStyle = '#190f09';
-    c.beginPath();
-    c.ellipse(256,206,72,98,0,0,Math.PI*2);
-    c.fill();
-    c.fillRect(100,292,312,270);
-  });
-  const spill = paint(c => {
-    const g = c.createRadialGradient(300,256,0,300,256,248);
-    g.addColorStop(0,'#ffc369ab');
-    g.addColorStop(1,'#ff982000');
-    c.fillStyle = g;
-    c.transform(1,-0.26,0,1,0,80);
-    for(let y=0;y<600;y+=39) c.fillRect(0,y,512,26);
-  });
-  return { concrete, dial, card, number, glass, shadow, spill };
+    pad.instanceMatrix.needsUpdate=true;
+    pos.needsUpdate=true;
+    geo.computeVertexNormals();
+  }
+  update(0,0);
+  return {geo,pad,update};
 }
 
-function Alcove({ start, reduced, preview }: { start: number | null; reduced: boolean; preview: boolean }) {
-  const maps = useMemo(surfaces, []);
-  useEffect(() => () => Object.values(maps).forEach(t => t.dispose()), [maps]);
-  const hand = useRef<THREE.Group>(null!);
-  const paper = useRef<THREE.Mesh>(null!);
-  const figure = useRef<THREE.Mesh>(null!);
-  const dust = useRef<THREE.Points>(null!);
-  const particles = useMemo(() => Float32Array.from({length: 360}, (_, i) =>
-    Math.random()*[5,5,3][i%3] - [1,2.5,0][i%3]), []);
+// Sample the scene behind the pane. Flutes bend the image, condensation scatters it.
+const frost = `
+uniform sampler2D plate;
+varying vec2 p;
+void main(){
+  float grain=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
+  float flute=sin(p.x*540.);
+  float film=.44+.32*sin(p.x*32.+sin(p.y*9.))+.2*cos(p.y*18.);
+  vec2 uv=p+vec2(flute*.0018,.0)+(grain-.5)*film*.007;
+  vec3 c=texture2D(plate,uv).rgb;
+  c+=vec3(.06,.12,.14)*(.015+pow(max(flute,0.),8.)*.09+grain*.07)*film;
+  gl_FragColor=vec4(c,1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
 
-  useFrame(({ camera, clock, size, pointer }) => {
-    const t = reduced ? 0 : clock.elapsedTime;
-    const elapsed = start === null || reduced ? 0 : performance.now()-start;
-    const push = THREE.MathUtils.smootherstep(elapsed,0,1250);
-    const aspect = size.width/size.height;
-    const narrow = aspect <= 1.1;
-    const x = narrow ? 1.58 : Math.min(0.21, 1.8 - Math.min(aspect,2)*1.02);
-    const sway = preview && !reduced ? 0.19*(1-push) : 0;
-    camera.position.set(THREE.MathUtils.lerp(x,1.3,push)+pointer.x*sway,
-      (narrow ? -0.95 : 0)*(1-push)+pointer.y*sway, 6-3.2*push);
-    camera.lookAt(camera.position.x+0.12, camera.position.y, 0);
-    hand.current.rotation.z = -Math.floor(t+36)*Math.PI/30;
-    paper.current.scale.y = 1-THREE.MathUtils.smoothstep(elapsed,220,460);
-    paper.current.visible = elapsed < 460;
-    paper.current.position.y = -0.77+0.255*paper.current.scale.y;
-    figure.current.position.x = 2.94+Math.sin(t*0.43)*0.24;
-    dust.current.position.y = Math.sin(t*0.23)*0.26;
-    dust.current.rotation.z = Math.sin(t*0.19)*0.09;
-  });
-
+function WindowScene({reduced,busy}:{reduced:boolean;busy:boolean}){
+  const bodies=useMemo(()=>limbs.map(sculpt),[]);
+  const plate=useFBO({samples:0});
+  const pane=useRef<THREE.Mesh>(null!);
+  const room=useRef<THREE.Group>(null!);
+  const eye=useRef<THREE.Group>(null!);
+  const time=useRef(0), surge=useRef(0);
+  useEffect(()=>()=>bodies.forEach(({geo,pad})=>{
+    geo.dispose(); pad.dispose(); pad.geometry.dispose();
+    (pad.material as THREE.Material).dispose();
+  }),[bodies]);
+  useFrame(({gl,scene,camera,viewport},dt)=>{
+    if(!reduced) time.current+=Math.min(.06,dt);
+    const t=time.current;
+    room.current.scale.x=viewport.aspect/1.78;
+    if(!reduced){
+      if(busy) surge.current=Math.min(1,surge.current+dt*1.55);
+      bodies.forEach(b=>b.update(t,surge.current**2));
+      eye.current.scale.y=.115*(1-.91*Math.pow(Math.max(0,sin(t*.61-1)),90));
+    }
+    pane.current.visible=false;
+    gl.setRenderTarget(plate);
+    gl.render(scene,camera);
+    gl.setRenderTarget(null);
+    pane.current.visible=true;
+    room.current.visible=false;
+    gl.render(scene,camera);
+    room.current.visible=true;
+  },1);
   return <>
-    <hemisphereLight intensity={0.68} color="#c0d5dd" groundColor="#565044" />
-    <directionalLight position={[-4,5,3]} intensity={1.05} color="#bfd6df" />
-    <pointLight position={[2.32,0.76,1.05]} intensity={5} color="#ffb655" />
-    {[-2,-1,0,1,2].map(i => <Block key={i} at={[i*4,0,-0.15]} size={[4,6,0.28]} color="white" map={maps.concrete} />)}
-    <mesh position={[0.25,0.24,0]}>
-      <planeGeometry args={[5,3]} />
-      <meshBasicMaterial map={maps.spill} transparent blending={THREE.AdditiveBlending} depthWrite={false} />
-    </mesh>
-    {[0.12,0.27,1.32].map(x => <group key={x} position={[x,0,0.08]}>
-      <mesh><cylinderGeometry args={[0.052,0.052,6,10]} /><meshStandardMaterial color="#47504b" /></mesh>
-      {[-1.55,1.62].map(y => <Block key={y} at={[0,y,0]} size={[0.15,0.1,0.15]} />)}
-    </group>)}
-    <group position={[3.03,0,0]}>
-      <Block at={[0,-0.35,0.08]} size={[2.38,5.5,0.21]} />
-      <Block at={[0,-0.4,0.2]} size={[2.14,5.32,0.1]} color="#404c45" />
-      <Block at={[0,0.39,0.28]} size={[1.74,1.96,0.13]} />
-      <mesh position={[0,0.39,0.35]}>
-        <planeGeometry args={[1.55,1.76]} />
-        <meshBasicMaterial map={maps.glass} />
+    <color attach="background" args={['#020507']}/>
+    <hemisphereLight intensity={.48} color="#bcdbe5" groundColor="#76443c"/>
+    <group ref={room}>
+      <pointLight position={[.5,1.96,.72]} color="#86dbff" intensity={11}/>
+      <pointLight position={[3,-1.5,.32]} color="#98e2ff" intensity={5}/>
+      <pointLight position={[1.8,.32,-1.25]} color="#ff803f" intensity={10}/>
+      <mesh position={[0,0,-2]}><boxGeometry args={[13,8,.2]}/><meshStandardMaterial color="#533628"/></mesh>
+      <mesh position={[1.6,.52,-1]} scale={[1.22,1.25,.56]}>
+        <sphereGeometry args={[1,48,32]}/><meshStandardMaterial color="#261519" roughness={.36}/>
       </mesh>
-      <Block at={[0,1.74,0.31]} size={[1.06,0.51,0.12]} color={brass} />
-      <Block at={[0,1.74,0.38]} size={[1,0.45,0.03]} color="white" map={maps.number} />
-      <Block at={[-0.83,-1,0.34]} size={[0.19,0.54,0.17]} />
-      <Block at={[-0.61,-0.94,0.48]} size={[0.56,0.08,0.12]} color={brass} />
-      {Array.from({length:7},(_,i) => <Block key={i} at={[0,-1.52-i*0.09,0.29]} size={[1.28,0.055,0.08]} />)}
-    </group>
-    <mesh ref={figure} position={[3,0.39,0.36]}>
-      <planeGeometry args={[1,1.75]} />
-      <meshBasicMaterial map={maps.shadow} transparent opacity={0.18} />
-    </mesh>
-    <group position={[1.16,0,0]}>
-      <Block at={[-0.05,-0.05,0.04]} size={[1.21,2.26,0.08]} color="#111613" />
-      <Block at={[0,0,0.25]} size={[1.12,2.12,0.4]} />
-      <Block at={[0,0,0.46]} size={[1.04,2.04,0.05]} color="#485043" />
-      {[-0.46,0.46].flatMap(x => [-0.95,0.95].map(y =>
-        <Block key={x+','+y} at={[x,y,0.495]} size={[0.05,0.05,0.025]} color={brass} />))}
-      <group position={[0,0.42,0.5]}>
-        <mesh rotation={[Math.PI/2,0,0]}><cylinderGeometry args={[0.47,0.49,0.12,32]} /><meshStandardMaterial color={brass} /></mesh>
-        <mesh position={[0,0,0.065]}><circleGeometry args={[0.41,48]} /><meshStandardMaterial map={maps.dial} /></mesh>
-        <group rotation-z={0.92}><Block at={[0,0.1,0.08]} size={[0.04,0.23,0.012]} /></group>
-        <group rotation-z={-1.04}><Block at={[0,0.15,0.09]} size={[0.025,0.32,0.012]} /></group>
-        <group ref={hand}><Block at={[0,0.14,0.1]} size={[0.012,0.43,0.01]} color="#ad3617" /></group>
-        <mesh position={[0,0,0.12]}><circleGeometry args={[0.034,12]} /><meshBasicMaterial color={iron} /></mesh>
+      <group position={[1.47,.51,-.405]}>
+        <mesh scale={[.33,.19,.11]}><sphereGeometry/><meshStandardMaterial color="#401b19" roughness={.3}/></mesh>
+        <group ref={eye} scale={[.225,.115,.105]} position-z={.047}>
+          <mesh><sphereGeometry/><meshStandardMaterial color="#b89060" roughness={.19}/></mesh>
+          <mesh scale={[.42,.87,.46]} position-z={.61}><sphereGeometry/><meshStandardMaterial color="#130f09" roughness={.15}/></mesh>
+        </group>
       </group>
-      <Block at={[0,-0.16,0.51]} size={[0.8,0.13,0.08]} />
-      <mesh position={[0,-0.16,0.56]}><sphereGeometry args={[0.057,12,8]} /><meshBasicMaterial color="#ffe38a" /></mesh>
-      <pointLight position={[0,-0.16,0.7]} intensity={0.19} color="#ff890c" distance={0.65} />
-      <Block at={[0,-0.83,0.6]} size={[0.93,0.2,0.3]} color={brass} />
-      <Block at={[0,-0.74,0.63]} size={[0.77,0.045,0.18]} color="#090c0b" />
-      <mesh ref={paper} position={[0,-0.515,0.63]} rotation-x={0.13}>
-        <planeGeometry args={[0.57,0.51]} /><meshStandardMaterial map={maps.card} />
-      </mesh>
+      {bodies.map(({geo,pad},i)=><group key={i}>
+        <mesh geometry={geo} frustumCulled={false}><meshStandardMaterial vertexColors roughness={.29}/></mesh>
+        <primitive object={pad} frustumCulled={false}/>
+      </group>)}
+      {[-1,1].flatMap(sign=>[false,true].map(vertical=>
+        <group key={sign+String(vertical)} position={vertical?[sign*3.62,0,.11]:[0,sign*2.02,.11]} rotation-z={vertical?PI/2:0}>
+          <mesh><boxGeometry args={[vertical?4:8,.4,.23]}/><meshStandardMaterial color="#384348" metalness={.54}/></mesh>
+          {[-1,1].map(s=><mesh key={s} position={[0,s*.172,.12]}>
+            <boxGeometry args={[vertical?4:8,.035,.05]}/><meshStandardMaterial color="#677373" metalness={.55}/>
+          </mesh>)}
+          {Array.from({length:vertical?5:11},(_,i)=><mesh key={i} position={[(i-(vertical?2:5))*.68,0,.25]} rotation-x={PI/2}>
+            <cylinderGeometry args={[.057,.07,.055,6]}/><meshStandardMaterial color="#77817d" metalness={.62}/>
+          </mesh>)}
+        </group>))}
     </group>
-    <points ref={dust}>
-      <bufferGeometry><bufferAttribute attach="attributes-position" args={[particles,3]} /></bufferGeometry>
-      <pointsMaterial color="#ffdfa1" size={0.013} transparent opacity={0.39} depthWrite={false} />
-    </points>
+    <mesh ref={pane} frustumCulled={false} renderOrder={10}>
+      <planeGeometry args={[2,2]}/>
+      <shaderMaterial depthTest={false} depthWrite={false} uniforms={{plate:{value:plate.texture}}}
+        vertexShader="varying vec2 p; void main(){p=uv; gl_Position=vec4(position.xy,0.,1.);}" fragmentShader={frost}/>
+    </mesh>
   </>;
 }
 
 export const StartupDiorama3D: React.FC<StartupDiorama3DProps> = ({
-  lang, reducedMotion, interactivePreview = false, onToggleLang, onToggleReducedMotion, onComplete,
-}) => {
-  const zh = lang === 'zh';
-  const [preview, setPreview] = useState(interactivePreview);
-  const [exit, setExit] = useState(false);
-  const [start, setStart] = useState<number | null>(null);
-  const [closing, setClosing] = useState(false);
-  const busy = start !== null;
-  useEffect(() => setPreview(interactivePreview), [interactivePreview]);
-
-  const enter = React.useCallback(() => {
-    if (busy || exit) return;
+  lang,reducedMotion,interactivePreview=false,onToggleLang,onToggleReducedMotion,onComplete,
+})=>{
+  const zh=lang==='zh';
+  const [busy,setBusy]=useState(false);
+  const enter=React.useCallback(()=>{
+    if(busy)return;
     soundEngine.playKeyClick();
-    setStart(performance.now());
-  }, [busy, exit]);
-
-  useEffect(() => {
-    if (start === null) return;
-    const elapsed = performance.now()-start;
-    const stamp = window.setTimeout(() => soundEngine.playStamp(), (reducedMotion ? 0 : 460)-elapsed);
-    const seal = window.setTimeout(() => setClosing(true), (reducedMotion ? 60 : 760)-elapsed);
-    return () => { window.clearTimeout(stamp); window.clearTimeout(seal); };
-  }, [start, reducedMotion]);
-
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.isComposing ||
-        (e.key !== 'Enter' && e.key !== ' ') || e.target instanceof HTMLButtonElement) return;
+    setBusy(true);
+  },[busy]);
+  useEffect(()=>{
+    const key=(e:KeyboardEvent)=>{
+      if(e.repeat||e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||
+        e.target instanceof HTMLButtonElement||!['Enter',' '].includes(e.key))return;
       e.preventDefault();
       enter();
     };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [enter]);
-
-  if (exit) return <div className="startup-diorama-root" data-testid="startup-exit-screen">
-    <main><p>{zh ? '已离开工位' : 'SESSION TERMINATED'}</p>
-      <button data-testid="startup-return-btn" onClick={() => setExit(false)}>{zh ? '返回' : 'RETURN'}</button>
-    </main>
-  </div>;
-
-  return <div className="startup-diorama-root" lang={zh ? 'zh' : 'en'} data-testid="startup-diorama"
-    data-phase={busy ? 'awakening' : 'warning'} data-interactive={preview}>
-    <div className="alcove-view" aria-hidden>
-      <Canvas dpr={[1, 1.5]} camera={{ position: [0,0,6], fov: 42 }} gl={{ antialias: false }}
-        frameloop={reducedMotion ? 'demand' : 'always'}>
-        <Alcove start={start} reduced={reducedMotion} preview={preview} />
-      </Canvas>
-    </div>
-    <main role="dialog" aria-modal="true" aria-label={zh ? '更正部' : 'The Correction Department'}
-      data-testid={preview ? 'startup-preview-bar' : undefined}>
-      {!preview && <>
-        <div className="alcove-id">{zh ? '地下二层　/　夜班' : 'B2   /   NIGHT SHIFT'}　 2583.11.13</div>
-        <h1>{zh ? '更正部' : <>THE<br/>CORRECTION<br/>DEPARTMENT</>}</h1>
-        <p>{zh ? '含频闪画面、身体恐怖与昆虫意象。光敏感者请谨慎游玩。' :
-          'Contains flashing lights, body horror and insect imagery. Caution if photosensitive.'}</p>
-      </>}
-      <nav>
-        <button disabled={busy} data-testid="startup-enter-btn" onClick={enter}>{zh ? '打卡上岗' : 'CLOCK IN'}　↵</button>
-        {preview ? <button disabled={busy} onClick={() => setPreview(false)}>{zh ? '返回标题' : 'TITLE'}</button> :
-          <button disabled={busy} data-testid="startup-exit-btn" onClick={() => setExit(true)}>{zh ? '离开' : 'EXIT'}</button>}
-      </nav>
+    window.addEventListener('keydown',key);
+    return ()=>window.removeEventListener('keydown',key);
+  },[enter]);
+  return <div className="startup-diorama-root" lang={lang} data-testid="startup-diorama"
+    data-phase={busy?'awakening':'warning'} data-interactive={interactivePreview}>
+    <Canvas dpr={[1, 1.5]} camera={{position:[0,0,6],fov:42}} frameloop={reducedMotion?'demand':'always'}>
+      <WindowScene reduced={reducedMotion} busy={busy}/>
+    </Canvas>
+    <main data-testid={interactivePreview?'startup-preview-bar':undefined}>
+      {!interactivePreview&&<h1>{zh?'更正部':<>THE<br/>CORRECTION<br/>DEPARTMENT</>}</h1>}
+      <button disabled={busy} data-testid="startup-enter-btn" onClick={enter}>{zh?'打卡上岗':'ENTER'}</button>
       <footer>
         <button disabled={busy} data-testid="startup-lang-toggle" onClick={onToggleLang}>
           <b aria-current={zh}>ZH</b> / <b aria-current={!zh}>EN</b>
         </button>
         <button disabled={busy} data-testid="startup-reduced-motion-toggle" aria-pressed={reducedMotion} onClick={onToggleReducedMotion}>
-          {reducedMotion ? '☒ ' : '☐ '}{zh ? '减弱动态效果' : 'REDUCED MOTION'}
+          {zh?'减弱动态':'REDUCED MOTION'} {reducedMotion?'●':'○'}
         </button>
       </footer>
     </main>
-    <GlassEngulfment3D active={closing} reducedMotion={reducedMotion} onComplete={onComplete} />
+    <GlassEngulfment3D active={busy} reducedMotion={reducedMotion} onComplete={onComplete}/>
   </div>;
 };

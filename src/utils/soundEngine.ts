@@ -8,6 +8,9 @@ const effects = {
   mint_tin: .11, coffee_sip: .12, key_click: .085, tape_clunk: .17,
 };
 type Effect = keyof typeof effects;
+type RainSpace = 'window' | 'muffled' | 'off';
+const rewards = ['reward_s1', 'reward_s2', 'reward_penance', 'reward_grace'] as const;
+type Reward = typeof rewards[number];
 
 class SoundEngine {
   private buffers = new Map<string, AudioBuffer>();
@@ -16,6 +19,10 @@ class SoundEngine {
   private mode: Ambience = 'silent';
   private level = 0;
   private ending = false;
+  private stage = 1;
+  private route: 'A' | 'B' | null = null;
+  private rainSpace: RainSpace = 'off';
+  private rain?: { space: RainSpace; source: AudioBufferSourceNode; gain: GainNode };
   private loop?: { mode: Ambience; source: AudioBufferSourceNode; gain: GainNode };
 
   constructor() {
@@ -28,6 +35,7 @@ class SoundEngine {
       if (!ctx) return;
       for (const type of events) window.removeEventListener(type, unlock, true);
       this.syncLoop();
+      for (const name of rewards) void this.load(ctx, 'sfx_' + name);
       for (const name of Object.keys(effects)) void this.load(ctx, 'sfx_' + name);
     };
     for (const type of events) window.addEventListener(type, unlock, true);
@@ -45,12 +53,13 @@ class SoundEngine {
       if (!response.ok) return;
       this.buffers.set(name, await ctx.decodeAudioData(await response.arrayBuffer()));
       if (name === 'bgm_' + this.mode) this.syncLoop();
+      if (name === 'amb_rain_' + this.rainSpace) this.syncRain(ctx);
     } catch {
       // Keep the procedural path available offline.
     }
   }
 
-  private sample(name: Effect) {
+  private sample(name: Effect | Reward) {
     const ctx = this.ctx;
     const buffer = this.buffers.get('sfx_' + name);
     if (!ctx || ctx.state !== 'running' || !buffer) return false;
@@ -58,8 +67,12 @@ class SoundEngine {
       const source = ctx.createBufferSource();
       const gain = ctx.createGain();
       source.buffer = buffer;
-      source.playbackRate.value = .96 + Math.random() * .08;
-      gain.gain.value = effects[name] * (.92 + Math.random() * .16);
+      if (name in effects) {
+        source.playbackRate.value = .96 + Math.random() * .08;
+        gain.gain.value = effects[name as Effect] * (.92 + Math.random() * .16);
+      } else {
+        gain.gain.value = .15;
+      }
       source.connect(gain).connect(ctx.destination);
       source.start();
       return true;
@@ -69,14 +82,61 @@ class SoundEngine {
   }
 
   public setStageAmbience(stage: number, route: 'A' | 'B' | null) {
-    this.ending = stage === 4;
     this.setAmbienceMode(stage === 1 ? 'routine' : stage === 2 ? 'irregular'
-      : route === 'B' ? 'grace' : 'penance');
+      : route === 'B' ? 'grace' : 'penance', stage, route);
   }
 
-  public setAmbienceMode(mode: Ambience) {
+  public setAmbienceMode(
+    mode: Ambience,
+    stage = mode === 'irregular' ? 2 : mode === 'grace' || mode === 'penance' ? 3 : 1,
+    route: 'A' | 'B' | null = mode === 'grace' ? 'B' : null,
+  ) {
+    this.stage = stage;
+    this.route = route;
+    this.ending = stage === 4;
     this.mode = mode;
+    this.rainSpace = mode === 'silent' ? 'off'
+      : mode === 'routine' || mode === 'irregular' ? 'muffled' : 'window';
     this.syncLoop();
+  }
+
+  public setRainSpace(space: RainSpace) {
+    this.rainSpace = space;
+    if (this.ctx) this.syncRain(this.ctx);
+  }
+
+  private syncRain(ctx: AudioContext) {
+    const space = this.ending && !this.level ? 'off' : this.rainSpace;
+    const old = this.rain;
+    if (old?.space === space) return;
+    const now = ctx.currentTime;
+    try {
+      if (space !== 'off') {
+        const name = 'amb_rain_' + space;
+        const buffer = this.buffers.get(name);
+        if (!buffer) {
+          void this.load(ctx, name);
+          return;
+        }
+        const source = ctx.createBufferSource();
+        const gain = ctx.createGain();
+        source.buffer = buffer;
+        source.loop = true;
+        gain.gain.value = 0;
+        gain.gain.setTargetAtTime(space === 'window' ? .105 : .078, now, .45);
+        source.connect(gain).connect(ctx.destination);
+        source.start();
+        this.rain = { space, source, gain };
+      } else {
+        this.rain = undefined;
+      }
+      if (old) {
+        old.gain.gain.setTargetAtTime(0, now, .45);
+        old.source.stop(now + 3.6);
+      }
+    } catch {
+      // Rain is optional and independent of music playback.
+    }
   }
 
   private syncLoop() {
@@ -117,6 +177,7 @@ class SoundEngine {
     } catch {
       // The room oscillator remains independent of the music bus.
     } finally {
+      this.syncRain(ctx);
       this.updateRoomTone();
     }
   }
@@ -683,12 +744,18 @@ class SoundEngine {
     }
   }
 
-  public playCreditChime() {
+  public playCreditChime(
+    stage = this.stage,
+    route: 'A' | 'B' | null = this.route,
+  ) {
+    const cue = stage <= 1 ? rewards[0] : stage === 2 ? rewards[1]
+      : route === 'B' ? rewards[3] : rewards[2];
+    if (this.sample(cue)) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
       const now = ctx.currentTime;
-      [660, 880].forEach((freq, idx) => {
+      [392, 523.25, 659.25, 784].forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'triangle';

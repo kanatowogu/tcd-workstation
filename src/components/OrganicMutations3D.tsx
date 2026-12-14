@@ -975,606 +975,267 @@ export function BloomingMugOverlay({ actStage, route }: StageProps) {
 
 type PaperSamplerRef = React.RefObject<DeskPaperSampler>;
 
-const obstacles: [number, number, number, number][] = [
-  [-0.55, -0.636, 0.55, -0.063], // CRT housing
-  [-0.92, -0.48, -0.62, -0.205], // lamp
-  [-0.84, -0.13, -0.60, 0.083], // lunchbox
-  [0.53, -0.53, 1.118, -0.015], // tape deck and calendar
-  [0.65, 0.14, 0.93, 0.41], // pneumatic intake
-  [0.674, -0.01, 0.889, 0.14], // tag holder
-  [0.865, 0.388, 1.062, 0.573], // mug and coaster
-  [0.664, 0.427, 0.817, 0.534], // Mint Tin
-  [-0.8, 0.16, -0.51, 0.40], // manual
+// Distances along closed tracks are in metres. The rounded ends keep a continuous
+// tangent even when the head has turned back and the tail is still advancing.
+type Track = { x: number; y: number; z: number; span: number; radius: number; yaw: number; size: number };
+function track([x,y,z]: Position, span: number, radius: number, size: number, yaw = 0): Track {
+  return { x,y,z,span,radius,size,yaw };
+}
+// DESK_TOP_Y is the paper interaction plane. The exposed slab is .725 + .035.
+// Stay outside the stitched backing (z <= .588), on flat stretches between fissures.
+const wood = DESK_TOP_Y - .008;
+const scurryTracks = [
+  track([-.722, wood, .478], .058, .023, 1),
+  track([-.36, wood, .619], .118, .007, .52),
+  track([.319, wood, .619], .115, .007, .52),
+  track(cabinet(-.136, 1.28, .146), .071, .029, .98, .08),
 ];
-
-function deskClear(x: number, z: number, radius: number) {
-  return x > -0.84 + radius && x < 1.12 - radius && z > -0.55 + radius && z < 0.65 - radius
-    && !obstacles.some(([x0, z0, x1, z1]) =>
-      x > x0 - radius && x < x1 + radius && z > z0 - radius && z < z1 + radius);
-}
-
-function deskInsectY(paper: PaperSamplerRef, x: number, z: number) {
-  return DESK_TOP_Y + 0.004 + (paper.current?.(x, z) ?? 0);
-}
-
-type CrawlerState = 'crawl' | 'pause' | 'antennae-twitch' | 'turn' | 'startle' | 'flee';
-type CrawlSurface = 'desk' | 'cabinet-top' | 'cabinet-side';
-interface Crawler {
-  x: number; z: number; direction: number; target: number; state: CrawlerState; cooldown: number;
-  phase: number; feelers: number; pace: number; size: number; side: number; bodyY: number;
-  surface: CrawlSurface; alerted: boolean; speed: number;
-}
-
-const crawlerSeeds: [number, number, CrawlSurface?, number?][] = [
-  [-.45, .17], [.46, .53], [.54, .12], [-.41, .56], [.16, .58], [-.24, .06],
-  [.23, .51], [.46, .32], [.17, .84, 'cabinet-side', 1], [.17, .61, 'cabinet-side', -1],
-  [-.34, .045], [.17, .234, 'cabinet-top'], [-.77, .59],
+const grubTracks = [
+  track([-.535, wood, .624], .065, .012, .91),
+  track([-.225, wood, .630], .042, .009, .84),
+  track([.198, wood, .625], .024, .012, .92),
+  track([-.602, wood, .477], .055, .014, 1.08, Math.PI / 2),
+  track(cabinet(-.076, 1.28, .249), .068, .014, 1, .08),
+  track(cabinet(.028, 1.28, .249), .043, .012, .88, .08),
+  // Lower rail top, in front of the pane, between the two left uprights.
+  track([-.69, 1.245, -.805], .094, .008, .76),
+  track([-.485, 1.245, -.805], .064, .008, .74),
 ];
-const cabinetYaw = .08;
-const cabinetCos = Math.cos(cabinetYaw), cabinetSin = Math.sin(cabinetYaw);
-const escapeAngles = [0, .55, -.55, 1.1, -1.1, Math.PI / 2, -Math.PI / 2, 2.3, -2.3, Math.PI];
+// Mug-local crown, clear of the two growths. Follow the ceramic curvature.
+const lipTracks = [track([0,.097,0], 0, .044, .65), track([0,.097,0], 0, .044, .62)];
 
-function crawlerClear(bug: Crawler, x: number, z: number) {
-  const margin = .034 * bug.size;
-  if (bug.surface === 'desk') return deskClear(x, z, margin + .012);
-  if (bug.surface === 'cabinet-side') return Math.abs(x) < .28 - margin && z > .1 && z < 1.23;
-  // The archive boxes and planter occupy the center. Leave a clear corridor around the front lip.
-  return Math.abs(x) < .25 - margin && Math.abs(z) < .28 - margin
-    && (z > .216 || (x < -.034 - margin && z > .068 + margin));
+function followTrack(path: Track, distance: number, point: THREE.Vector3) {
+  const { x,y,z,span,radius,yaw } = path;
+  const half = span + Math.PI * radius;
+  const s = THREE.MathUtils.euclideanModulo(distance, 2 * half);
+  const sign = s < half ? 1 : -1;
+  const d = s < half ? s : s - half;
+  const angle = Math.max(0, d - span) / radius;
+  const u = sign * (Math.min(d, span) - span / 2 + radius * Math.sin(angle));
+  const v = -sign * radius * Math.cos(angle);
+  point.set(x + u * Math.cos(yaw) + v * Math.sin(yaw), y, z - u * Math.sin(yaw) + v * Math.cos(yaw));
+  return yaw + sign * Math.PI / 2 - angle;
 }
 
-function placeCrawler(bug: Crawler, paper: PaperSamplerRef, position: THREE.Vector3, delta: number) {
-  if (bug.surface === 'desk') {
-    const surface = deskInsectY(paper, bug.x, bug.z);
-    bug.bodyY = Math.max(surface, damp(bug.bodyY, surface, 34, delta));
-    position.set(bug.x, bug.bodyY, bug.z);
-  } else {
-    const side = bug.surface === 'cabinet-side';
-    const x = side ? .254 * bug.side : bug.x;
-    const z = side ? bug.x : bug.z;
-    position.set(-1.15 + x * cabinetCos + z * cabinetSin, side ? bug.z : 1.284,
-      -.06 - x * cabinetSin + z * cabinetCos);
+// The paper sampler includes a 13 mm soft border. Cover the entire swept footprint
+// so a sheet placed across a lane occludes the animal before any part pokes through.
+function covered(paper: PaperSamplerRef | undefined, p: THREE.Vector3, reach: number) {
+  const sample = paper?.current;
+  if (!sample || p.y !== wood) return false;
+  const n = Math.ceil(reach / .012);
+  for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+    if (sample(p.x + reach * i / n, p.z + reach * j / n) > 0) return true;
   }
+  return false;
 }
 
-function fleeHeading(bug: Crawler, ray: THREE.Ray, point: THREE.Vector3,
-  normal: THREE.Vector3, plane: THREE.Plane, offset: THREE.Vector3) {
-  if (bug.surface === 'cabinet-side') normal.set(cabinetCos * bug.side, 0, -cabinetSin * bug.side);
-  else normal.set(0, 1, 0);
-  plane.setFromNormalAndCoplanarPoint(normal, point);
-  if (!ray.intersectPlane(plane, offset)) ray.closestPointToPoint(point, offset);
-  offset.subVectors(point, offset);
-  const alongZ = offset.x * cabinetSin + offset.z * cabinetCos;
-  const x = bug.surface === 'desk' ? offset.x : bug.surface === 'cabinet-side'
-    ? alongZ : offset.x * cabinetCos - offset.z * cabinetSin;
-  const z = bug.surface === 'desk' ? offset.z : bug.surface === 'cabinet-side' ? offset.y : alongZ;
-  return Math.hypot(x, z) > .001 ? Math.atan2(x, z) : bug.direction + Math.PI;
-}
-
-function paintChitin(ctx: CanvasRenderingContext2D) {
-  const amber = ctx.createLinearGradient(0, 0, 64, 0);
-  amber.addColorStop(0, '#d78d4da8');
-  amber.addColorStop(0.18, '#885037');
-  amber.addColorStop(0.51, '#5f382b');
-  amber.addColorStop(0.88, '#a76137');
-  amber.addColorStop(1, '#f2b066b0');
-  ctx.fillStyle = amber;
-  ctx.fillRect(0, 0, 64, 64);
-  paintGrain(ctx, 64, true);
-  for (let i = 0; i < 88; i++) {
-    ctx.fillStyle = i % 5 === 0 ? '#e5a27189' : '#28171569';
-    ctx.fillRect(i * 43 % 64, (i * 19 + i * i) % 64, 1 + i % 4, 1 + i % 3);
+// One vertex-coloured shell per instance. Local units are millimetres, head at +Z.
+function roachShell() {
+  const pieces: THREE.BufferGeometry[] = [];
+  function plate(color: string, center: Position, radii: Position, taper = 0, skew = 0) {
+    const g = new THREE.SphereGeometry(1, 12, 6);
+    const p = g.attributes.position;
+    const tint = new THREE.Color(color);
+    const colors = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const width = 1 + taper * z;
+      p.setXYZ(i, center[0] + x * radii[0] * width + skew * z,
+        center[1] + y * radii[1] * width, center[2] + z * radii[2]);
+      const shade = .52 + .48 * y + .42 * Math.abs(x) ** 5;
+      colors.set([tint.r * shade, tint.g * shade, tint.b * shade], i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    g.computeVertexNormals();
+    pieces.push(g);
   }
+  for (let j = 0; j < 6; j++) {
+    plate(j % 2 ? '#482117' : '#612e1b', [0,4.6,2-j*3], [7.6-.15*j*j,3.3-.18*j,3], .12);
+  }
+  plate('#351712', [0,5,12], [4.7,3.4,4.1], -.18);
+  for (const side of [-1,1]) {
+    plate('#180f0c', [side*3.5,6.3,13], [1.35,1.45,1.6]);
+    plate(side > 0 ? '#793921' : '#67301c', [side*3.42,7.1+side*.27,-5], [3.87,2.5,11.4], .24, side*.94);
+    plate('#a86130', [side*5.25,8.53,-4], [.22,.23,7.7], .16, side*1.13);
+    plate('#421c11', [side*2.7,4,-15], [.55,.6,3.2], .45, -side*.87);
+  }
+  plate('#a05a2c', [0,6.1,7.7], [7.45,2.5,5.6], -.21);
+  plate('#502217', [0,7,7.7], [7.14,4,5.5], -.21);
+  const shell = mergeGeometries(pieces)!;
+  pieces.forEach(g => g.dispose());
+  return shell;
 }
 
+const linksPerBug = 6 * 3 + 2 * 7;
 function Crawlers({ paper }: { paper: PaperSamplerRef }) {
-  const map = useCanvasTexture(64, paintChitin);
-  const shells = useRef<THREE.InstancedMesh>(null);
-  const legs = useRef<THREE.InstancedMesh>(null);
-  const color = useMemo(() => new THREE.Color(), []);
   const pointer = useEcosystemPointer();
-  const scratch = useMemo(() => ({
-    root: new THREE.Object3D(), part: new THREE.Object3D(), start: new THREE.Vector3(),
-    end: new THREE.Vector3(), joint: new THREE.Vector3(), direction: new THREE.Vector3(),
-    closest: new THREE.Vector3(), normal: new THREE.Vector3(), plane: new THREE.Plane(), matrix: new THREE.Matrix4(),
-  }), []);
-  const insects = useMemo(() => crawlerSeeds.map(([x, z, surface = 'desk', side = 0], i): Crawler => ({
-    x, z, surface, side, direction: i * 1.41, target: 0, state: 'crawl', cooldown: 1.3 + i * .37,
-    phase: i * 2, feelers: 0, pace: 0, size: .80 + i % 5 * .117, bodyY: DESK_TOP_Y + .004,
-    alerted: false, speed: 0,
+  const shells = useRef<THREE.InstancedMesh>(null);
+  const limbs = useRef<THREE.InstancedMesh>(null);
+  const geometry = useMemo(roachShell, []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  const bugs = useMemo(() => scurryTracks.map((path,i) => ({
+    path, distance: path.span * (.23 + i*.37), stride: i, time: i*1.91, panic: 0,
   })), []);
-  useEffect(() => {
-    const mesh = shells.current;
-    if (!mesh) return;
-    insects.forEach((_, i) => {
-      for (let body = 0; body < 8; body++) {
-        color.set(['#e9b88b', '#ba8257', '#da9f67', '#a97c60', '#e3c09b'][i % 5]);
-        if (body < 2) color.multiplyScalar(0.64);
-        mesh.setColorAt(i * 8 + body, color);
-      }
-    });
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }, [color, insects]);
-
-  useFrame(({ clock }, delta) => {
-    const shellMesh = shells.current;
-    const legMesh = legs.current;
-    if (!shellMesh || !legMesh) return;
-    const { root, part, start, end, joint, direction, closest, normal, plane, matrix } = scratch;
-    const t = clock.elapsedTime;
-    const dt = Math.min(delta, .045);
-    insects.forEach((bug, i) => {
-      placeCrawler(bug, paper, root.position, 0);
-      const near = pointerProximity(pointer, root.position, bug.alerted ? .122 : .10) > 0;
-      bug.cooldown -= dt;
-      if (near && !bug.alerted && bug.state !== 'flee' && bug.state !== 'startle') {
-        bug.state = 'startle';
-        bug.cooldown = .15 + i % 3 * .04;
-        bug.target = fleeHeading(bug, pointer.ray, root.position, normal, plane, closest);
-        bug.speed = 0;
-      } else if (bug.cooldown < 0) {
-        switch (bug.state) {
-          case 'startle':
-            bug.state = 'flee';
-            bug.cooldown = .46 + i % 4 * .04;
-            break;
-          case 'flee':
-          case 'turn':
-            bug.state = 'crawl';
-            bug.cooldown = 1.7 + 1.2 * Math.sin(i + t) ** 2;
-            break;
-          case 'crawl': bug.state = 'pause'; bug.cooldown = .23 + i % 3 * .15; break;
-          case 'pause': bug.state = 'antennae-twitch'; bug.cooldown = .62; break;
-          case 'antennae-twitch':
-            bug.state = 'turn';
-            bug.target = bug.direction + Math.sin(t * 1.6 + i * 4) * 1.84;
-            bug.cooldown = .46;
-            break;
-        }
-      }
-      bug.alerted = near;
-
-      const darting = bug.state === 'flee';
-      const moving = darting || bug.state === 'crawl';
-      const speed = moving ? (darting ? .35 : .045 + i % 4 * .009) : 0;
-      bug.speed = damp(bug.speed, speed, darting ? 20 : 12, dt);
-      let heading = bug.direction;
-      if (darting) {
-        // Try directions nearest the escape bearing first so obstacles deflect the scurry.
-        const step = Math.max(.007, bug.speed * dt);
-        for (const angle of escapeAngles) {
-          heading = bug.target + angle;
-          if (crawlerClear(bug, bug.x + step * Math.sin(heading), bug.z + step * Math.cos(heading))) break;
-        }
-        bug.direction = heading;
-      } else if (bug.state === 'turn') {
-        const error = Math.atan2(Math.sin(bug.target - heading), Math.cos(bug.target - heading));
-        bug.direction += clamp(error, -dt * 14, dt * 14);
-      }
-      const nextX = bug.x + Math.sin(heading) * bug.speed * dt;
-      const nextZ = bug.z + Math.cos(heading) * bug.speed * dt;
-      if (moving && crawlerClear(bug, nextX, nextZ)) {
-        bug.x = nextX;
-        bug.z = nextZ;
-      } else if (bug.state === 'crawl') {
-        bug.target = heading + Math.PI * (.65 + .25 * Math.sin(t + i));
-        bug.state = 'turn';
-        bug.cooldown = .37;
-      }
-      placeCrawler(bug, paper, root.position, dt);
-      bug.pace = damp(bug.pace, moving ? (darting ? 1 : .7) : .03, 15, dt);
-      bug.phase += dt * (darting ? 43 : 23) * bug.pace;
-      const startled = bug.state === 'startle';
-      bug.feelers = damp(bug.feelers, startled ? 1.85 : bug.state === 'antennae-twitch' ? 1 : .3, 22, dt);
-
-      root.rotation.set(0, 0, 0);
-      if (bug.surface === 'cabinet-side') {
-        root.rotateY(cabinetYaw);
-        root.rotateZ(-bug.side * Math.PI / 2);
-        root.rotateY(bug.side * (bug.direction - Math.PI / 2));
-      } else root.rotateY(bug.direction + (bug.surface === 'cabinet-top' ? cabinetYaw : 0));
-      root.scale.setScalar(bug.size);
+  const scratch = useMemo(() => {
+    const root = new THREE.Object3D(), part = new THREE.Object3D();
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), axis = new THREE.Vector3(0,1,0);
+    const dir = new THREE.Vector3();
+    function link(mesh: THREE.InstancedMesh, index: number, x: number, y: number, z: number, r: number) {
+      b.set(x,y,z);
+      dir.subVectors(b,a);
+      part.position.lerpVectors(a,b,.5);
+      part.scale.set(r,dir.length(),r);
+      part.quaternion.setFromUnitVectors(axis,dir.normalize());
+      part.updateMatrix();
+      mesh.setMatrixAt(index, part.matrix.premultiply(root.matrix));
+      a.copy(b);
+    }
+    return { root, a, link };
+  }, []);
+  useFrame((_, delta) => {
+    const bodies = shells.current, legs = limbs.current;
+    if (!bodies || !legs) return;
+    const dt = Math.min(delta,.05);
+    const { root, a, link } = scratch;
+    let count = 0, k = 0;
+    for (const bug of bugs) {
+      const { path } = bug;
+      const t = bug.time += dt;
+      followTrack(path,bug.distance,root.position);
+      bug.panic = damp(bug.panic, pointerProximity(pointer,root.position,.12) > 0 ? 1 : 0, 14,dt);
+      const burst = smoothstep(Math.sin(t*4.1 + .85*Math.sin(t*2.3)), -.08,.52);
+      const pace = Math.max(burst,bug.panic*1.55);
+      const step = dt * .174 * pace;
+      bug.distance += step * path.size;
+      bug.stride += step * TAU / .018;
+      const yaw = followTrack(path,bug.distance,root.position);
+      if (covered(paper,root.position,.043*path.size)) continue;
+      root.rotation.set(0,yaw,0);
+      root.scale.setScalar(.001*path.size);
       root.updateMatrix();
-
-      const setPart = (mesh: THREE.InstancedMesh, index: number) => {
-        part.updateMatrix();
-        mesh.setMatrixAt(index, matrix.multiplyMatrices(root.matrix, part.matrix));
-      };
-      for (let body = 0; body < 8; body++) {
-        const elytron = body >= 6;
-        const segment = body - 2;
-        const z = body === 0 ? 0.011 : body === 1 ? 0.004 : elytron ? -0.007 : -0.002 - segment * 0.0034;
-        const x = elytron ? (body === 6 ? -0.0034 : 0.0034) : 0;
-        part.position.set(x, elytron ? 0.008 : 0.006, z);
-        part.rotation.set(0, elytron ? x * 10 : 0, elytron ? x * 53 : 0);
-        part.scale.set(body === 0 ? 0.004 : elytron ? 0.0042 : 0.0076 - Math.max(0, segment) * 0.00067,
-          elytron ? 0.0036 : 0.0031, body < 2 ? 0.0051 : elytron ? 0.0123 : 0.0042);
-        setPart(shellMesh, i * 8 + body);
-      }
-      const limbSegment = (a: THREE.Vector3, b: THREE.Vector3, index: number, radius: number) => {
-        direction.subVectors(b, a);
-        const length = direction.length();
-        part.position.addVectors(a, b).multiplyScalar(0.5);
-        part.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, direction.multiplyScalar(1 / length));
-        part.scale.set(radius, length * 0.56, radius);
-        setPart(legMesh, i * 16 + index);
-      };
-      for (let limb = 0; limb < 8; limb++) {
-        const side = limb % 2 ? 1 : -1;
-        const row = Math.floor(limb / 2);
-        const antenna = row === 3;
-        const phase = bug.phase + (row + limb % 2) * Math.PI;
-        const step = Math.sin(phase) * 0.0046 * bug.pace;
-        const lift = Math.max(0, Math.cos(phase)) * 0.0034 * bug.pace;
-        const z = 0.009 - row * 0.008;
-        if (antenna) {
-          const twitch = Math.sin(t * (startled ? 51 : 28) + limb * 4 + i) * 0.0033 * bug.feelers;
-          start.set(side * 0.0026, 0.0084, 0.014);
-          joint.set(side * 0.006 + twitch, 0.013, 0.023);
-          end.set(side * 0.0095 + twitch * 2, 0.010 + twitch, 0.031);
-        } else {
-          start.set(side * 0.0053, 0.0065, z);
-          joint.set(side * 0.011, 0.007 + lift, z + step * 0.61);
-          end.set(side * 0.016, 0.0006 + lift, z + (1 - row) * 0.004 + step);
+      bodies.setMatrixAt(count++, root.matrix);
+      for (let side = -1; side <= 1; side += 2) {
+        for (let row = 0; row < 3; row++) {
+          const phase = bug.stride + (row + (side > 0 ? 1 : 0))*Math.PI;
+          const swing = Math.sin(phase)*4.5*Math.min(1,pace);
+          const lift = Math.max(0,Math.cos(phase))*3*Math.min(1,pace);
+          const z = 7-row*6;
+          a.set(side*4,4,z);
+          link(legs,k++,side*(9+row),6.3+lift*.42,z+3-row*2+swing*.5,.97);
+          link(legs,k++,side*(13+row),.47+lift,z+5-row*7+swing,.68);
+          link(legs,k++,side*(15+row),.26+lift,z+7-row*9+swing,.39);
         }
-        limbSegment(start, joint, limb * 2, antenna ? 0.00048 : 0.00095);
-        limbSegment(joint, end, limb * 2 + 1, antenna ? 0.00029 : 0.00059);
+        const flick = Math.sin(t*(8+side*2)) + .42*Math.sin(t*31+side*4);
+        a.set(side*2.5,6,14);
+        for (let j = 1; j <= 7; j++) {
+          const u = j/7;
+          link(legs,k++,side*(2.5+u*(7+u*(6+4*flick))),
+            6+6*Math.sin(u*2.89)+u*flick,14+22*u-2*u*u,.61-.36*u);
+        }
       }
-    });
-    shellMesh.instanceMatrix.needsUpdate = true;
-    legMesh.instanceMatrix.needsUpdate = true;
+    }
+    bodies.count = count;
+    legs.count = k;
+    bodies.instanceMatrix.needsUpdate = legs.instanceMatrix.needsUpdate = true;
   });
   return <>
-    <instancedMesh ref={shells} args={[undefined, undefined, insects.length * 8]} frustumCulled={false}
-      instanceMatrix-usage={THREE.DynamicDrawUsage} castShadow={false} raycast={noRaycast}>
-      <sphereGeometry args={[1, 9, 6]} />
-      <meshPhysicalMaterial map={map} roughness={0.36} clearcoat={0.4} clearcoatRoughness={0.29}
-        transparent opacity={0.94} alphaTest={0.25} flatShading={false} />
+    <instancedMesh ref={shells} args={[geometry,undefined,bugs.length]} frustumCulled={false}
+      instanceMatrix-usage={THREE.DynamicDrawUsage} raycast={noRaycast}>
+      <meshStandardMaterial vertexColors roughness={.24} metalness={.12} flatShading />
     </instancedMesh>
-    <instancedMesh ref={legs} args={[undefined, undefined, insects.length * 16]} frustumCulled={false}
-      instanceMatrix-usage={THREE.DynamicDrawUsage} castShadow={false} raycast={noRaycast}>
-      <sphereGeometry args={[1, 5, 4]} />
-      <meshStandardMaterial color="#73432c" roughness={0.40} flatShading={false} />
+    <instancedMesh ref={limbs} args={[undefined,undefined,bugs.length*linksPerBug]} frustumCulled={false}
+      instanceMatrix-usage={THREE.DynamicDrawUsage} raycast={noRaycast}>
+      <cylinderGeometry args={[.66,1,1,5]} />
+      <meshStandardMaterial color="#482015" roughness={.32} flatShading />
     </instancedMesh>
   </>;
 }
 
-interface MaggotSpec {
-  anchor: Position;
-  heading: number;
-  scale: number;
-  burrowPitch: number;
-  wall: boolean;
-  pauseDur: number;
-  strideDur: number;
-  phaseOffset: number;
-}
-
-// 3 natural writhing clusters: desk-left fascia seam (5), paper-edge margin (4), cabinet plinth crevice (3)
-const MAGGOT_CLUSTERS: MaggotSpec[] = [
-  // Cluster 1: Desk-left fascia seam (tightly clumped, overlapping angles, 1 burrowing into seam)
-  { anchor: [-0.39, 0, 0.43], heading: 0.35, scale: 1.12, burrowPitch: 0, wall: false, pauseDur: 0.45, strideDur: 1.55, phaseOffset: 0.0 },
-  { anchor: [-0.36, 0, 0.45], heading: 1.82, scale: 0.96, burrowPitch: 0, wall: false, pauseDur: 0.78, strideDur: 1.75, phaseOffset: 1.1 },
-  { anchor: [-0.42, 0, 0.41], heading: -0.65, scale: 1.05, burrowPitch: 0.22, wall: false, pauseDur: 0.62, strideDur: 1.65, phaseOffset: 2.3 },
-  { anchor: [-0.35, 0, 0.40], heading: 2.65, scale: 0.92, burrowPitch: 0, wall: false, pauseDur: 0.95, strideDur: 1.9, phaseOffset: 3.4 },
-  { anchor: [-0.45, 0, 0.38], heading: 0.92, scale: 1.16, burrowPitch: 0.18, wall: false, pauseDur: 0.38, strideDur: 1.48, phaseOffset: 4.7 },
-
-  // Cluster 2: Paper-edge margin (1-2 burrowing partially under the paper edge)
-  { anchor: [0.16, 0, 0.49], heading: -1.15, scale: 1.08, burrowPitch: 0.24, wall: false, pauseDur: 0.55, strideDur: 1.62, phaseOffset: 0.6 },
-  { anchor: [0.21, 0, 0.51], heading: 0.48, scale: 1.14, burrowPitch: 0, wall: false, pauseDur: 0.86, strideDur: 1.82, phaseOffset: 1.9 },
-  { anchor: [0.19, 0, 0.46], heading: 2.34, scale: 0.94, burrowPitch: 0.16, wall: false, pauseDur: 0.42, strideDur: 1.52, phaseOffset: 3.1 },
-  { anchor: [0.26, 0, 0.48], heading: -2.25, scale: 1.02, burrowPitch: 0, wall: false, pauseDur: 1.05, strideDur: 1.95, phaseOffset: 4.2 },
-
-  // Cluster 3: Cabinet plinth crevice
-  { anchor: cabinet(-0.15, 0.032, 0.283), heading: 0.15, scale: 1.08, burrowPitch: 0, wall: true, pauseDur: 0.66, strideDur: 1.7, phaseOffset: 0.9 },
-  { anchor: cabinet(-0.11, 0.037, 0.283), heading: -0.45, scale: 0.95, burrowPitch: 0.14, wall: true, pauseDur: 0.92, strideDur: 1.88, phaseOffset: 2.7 },
-  { anchor: cabinet(0.08, 0.038, 0.283), heading: 0.32, scale: 1.12, burrowPitch: 0, wall: true, pauseDur: 0.52, strideDur: 1.6, phaseOffset: 4.1 },
-];
-
-const MAGGOT_RINGS = 12;
-const MAGGOT_SIDES = 8;
-const MAGGOT_LEN = 0.032; // slightly larger than real life so clearly legible at 1280x720
-const MAGGOT_RADIUS = 0.0050; // ~3.2:1 stubby plump ratio (32mm length : 10mm diameter)
-
-function createMaggotTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d')!;
-  // V = 0 is blunt posterior, V = 1 is pointed anterior head (top in canvas y=0)
-  const grad = ctx.createLinearGradient(0, 0, 0, 64);
-  grad.addColorStop(0.0, '#f0e2be'); // pale anterior
-  grad.addColorStop(0.35, '#efe0b8'); // creamy ivory
-  grad.addColorStop(0.75, '#e2ca96'); // pale yellow translucent mid-posterior
-  grad.addColorStop(1.0, '#d2b47c'); // slightly warmer blunt posterior
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 64, 64);
-
-  // Subtle translucent dorsal gut hint + soft annular creases
-  for (let r = 1; r < 11; r++) {
-    const y = Math.round((r / 11) * 64);
-    ctx.fillStyle = 'rgba(155, 126, 78, 0.22)';
-    ctx.fillRect(0, y, 64, 1);
-    ctx.fillStyle = 'rgba(255, 248, 224, 0.16)';
-    ctx.fillRect(0, y + 1, 64, 1);
+const sides = 10;
+const slices = 32; // four samples per fleshy ring
+const verticesPerGrub = (slices+1)*sides;
+function larvalSkin(count: number) {
+  const geometry = new THREE.BufferGeometry();
+  const vertices = count*verticesPerGrub;
+  const colors = new Float32Array(vertices*3);
+  const index: number[] = [];
+  const tint = new THREE.Color();
+  for (let i = 0; i < vertices; i++) {
+    const j = Math.floor((i % verticesPerGrub)/sides);
+    const k = i % sides;
+    const seam = j % 4 === 0;
+    tint.set(j >= 31 ? '#371713' : j === 30 ? '#995639' : seam ? '#c29b71' : '#fff0ca');
+    tint.multiplyScalar(.82+.18*Math.cos(TAU*k/sides)).toArray(colors,i*3);
+    if (j === slices) continue;
+    const next = k === sides-1 ? i-k : i+1;
+    index.push(i,next,i+sides,next,next+sides,i+sides);
   }
-  // Tiny dark anterior mouth-hook tip at V -> 1 (y = 0..4)
-  ctx.fillStyle = '#2d2218';
-  ctx.fillRect(0, 0, 64, 4);
-  ctx.fillStyle = '#5c4632';
-  ctx.fillRect(0, 4, 64, 2);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-interface MaggotTemplate {
-  baseGeometry: THREE.LatheGeometry;
-  baseU: Float32Array;
-  baseAngle: Float32Array;
-  baseRadius: Float32Array;
-}
-
-function buildMaggotTemplate(): MaggotTemplate {
-  // Continuous low-poly smooth-shaded LatheGeometry profile:
-  // u = 0: blunt truncated posterior; u = 1: pointed/tapered anterior head
-  const pts: THREE.Vector2[] = [];
-  for (let i = 0; i <= MAGGOT_RINGS; i++) {
-    const u = i / MAGGOT_RINGS;
-    let profile: number;
-    if (i === 0) {
-      profile = 0.08; // blunt truncated posterior cap center
-    } else if (i === 1) {
-      profile = 0.84; // broad truncated posterior shoulder
-    } else if (i === MAGGOT_RINGS) {
-      profile = 0.04; // pointed anterior mouth-hook tip
-    } else {
-      // Plump rear/mid tapering cleanly to pointed anterior
-      const taper = Math.pow(1 - Math.pow(u, 1.85), 0.52);
-      const fullness = 0.82 + 0.24 * Math.sin(u * Math.PI);
-      // Soft shallow annular creases baked into radius profile (NOT separate balls!)
-      const crease = 1 - 0.055 * (1 - Math.cos(u * 10 * Math.PI * 2));
-      profile = taper * fullness * crease;
-    }
-    const r = Math.max(0.0002, MAGGOT_RADIUS * profile);
-    const y = (u - 0.5) * MAGGOT_LEN;
-    pts.push(new THREE.Vector2(r, y));
+  geometry.setIndex(index);
+  geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  for (const name of ['position','normal']) {
+    geometry.setAttribute(name,new THREE.BufferAttribute(new Float32Array(vertices*3),3).setUsage(THREE.DynamicDrawUsage));
   }
-
-  const geo = new THREE.LatheGeometry(pts, MAGGOT_SIDES);
-  // Rotate so length axis lies along +Z (posterior at -L/2, anterior head at +L/2)
-  geo.rotateX(Math.PI / 2);
-  geo.computeVertexNormals();
-
-  const pos = geo.attributes.position;
-  const count = pos.count;
-  const baseU = new Float32Array(count);
-  const baseAngle = new Float32Array(count);
-  const baseRadius = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
-    const vx = pos.getX(i);
-    const vy = pos.getY(i);
-    const vz = pos.getZ(i);
-    baseU[i] = clamp(vz / MAGGOT_LEN + 0.5, 0, 1);
-    baseAngle[i] = Math.atan2(vy, vx);
-    baseRadius[i] = Math.hypot(vx, vy);
-  }
-  return { baseGeometry: geo, baseU, baseAngle, baseRadius };
+  return geometry;
 }
 
 function Maggots({ rim = false, paper }: { rim?: boolean; paper?: PaperSamplerRef }) {
   const pointer = useEcosystemPointer();
-  const groupRef = useRef<THREE.Group>(null);
-  const meshRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const center = useMemo(() => new THREE.Vector3(), []);
-
-  const specs = useMemo<MaggotSpec[]>(() => {
-    if (rim) {
-      return [
-        { anchor: [0, 0.092, 0], heading: 0.4, scale: 0.72, burrowPitch: 0, wall: false, pauseDur: 0.55, strideDur: 1.6, phaseOffset: 0.2 },
-        { anchor: [0, 0.092, 0], heading: 3.1, scale: 0.68, burrowPitch: 0, wall: false, pauseDur: 0.85, strideDur: 1.85, phaseOffset: 2.4 },
-      ];
-    }
-    return MAGGOT_CLUSTERS;
-  }, [rim]);
-
-  const { template, geometries, material } = useMemo(() => {
-    const tpl = buildMaggotTemplate();
-    const geos = specs.map(() => tpl.baseGeometry.clone());
-    const tex = createMaggotTexture();
-    const mat = new THREE.MeshPhysicalMaterial({
-      map: tex,
-      color: '#f5e8c8',
-      roughness: 0.24,
-      metalness: 0.02,
-      clearcoat: 0.52,
-      clearcoatRoughness: 0.2,
-      sheen: 0.35,
-      sheenColor: new THREE.Color('#fff1cc'),
-      transparent: true,
-      opacity: 0.94,
-      flatShading: false,
-    });
-    return { template: tpl, geometries: geos, material: mat };
-  }, [specs]);
-
-  useEffect(() => () => {
-    template.baseGeometry.dispose();
-    geometries.forEach((g) => g.dispose());
-    material.map?.dispose();
-    material.dispose();
-  }, [template, geometries, material]);
-
-  const motions = useMemo(() => specs.map((s) => ({
-    clock: s.phaseOffset,
-    travel: 0,
-    curl: 0,
-    roll: 0,
-    twitchTimer: 0.8 + (s.phaseOffset % 1.7),
-    twitchPulse: 0,
-  })), [specs]);
-
+  const group = useRef<THREE.Group>(null);
+  const motions = useMemo(() => (rim ? lipTracks : grubTracks).map((path,i) => ({
+    path, phase: i*2.39, speed: 5.7+(i*1.71)%2.5, travel: path.span*(.25+i*.32),
+    center: new THREE.Vector3(),
+  })), [rim]);
+  const skin = useMemo(() => larvalSkin(motions.length), [motions]);
+  const point = useMemo(() => new THREE.Vector3(), []);
+  useEffect(() => () => skin.dispose(), [skin]);
   useFrame((_, delta) => {
-    const dt = Math.min(delta, 0.05);
-    const parent = groupRef.current;
-    if (rim && parent) parent.updateWorldMatrix(true, false);
-
-    const { baseU, baseAngle, baseRadius } = template;
-
-    for (let i = 0; i < specs.length; i++) {
-      const mesh = meshRefs.current[i];
-      if (!mesh) continue;
-      const spec = specs[i];
-      const motion = motions[i];
-
-      const cycleLen = spec.strideDur + spec.pauseDur;
-      motion.clock += dt * (1 - 0.82 * motion.curl);
-      const inCycle = motion.clock % cycleLen;
-      const strideT = inCycle < spec.strideDur ? inCycle / spec.strideDur : 1;
-      const isPaused = inCycle >= spec.strideDur;
-
-      // Occasional irregular micro-twitch / slight roll during pauses
-      motion.twitchTimer -= dt;
-      if (motion.twitchTimer <= 0) {
-        motion.twitchPulse = 1;
-        motion.twitchTimer = 1.1 + ((i * 0.73 + motion.clock * 0.31) % 2.4);
-      }
-      motion.twitchPulse = damp(motion.twitchPulse, 0, 14, dt);
-
-      // Beat 3 (0.65 -> 0.88): posterior drags forward, advancing bounded travel along heading
-      if (!isPaused && strideT > 0.62 && strideT < 0.92 && motion.curl < 0.25) {
-        motion.travel += dt * 0.011;
-      }
-      const crawlOffset = Math.sin(motion.travel * 14 + spec.phaseOffset) * 0.016;
-      const heading = spec.heading + Math.sin(motion.travel * 5 + i) * 0.14;
-      const [ax, ay, az] = spec.anchor;
-      const wx = ax + Math.sin(heading) * crawlOffset;
-      const wz = az + Math.cos(heading) * crawlOffset;
-
-      if (rim && parent) {
-        const a = spec.heading + motion.travel * 0.45;
-        center.set(Math.cos(a) * 0.044, 0.092, Math.sin(a) * 0.044).applyMatrix4(parent.matrixWorld);
-      } else if (spec.wall) {
-        center.set(wx, ay + Math.cos(heading) * crawlOffset * 0.4, az);
-      } else {
-        const baseY = paper ? deskInsectY(paper, wx, wz) : DESK_TOP_Y + 0.004;
-        center.set(wx, baseY, wz);
-      }
-
-      const near = pointerProximity(pointer, center, 0.082);
-      motion.curl = damp(motion.curl, near > 0 ? 0.6 + 0.4 * near : 0, near > 0 ? 22 : 2.0, dt);
-
-      // Position & orient whole continuous larva
-      if (rim) {
-        const a = spec.heading + motion.travel * 0.45;
-        mesh.position.set(Math.cos(a) * 0.044, 0.092 + 0.0022, Math.sin(a) * 0.044);
-        mesh.rotation.set(0, -a, motion.roll);
-      } else if (spec.wall) {
-        mesh.position.set(wx, ay + Math.sin(motion.travel * 6 + i) * 0.004, az + 0.0036);
-        mesh.rotation.set(-0.08 + spec.burrowPitch, 0.08, heading * 0.35 + motion.roll);
-      } else {
-        const groundY = (paper ? deskInsectY(paper, wx, wz) : DESK_TOP_Y + 0.004) + MAGGOT_RADIUS * spec.scale * 0.68;
-        mesh.position.set(wx, groundY - spec.burrowPitch * 0.005, wz);
-        motion.roll = damp(
-          motion.roll,
-          motion.twitchPulse * (i % 2 === 0 ? 0.38 : -0.38) + motion.curl * 0.25,
-          12,
-          dt
-        );
-        mesh.rotation.set(spec.burrowPitch, heading, motion.roll);
-      }
-      mesh.scale.setScalar(spec.scale);
-
-      // 4-Beat Longitudinal Peristaltic Vertex Deformation (ZERO sinusoidal snake wiggle!)
-      const geo = geometries[i];
-      const pos = geo.attributes.position;
-      const vCount = pos.count;
-
-      // Beat 1 (0..0.28): anterior stretches forward & probes slightly
-      const probeEnv = !isPaused && strideT < 0.34 ? Math.sin((strideT / 0.34) * Math.PI) : 0;
-      // Beat 2 (0.24..0.72): compression wave travels front (u=0.92) -> back (u=0.12)
-      const waveActive = !isPaused && strideT >= 0.2 && strideT <= 0.78;
-      const waveT = waveActive ? (strideT - 0.2) / 0.58 : 0;
-      const waveCenter = 0.92 - waveT * 0.80;
-      const waveStrength = waveActive ? Math.sin(waveT * Math.PI) : 0;
-      // Beat 3 (0.62..0.92): posterior contracts forward along travel axis
-      const rearDrag = !isPaused && strideT >= 0.6 && strideT <= 0.94
-        ? Math.sin(((strideT - 0.6) / 0.34) * Math.PI)
-        : 0;
-
-      const curlAmt = motion.curl;
-      const twitch = motion.twitchPulse * 0.0022;
-
-      for (let v = 0; v < vCount; v++) {
-        const u = baseU[v];
-        const ang = baseAngle[v];
-        const r0 = baseRadius[v];
-
-        // Longitudinal peristaltic compression/extension along Z
-        const distToWave = u - waveCenter;
-        const waveBell = Math.exp(-(distToWave * distToWave) / 0.032) * waveStrength;
-
-        let z = (u - 0.5) * MAGGOT_LEN;
-        // Anterior extension during Beat 1
-        z += probeEnv * Math.pow(u, 2.2) * MAGGOT_LEN * 0.24;
-        // Posterior pull-up during Beat 3
-        z += rearDrag * Math.pow(1 - u, 2.0) * MAGGOT_LEN * 0.20;
-        // Local axial bunching around compression wave
-        z -= distToWave * waveBell * MAGGOT_LEN * 0.14;
-
-        // Radius thickens under the peristaltic compression wave, thins slightly when stretching
-        const radScale = 1 + waveBell * 0.26 - probeEnv * Math.pow(u, 2) * 0.12;
-        const r = r0 * radScale;
-
-        let x = Math.cos(ang) * r;
-        let y = Math.sin(ang) * r;
-
-        // Subtle mid-body vertical arch as compression wave passes
-        y += waveBell * 0.0024 * Math.sin(u * Math.PI);
-        // Subtle anterior probe lift/sniff during Beat 1
-        y += probeEnv * Math.pow(u, 2.6) * 0.0018;
-        x += (probeEnv * Math.sin(motion.clock * 5 + i) * 0.0015 + twitch) * Math.pow(u, 2.4);
-
-        // Cursor-flinch protective C-curl (tight horizontal arc)
-        if (curlAmt > 0.005) {
-          const arcAngle = (u - 0.5) * curlAmt * 3.1;
-          const arcR = MAGGOT_LEN / Math.max(0.5, curlAmt * 3.2);
-          const curledZ = Math.sin(arcAngle) * arcR;
-          const curledX = (1 - Math.cos(arcAngle)) * arcR * (i % 2 === 0 ? 1 : -1);
-          z = THREE.MathUtils.lerp(z, curledZ, curlAmt * 0.85);
-          x += curledX * curlAmt * 0.72;
-          y += (1 - Math.cos(arcAngle)) * 0.0022 * curlAmt;
+    const dt = Math.min(delta,.05);
+    const pos = skin.attributes.position;
+    if (rim) group.current?.updateWorldMatrix(true,false);
+    let vertex = 0;
+    for (let i = 0; i < motions.length; i++) {
+      const m = motions[i];
+      const { path, center } = m;
+      const size = path.size;
+      const near = pointerProximity(pointer,center,.085);
+      const phase = m.phase += dt*m.speed*(1+.55*near);
+      // Propulsion peaks as the compression wave reaches the anterior.
+      m.travel += dt*size*(.014+.011*Math.sin(phase-4.9))*(1+near*.45);
+      // Two short free arcs on the mug, away from the lip tendons.
+      const distance = rim ? path.radius*((i ? .68 : 4.41)+.16*Math.sin(m.travel*48)) : m.travel;
+      followTrack(path,distance,center);
+      if (rim && group.current) center.applyMatrix4(group.current.matrixWorld);
+      if (covered(paper,center,.024*size)) continue;
+      for (let j = 0; j <= slices; j++) {
+        const u = j/slices;
+        const wave = phase - j*.25*.7;
+        // The derivative of the axial offset is negative where the girth swells.
+        const axial = .036*(u-.5) - .0021*Math.cos(wave);
+        const yaw = followTrack(path,distance+axial*size,point);
+        const fold = 1-.16*(.5+.5*Math.cos(j*Math.PI/2))**2;
+        const profile = Math.sqrt(smoothstep(u,0,.13))*(1-.36*u*u-.42*smoothstep(u,.81,.97));
+        const radius = j === slices ? 0 : .0056*size*profile*fold*(1+.194*Math.sin(wave));
+        const height = radius*.91;
+        const hook = .0016*size*smoothstep(u,.86,.96)*(1-smoothstep(u,.96,1));
+        const cos = Math.cos(yaw), sin = Math.sin(yaw);
+        for (let k = 0; k < sides; k++) {
+          const angle = k*TAU/sides;
+          const lateral = -Math.sin(angle)*radius;
+          pos.setXYZ(vertex++,point.x+lateral*cos,point.y+height*(1+Math.cos(angle))+hook,point.z-lateral*sin);
         }
-
-        pos.setXYZ(v, x, y, z);
       }
-      pos.needsUpdate = true;
-      geo.computeVertexNormals();
     }
+    // Compact visible animals into the front of the shared buffer.
+    skin.setDrawRange(0,vertex/verticesPerGrub*slices*sides*6);
+    pos.needsUpdate = true;
+    skin.computeVertexNormals();
   });
-
-  return (
-    <group ref={groupRef}>
-      {specs.map((_, i) => (
-        <mesh
-          key={i}
-          ref={(el) => {
-            meshRefs.current[i] = el;
-          }}
-          geometry={geometries[i]}
-          material={material}
-          frustumCulled={false}
-          castShadow={false}
-          raycast={noRaycast}
-        />
-      ))}
-    </group>
-  );
+  return <group ref={group}>
+    <mesh geometry={skin} frustumCulled={false} raycast={noRaycast}>
+      <meshPhysicalMaterial vertexColors roughness={.28} clearcoat={.24} clearcoatRoughness={.2}
+        sheen={.27} sheenColor="#ffe1ab" transparent opacity={.94} />
+    </mesh>
+  </group>;
 }
 
 const butterflyRoutes: Position[][] = [

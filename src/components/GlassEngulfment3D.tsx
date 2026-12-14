@@ -36,7 +36,7 @@ export const GlassEngulfment3D: React.FC<GlassEngulfment3DProps> = ({
   return (
     <div className="tcd-shutter" data-testid="glass-engulfment-overlay" aria-hidden
       data-variant={variant} style={{ animationDuration: duration + 'ms' }}>
-      {!reducedMotion && <><i /><i /></>}
+      {!reducedMotion && <>{Array.from({length:12},(_,i)=><i key={i} style={{rotate: i*30+"deg", animationDelay: (i%3)*32+"ms"}} />)}</>}
     </div>
   );
 };

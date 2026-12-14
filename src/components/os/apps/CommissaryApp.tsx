@@ -11,6 +11,26 @@ interface CommissaryAppProps {
   onPurchaseItem: (itemId: ConsumableItemId, cost: number) => void;
 }
 
+export const CommissaryContext = React.createContext<{
+  route: 'A' | 'B' | null;
+  saddleOccupied: boolean;
+}>({ route: null, saddleOccupied: false });
+
+const descriptions = {
+  item_biscuits: {
+    zh: ['牛奶夹心威化，随午茶供应。','本批次压了两道封口，内层标的是昨天。','夹心已经干裂，揭开纸包时请接好碎屑。','刚出炉的那一盒。有人替你捂了一路。'],
+    en: ['Milk wafers for the afternoon tea break.','Double seal on this batch. The inner stamp reads yesterday.','The filling has cracked. Open over a plate to catch the crumbs.','Fresh from the oven. Someone kept them warm all the way here.'],
+  },
+  item_mints: {
+    zh: ['海风薄荷糖，饭后含一粒。','本批次净重无误，摇起来却多响一声。','糖衣受潮，粘在铁盒底部。请用勺柄撬开。','含到最后一粒，连呼出的气都是暖甜的。'],
+    en: ['Sea Breeze mints. Take one after lunch.','This batch weighs in correctly but rattles once too often.','Damp sugar has set against the tin. Pry loose with a spoon handle.','By the last mint, even your breath will be warm and sweet.'],
+  },
+  item_coffee: {
+    zh: ['罐装黑咖啡，开罐即饮。','本批次已冷藏一夜，罐底仍有余温。','陈咖啡，表面结了一层薄膜。搅散后饮用。','温度刚好，糖也照你的习惯加了。'],
+    en: ['Canned black coffee. Ready to drink.','Chilled overnight. The base of each can is still warm.','Stale brew. Stir the skin back in before drinking.','Just warm enough. We remembered how much sugar you take.'],
+  },
+};
+
 interface CatalogItem {
   id: ConsumableItemId;
   cost: number;
@@ -21,19 +41,19 @@ interface CatalogItem {
 const COMMISSARY_CATALOG: CatalogItem[] = [
   {
     id: 'item_biscuits',
-    cost: 3,
+    cost: 8,
     qtyZh: '1 盒（10 块）',
     qtyEn: '1 pack (10 pcs)',
   },
   {
     id: 'item_mints',
-    cost: 1,
+    cost: 10,
     qtyZh: '1 排（3 粒）',
     qtyEn: '1 strip (3 pcs)',
   },
   {
     id: 'item_coffee',
-    cost: 1,
+    cost: 6,
     qtyZh: '1 罐',
     qtyEn: '1 can',
   },
@@ -46,7 +66,9 @@ export const CommissaryApp: React.FC<CommissaryAppProps> = ({
   activeChuteOp,
   onPurchaseItem,
 }) => {
-  const isBusy = activeChuteOp !== null;
+  const { route, saddleOccupied } = React.useContext(CommissaryContext);
+  const isBusy = activeChuteOp !== null || saddleOccupied || actStage === 4;
+  const copyIndex = actStage === 1 ? 0 : actStage === 2 ? 1 : route === 'B' ? 3 : 2;
   const { snacks } = getCampaignScript(lang);
 
   return (
@@ -60,8 +82,8 @@ export const CommissaryApp: React.FC<CommissaryAppProps> = ({
           </div>
           <div className="os-commissary-sub">
             {lang === 'zh'
-              ? '签领后经右侧气动管道直达工位'
-              : 'Orders arrive via the pneumatic chute in ~2 seconds.'}
+              ? '请先回收鞍座上的空筒。到货后点按传送筒取货。'
+              : 'Return the empty capsule before ordering. Click the arriving capsule to unpack.'}
           </div>
         </div>
         <div className="os-credits-badge" data-testid="commissary-credits">
@@ -76,8 +98,8 @@ export const CommissaryApp: React.FC<CommissaryAppProps> = ({
       {activeChuteOp?.kind === 'delivery' && (
         <div className="os-commissary-status" data-testid="commissary-delivering">
           {lang === 'zh'
-            ? '气动管道正在传输物品，请稍候…'
-            : 'Pneumatic chute delivering your order...'}
+            ? '待传送筒落稳后，点按取货。'
+            : 'Click the capsule once it settles on the saddle.'}
         </div>
       )}
 
@@ -94,7 +116,7 @@ export const CommissaryApp: React.FC<CommissaryAppProps> = ({
                   </span>
                 </div>
                 <div className="os-commissary-desc">
-                  {snacks[item.id][actStage === 1 ? 'stage1Desc' : actStage === 2 ? 'stage2Desc' : 'stage3TruthDesc']}
+                  {descriptions[item.id][lang][copyIndex]}
                 </div>
               </div>
               <div className="os-commissary-buy">
@@ -113,7 +135,7 @@ export const CommissaryApp: React.FC<CommissaryAppProps> = ({
                 >
                   {isBusy
                     ? lang === 'zh'
-                      ? '配送中'
+                      ? '管道占用'
                       : 'BUSY'
                     : canAfford
                     ? lang === 'zh'

@@ -1,127 +1,47 @@
 ﻿.startup-diorama-root {
-  position: fixed;
-  inset: 0;
-  z-index: 9500;
-  isolation: isolate;
-  overflow: auto;
-  background: #080d0c;
-  color: #eee8d6;
-  font: 14px/1.5 "Courier New", monospace;
-  display: flex;
-  align-items: safe center;
-}
-.alcove-view, .alcove-view::after {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-}
-.alcove-view::after {
-  content: "";
-  z-index: 1;
-  pointer-events: none;
-  background:
-    repeating-linear-gradient(#0001 0 1px,transparent 1px 4px),
-    radial-gradient(ellipse at 67% 46%,transparent 22%,#050908a6 78%,#030605ee),
-    linear-gradient(90deg,#060b0af5,#070e0dc9 32%,transparent 59%);
+  position:fixed; inset:0; z-index:9500; background:#040809; color:#eee6d4;
 }
 .startup-diorama-root main {
-  margin: 5vh 0 5vh 7vw;
-  width: 40vw;
-  transition: opacity 180ms;
-}
-.startup-diorama-root[data-phase="awakening"] main { opacity: 0; pointer-events: none; }
-.alcove-id {
-  border-left: 8px solid;
-  padding-left: 12px;
-  color: #efb965;
-  font-weight: bold;
-  font-size: clamp(11px,1vw,16px);
-  letter-spacing: .12em;
+  position:absolute; inset:0; padding-left:14vw; display:flex; flex-direction:column;
+  align-items:flex-start; justify-content:center;
+  background:radial-gradient(ellipse at 57% 48%,transparent 36%,#0105089e 84%,#010303ef),
+    linear-gradient(90deg,#020607a8,#02060788 33%,transparent 62%);
 }
 .startup-diorama-root h1 {
-  color: inherit;
-  font: 1000 min(5.1vw,10vh)/.95 "Arial Black", Arial, sans-serif;
-  letter-spacing: -.055em;
-  margin: 4vh 0;
-  text-shadow: 4px 4px #080b09;
+  margin:0 0 6vh; font:400 min(8vw,16vh)/1.1 'Songti SC',SimSun,serif;
+  letter-spacing:.22em; text-shadow:0 3px 22px black;
 }
-.startup-diorama-root[lang="zh"] h1 {
-  font: 900 min(11.4vw,21vh)/1.12 "Microsoft YaHei", sans-serif;
-  letter-spacing: .04em;
+.startup-diorama-root:lang(en) h1 { font:400 min(4.1vw,9vh)/1.05 Georgia,serif; letter-spacing:.035em }
+.startup-diorama-root button,.prologue-root .prologue-skip-btn {
+  background:none; box-shadow:none; border:0; padding:12px 0; color:inherit; cursor:pointer;
+  font:400 clamp(15px,1.35vw,26px) Georgia,SimSun,serif; letter-spacing:.26em;
+  text-shadow:0 1px 6px #000; opacity:.82;
 }
-.startup-diorama-root p {
-  font: 14px/1.6 Arial,sans-serif;
-  color: #cccabc;
-  max-width: 37ch;
-  margin: 0 0 4vh;
+.startup-diorama-root footer { position:absolute; bottom:2%; right:4%; display:flex; gap:2vw }
+.startup-diorama-root footer button { font:12px Arial,sans-serif; letter-spacing:.1em }
+.startup-diorama-root b[aria-current=false] { opacity:.52; font-weight:400 }
+.startup-diorama-root button:is(:hover,:focus-visible) { opacity:1; color:#fff2cd; text-shadow:0 0 12px #fbb65d }
+@media (orientation:portrait) {
+  .startup-diorama-root main { padding-left:12vw }
+  .startup-diorama-root h1 { font-size:12vw }
+  .startup-diorama-root:lang(en) h1 { font-size:7vw }
 }
-.startup-diorama-root :is(nav,footer) { display: flex; gap: 12px; flex-wrap: wrap; }
-.startup-diorama-root button {
-  border-radius: 0;
-  border: 2px solid #918f7e;
-  background: #111714;
-  box-shadow: 4px 4px #030605;
-  color: inherit;
-  padding: 12px 21px;
-  font: bold 16px/1.4 monospace;
-  letter-spacing: .08em;
-  cursor: pointer;
-}
-.startup-diorama-root nav button:first-child {
-  background: #f1b961;
-  border-color: #f1b961;
-  color: #171810;
-  min-width: 180px;
-}
-.startup-diorama-root footer { margin-top: 3vh; }
-.startup-diorama-root footer button {
-  font-size: 12px;
-  padding: 7px 10px;
-  color: #cccabc;
-  border-color: #50574c;
-}
-.startup-diorama-root b[aria-current="true"] { color: #ffc469; text-decoration: underline; }
-.startup-diorama-root button:is(:hover,:focus-visible) { outline: 2px solid #ffdb97; outline-offset: 3px; }
-.startup-diorama-root button:active { transform: translate(3px,3px); box-shadow: none; }
-@media (max-aspect-ratio: 11/10) {
-  .startup-diorama-root { align-items: safe flex-end; }
-  .startup-diorama-root main { width: 94vw; margin: 0 3vw 3vh; }
-  .alcove-view::after { background: linear-gradient(transparent 30%, #060c0be8 61%, #060c0b); }
-  .startup-diorama-root h1 { font-size: min(8vw,5vh); margin: 1.5vh 0; }
-  .startup-diorama-root[lang="zh"] h1 { font-size: 8vh; }
-  .startup-diorama-root p { margin-bottom: 1.5vh; max-width: 48ch; }
-  .startup-diorama-root footer { margin-top: 1.5vh; }
-}
-@media (max-height: 540px) {
-  .startup-diorama-root main { width: 49vw; margin: 2vh 3vw; }
-  .startup-diorama-root h1, .startup-diorama-root p { margin: 2vh 0; }
-  .startup-diorama-root button { padding: 5px 8px; }
-  .startup-diorama-root nav button:first-child { min-width: 0; }
-}
-
 .tcd-shutter {
-  --edge: #ddb06b;
-  position: fixed;
-  inset: 0;
-  overflow: hidden;
-  z-index: 9800;
-  pointer-events: none;
-  animation: tcd-seal ease-in both;
+  --edge:#9b6951; position:fixed; inset:0; overflow:hidden; z-index:9800; pointer-events:none;
+  background:repeating-linear-gradient(90deg,transparent 0 5px,#acc4ca1c 7px,#0003 9px);
+  backdrop-filter:blur(3px); animation:tcd-seal ease-in both;
 }
-.tcd-shutter[data-variant="rot"] { --edge: #c56944; }
-.tcd-shutter[data-variant="bloom"] { --edge: #b8d7c0; }
+.tcd-shutter[data-variant=rot] { --edge:#953e32 }
+.tcd-shutter[data-variant=bloom] { --edge:#89b8aa }
 .tcd-shutter i {
-  position: absolute;
-  inset: 0 50% 0 -2px;
-  background: repeating-linear-gradient(90deg,#080d0ce8 0 6px,#28302ad9 8px,#141817e0 12px);
-  border-right: 2px solid var(--edge);
-  box-shadow: 2px 0 #963e28,5px 0 #447773;
-  backdrop-filter: blur(5px);
-  animation: tcd-slide 580ms cubic-bezier(.56,.01,.24,1) both;
+  position:absolute; left:50%; top:50%; width:94vmax; height:48vmax;
+  transform-origin:0 0; border-radius:50% 14% 66% 32%;
+  background:radial-gradient(ellipse at center,#020404 51%,#241719 64%,var(--edge) 69%,#110d0c 71%);
+  box-shadow:inset 0 0 1vmax #060202,inset 0 0 2vmax var(--edge);
+  animation:tcd-close .64s cubic-bezier(.5,.02,.38,1) both;
 }
-.tcd-shutter i+i { inset: 0 -2px 0 50%; rotate: 180deg; }
-.tcd-shutter::after { content: ""; position: absolute; inset: 0; background: #040605; animation: tcd-black 260ms 430ms both; }
-.tcd-shutter:not(:has(i))::after { animation: none; }
-@keyframes tcd-slide { from { transform: translateX(-103%); } to { transform: translateX(0); } }
-@keyframes tcd-black { from { opacity: 0; } to { opacity: 1; } }
-@keyframes tcd-seal { from { opacity: 0; } 24%,100% { opacity: 1; } }
+.tcd-shutter::after { content:""; position:absolute; inset:0; background:#030404; animation:tcd-black .22s .5s both }
+.tcd-shutter:not(:has(i))::after { animation:none }
+@keyframes tcd-close { from { transform:translate(74vmax,-24vmax) rotate(-18deg) } to { transform:translate(-20vmax,-24vmax) rotate(8deg) } }
+@keyframes tcd-black { from {opacity:0} to {opacity:1} }
+@keyframes tcd-seal { from {opacity:0} 24%,100% {opacity:1} }
