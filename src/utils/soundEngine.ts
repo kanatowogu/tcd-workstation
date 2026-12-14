@@ -2,8 +2,10 @@ import { withBase } from './withBase';
 
 type Ambience = 'routine' | 'irregular' | 'penance' | 'grace' | 'silent';
 const effects = {
-  paper_rustle: .095, page_flip: .14, marker_stroke: .065, stamp: .31,
+  paper_rustle: .095, page_flip: .14, marker_stroke: .095, stamp: .31,
   elevator_door: .22, elevator_ding: .14,
+  footstep: .15, lamp_switch: .19, organic_wet: .21, wall_knock: .24,
+  metal_latch: .16, paper_tear: .22,
   pneumatic_send: .25, pneumatic_return: .26, drawer_open: .16, drawer_close: .2,
   lock_tick: .13, lock_unlock: .21, paperclip_snap: .11, biscuit_crunch: .23,
   mint_tin: .11, coffee_sip: .19, key_click: .085, tape_clunk: .17,
@@ -432,6 +434,7 @@ class SoundEngine {
   }
 
   public playInkBleed() {
+    if (this.sample('organic_wet')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -1083,6 +1086,9 @@ class SoundEngine {
   }
 
   public playHorrorAccent(kind: 'knock' | 'scatter' | 'inspect' | 'discrepancy') {
+    if (kind === 'knock' && this.sample('wall_knock')) return;
+    if (kind === 'scatter' && this.sample('organic_wet')) return;
+    if (kind === 'inspect' && this.sample('metal_latch')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -1285,6 +1291,26 @@ class SoundEngine {
   private lastRideTick = -Infinity;
   private doorStarted = -Infinity;
 
+  public playLampSwitch() {
+    if (this.sample('lamp_switch')) return;
+    this.playKeyClick();
+  }
+
+  public playMetalLatch() {
+    if (this.sample('metal_latch')) return;
+    this.playPaperclipSnap();
+  }
+
+  public playPaperTear() {
+    if (this.sample('paper_tear')) return;
+    this.playPaperRustle();
+  }
+
+  public playCheckboxTick() {
+    if (this.sample('marker_stroke')) return;
+    this.playKeyClick();
+  }
+
   public playPrologueBeat(beat: 'elevator_tick' | 'steel_door' | 'footstep' | 'chair_hiss' | 'lamp_click') {
     const ctx = this.getContext();
     if (!ctx) return;
@@ -1302,6 +1328,10 @@ class SoundEngine {
           this.doorStarted = now;
           return;
         }
+      } else if (beat === 'footstep') {
+        if (this.sample('footstep')) return;
+      } else if (beat === 'lamp_click') {
+        if (this.sample('lamp_switch')) return;
       }
       if (beat === 'elevator_tick') {
         const osc = ctx.createOscillator();

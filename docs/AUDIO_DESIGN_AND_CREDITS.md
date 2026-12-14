@@ -63,3 +63,17 @@ The Zstandard archive of `final patch.vcv` contains a Rack 2.4.1 patch with 36 m
 | 02:52 UNRESOLVED | S3–4 B, Grace | C, D♯ and G open into longer attacks and octave shimmer. The institutional bed persists underneath. |
 
 The patch uses Branches, Marbles, Quantizer, Slew and ADSR for chance, pitch, glide and envelope-controlled FM. The adaptation fixes the main pitch contours, jitters the clock and uses seeded Bernoulli gates for secondary strikes. An 18 ms glide and a shared attack/decay envelope shape pitch transitions, amplitude and FM depth. Two Plateau modules inspired the spatial treatment. Independent synthetic stereo impulse responses wrap the reverb tail into the loop head. The sub bypasses the reverb. At 20 seconds the two sub voices complete 654 and 1,308 cycles. The upper field overlaps for two seconds with complementary squared-sine fades before a shared near-zero cut.
+
+## Full-Game CC0 Foley Expansion (S1–S4)
+
+All remaining procedural Foley effects (including `sfx_marker_stroke.mp3`) have been replaced or expanded with verified [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) recordings from OpenGameArt (total `public/audio/`: **34 MP3 files, 1,664.0 KB**):
+
+| Output | Seconds | Bytes | CC0 Source |
+|---|---:|---:|---|
+| `sfx_marker_stroke.mp3` | 0.380 | 5,374 | OpenGameArt CC0 (`pencil-sounds.ogg`) — real nib-on-paper grain |
+| `sfx_footstep.mp3` | 0.380 | 5,374 | OpenGameArt CC0 (`metal-footsteps-on-concrete.ogg`) — corridor footsteps |
+| `sfx_lamp_switch.mp3` | 0.069 | 1,612 | OpenGameArt CC0 (`light-switch-turn-on-and-off-sfx-0.mp3`) — desk lamp & monitor switch |
+| `sfx_organic_wet.mp3` | 0.720 | 9,449 | OpenGameArt CC0 (`8-wet-squish-slurp-impacts.mp3`) — S2–S4 ink bleed, insect scatter & organic horror |
+| `sfx_wall_knock.mp3` | 0.154 | 2,552 | OpenGameArt CC0 (`100-cc0-metal-and-wood-sfx` / `wood_slam_01.ogg`) — hollow wall knock |
+| `sfx_metal_latch.mp3` | 0.137 | 2,552 | OpenGameArt CC0 (`100-cc0-metal-and-wood-sfx` / `metal_hit_01.ogg`) — lunchbox, mug, marker rest, reading ruler |
+| `sfx_paper_tear.mp3` | 0.550 | 7,568 | OpenGameArt CC0 (`10-book-page-flips` / `book_flip.4.ogg`, high-passed tear) — Ending B tear transition |

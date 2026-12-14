@@ -1619,7 +1619,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       } else if(movedPx<4 && local && isFullSheetKey(key) && Math.abs(local.x)>item.w/2-.016){
         const row=THREE.MathUtils.clamp(local.z+.005,-.197,.197);
         setRows(r=>({...r,[key]:Math.abs((r[key]??1)-row)<.009?undefined:row}));
-        soundEngine.playKeyClick();
+        soundEngine.playMetalLatch();
       } else if(snap){
         item.returnX=snap.x; item.returnZ=snap.z;
       }
@@ -1684,7 +1684,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       }
       if (!dragged) {
         if (category) {
-          soundEngine.playKeyClick();
+          soundEngine.playCheckboxTick();
           onToggleTagCategory?.(card.id, category);
         }
         return;
@@ -2193,7 +2193,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
         onClick={(e: ThreeEvent<MouseEvent>) => {
           if (!isDeskIdle && !isOverheadDocs) return;
           e.stopPropagation();
-          soundEngine.playKeyClick();
+          soundEngine.playMetalLatch();
           if (isDeskIdle) {
             onEnterDocsFocus();
           }
