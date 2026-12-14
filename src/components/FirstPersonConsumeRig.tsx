@@ -110,13 +110,13 @@ function HeldSupply({
         object.current.position.set(0, 0.002 + kick.current * 0.02 + sway, 0);
       }
       if (pulledWafer.current) {
-        const targetY = beat === 0 ? 0.036 + Math.sin(state.clock.elapsedTime * 4) * 0.0025 : 0.085;
+        const targetY = beat === 0 ? 0.048 + Math.sin(state.clock.elapsedTime * 2) * 0.0015 : 0.085;
         pulledWafer.current.position.y = MathUtils.damp(pulledWafer.current.position.y, targetY, 9, dt);
       }
     } else if (mint) {
       // Hold mint tin tilted cleanly so all 6 dark-teal wells & remaining mints are crystal clear
       object.current.rotation.set(0.88 + kick.current * 0.12, -0.22, -0.05);
-      object.current.position.set(0, -0.016 + kick.current * 0.014 + sway, 0);
+      object.current.position.set(0, -0.038 + kick.current * 0.014 + sway, 0);
     } else {
       // Coffee mug angled so viewer sees inside to the liquid level, tilting forward on sip
       object.current.rotation.set(0.56 + kick.current * 0.62, -0.38, -0.08);
@@ -130,7 +130,7 @@ function HeldSupply({
         <group ref={object} rotation={[0.76, -0.3, -0.06]} position={[0, -0.012, 0]}>
           <group scale={0.94}>
             <ReedBiscuitPackMesh remaining={Math.max(0, remaining - 1)} peelOpen />
-            <group ref={pulledWafer} position={[0.016, 0.036, 0]} rotation={[0.12, Math.PI / 2, 0.08]}>
+            <group ref={pulledWafer} position={[0.057, 0.048, 0.016]} scale={[.52,.88,.94]} rotation={[0.025, Math.PI / 2 - .07, .03]}>
               <ReedWaferMesh bites={0} />
             </group>
           </group>
@@ -140,7 +140,7 @@ function HeldSupply({
     // beat 1 = 1 bite, beat 2 = 2 bites, beat 3 = finished (3 bites)
     return (
       <group ref={object} rotation={[0.68, -0.34, -0.1]} position={[0, 0.002, 0]}>
-        <group scale={1.15}>
+        <group scale={[.81,1.35,1.46]}>
           <ReedWaferMesh bites={Math.min(3, beat)} />
         </group>
       </group>
@@ -165,8 +165,8 @@ function HeldSupply({
 
   // Mint tin: beat 0 = open showing exact remaining mints; beat 1 = lifting 1 mint out; beat 2 = taken & swallowed
   return (
-    <group ref={object} rotation={[0.88, -0.22, -0.05]} position={[0, -0.016, 0]}>
-      <group scale={1.06}>
+    <group ref={object} rotation={[0.88, -0.22, -0.05]} position={[0, -0.038, 0]}>
+      <group scale={.96}>
         <SeaBreezeTinMesh
           actStage={actStage}
           route={route}
@@ -180,6 +180,18 @@ function HeldSupply({
       </group>
     </group>
   );
+}
+
+// Rotate around the item's centre independently of its breathing and bite animations.
+function InspectSupply({ orientation, children }: { orientation: THREE.Quaternion; children: React.ReactNode }) {
+  const pivot = useRef<Group>(null);
+  useFrame(({size}, dt) => {
+    if (!pivot.current) return;
+    pivot.current.quaternion.slerp(orientation, 1 - Math.exp(-22 * dt));
+    // Keep the handle and hinged lid in frame even when turned upright on a narrow display.
+    pivot.current.scale.setScalar(.91 * Math.min(1, size.width / size.height));
+  });
+  return <group ref={pivot}>{children}</group>;
 }
 
 export function FirstPersonConsumeRig(props: FirstPersonConsumeProps) {
@@ -201,9 +213,14 @@ export function FirstPersonConsumeRig(props: FirstPersonConsumeProps) {
   const controls = useRef({ onConsume, onDismiss });
   controls.current = { onConsume, onDismiss };
   const button = useRef<HTMLButtonElement>(null);
+  const drag = useRef({ id: -1, x: 0, y: 0, moved: false });
+  const orientation = useRef(new THREE.Quaternion());
+  const rotation = useRef(new THREE.Quaternion());
+  const delta = useRef(new THREE.Euler());
 
   const advance = () => {
     if (beatRef.current >= lastBeat || performance.now() < readyAt.current) return;
+    orientation.current.identity();
     readyAt.current = performance.now() + 190;
     const next = ++beatRef.current;
 
@@ -265,8 +282,10 @@ export function FirstPersonConsumeRig(props: FirstPersonConsumeProps) {
   }, [mint, biscuit]);
 
   useEffect(() => {
+    // Taking an item off the desk is reversible. Only a deliberate click starts consumption.
+    if (beat === 0) return;
     const done = beat === lastBeat;
-    const wait = done ? 620 : beat === 0 ? (mint ? 1150 : 920) : mint ? 620 : 540;
+    const wait = done || mint ? 620 : 540;
     const timer = window.setTimeout(() => {
       if (done) controls.current.onDismiss();
       else advanceRef.current();
@@ -291,7 +310,32 @@ export function FirstPersonConsumeRig(props: FirstPersonConsumeProps) {
         type="button"
         aria-label={label}
         className={`fp-consume-use fp-consume-${item}${beat === lastBeat ? ' is-lowering' : ''}`}
-        onClick={advance}
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0 || beat > 0) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+        }}
+        onPointerMove={(event) => {
+          const d = drag.current;
+          if (d.id !== event.pointerId || beat > 0) return;
+          const dx = event.clientX - d.x, dy = event.clientY - d.y;
+          if (!d.moved && dx * dx + dy * dy < 25) return;
+          d.x = event.clientX;
+          d.y = event.clientY;
+          d.moved = true;
+          event.currentTarget.classList.add('is-inspecting');
+          const speed = Math.PI / (event.currentTarget.clientHeight * 0.63);
+          rotation.current.setFromEuler(delta.current.set(dy * speed, dx * speed, 0));
+          orientation.current.premultiply(rotation.current).normalize();
+        }}
+        onLostPointerCapture={(event) => {
+          if (drag.current.id === event.pointerId) drag.current.id = -1;
+        }}
+        onClick={(event) => {
+          if (event.detail !== 0 && drag.current.moved) return;
+          event.currentTarget.classList.remove('is-inspecting');
+          advance();
+        }}
       >
         <Canvas
           shadows={{ type: THREE.PCFShadowMap }}
@@ -305,14 +349,30 @@ export function FirstPersonConsumeRig(props: FirstPersonConsumeProps) {
           }}
         >
           <ConsumeSceneLighting actStage={props.actStage} route={props.route} />
-          <HeldSupply
-            {...props}
-            mintUseCount={initialMintUseCount.current}
-            remaining={initialRemaining.current}
-            beat={beat}
-            lidOpen={lidOpen}
-          />
+          <InspectSupply orientation={orientation.current}>
+            <HeldSupply
+              {...props}
+              mintUseCount={initialMintUseCount.current}
+              remaining={initialRemaining.current}
+              beat={beat}
+              lidOpen={lidOpen}
+            />
+          </InspectSupply>
         </Canvas>
+        {beat === 0 && <svg className="fp-inspect-gesture" aria-hidden="true" viewBox="0 0 74 28" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M22 14H6l5-5m-5 5 5 5m41-5h16l-5-5m5 5-5 5" />
+          <g>
+            <rect x="29" y="3" width="16" height="22" rx="8" />
+            <path d="M29 12h16M37 3v9" />
+            <path fill="currentColor" d="M31 11q0-5 5-6v6z" />
+          </g>
+        </svg>}
+        {beat === 0 && <span className="fp-inspect-click" aria-hidden="true">
+          <svg width="18" height="24" viewBox="0 0 18 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <rect x="2" y="1" width="14" height="22" rx="7"/><path d="M2 10H16M9 1V10"/><path fill="currentColor" d="M4 8Q4 4 7 3V8Z"/>
+          </svg>
+          {label}
+        </span>}
         {biscuit && beat > 0 && (
           <span key={beat} className="fp-consume-crumbs" aria-hidden="true">
             {Array.from({ length: 14 }, (_, index) => (

@@ -8,10 +8,13 @@ export function inkSpread(stage: ActStage, now: number) {
   return stage < 2 ? 0 : (0.5 + 0.5 * Math.sin(now / 1700)) * (stage === 2 ? 0.65 : 1);
 }
 
-export function campaignDossierAt(stage: ActStage, slot: Ch01DocId, lang: Language) {
+export function campaignDossierAt(stage: ActStage, slot: Ch01DocId, lang: Language, route?: 'A' | 'B' | null) {
   const script = getCampaignScript(lang);
   if (stage === 2) return slot === 'd101' ? script.stage2Dossiers.d201 : slot === 'd102' ? script.stage2Dossiers.d202 : undefined;
-  if (stage === 3) return slot === 'd101' ? script.stage3Dossiers.d301 : slot === 'd102' ? script.stage3Dossiers.d302 : undefined;
+  if (stage === 3) {
+    const files = route === 'B' ? script.v4.stage3B.dossiers : route === 'A' ? script.v4.stage3A.dossiers : script.stage3Dossiers;
+    return slot === 'd101' ? files.d301 : slot === 'd102' ? files.d302 : undefined;
+  }
   return undefined;
 }
 
@@ -19,8 +22,8 @@ export type DeskDossierSpec = Ch01DossierSpec & {
   campaignRows?: Array<{ y: number; h: number }>;
 };
 
-export function getDeskDossier(stage: ActStage, slot: Ch01DocId, lang: Language): DeskDossierSpec {
-  const doc = campaignDossierAt(stage, slot, lang);
+export function getDeskDossier(stage: ActStage, slot: Ch01DocId, lang: Language, route?: 'A' | 'B' | null): DeskDossierSpec {
+  const doc = campaignDossierAt(stage, slot, lang, route);
   if (!doc) {
     const form = CH01_DOSSIERS[slot];
     return lang === 'en' ? { ...form, code: form.code.replace(/^表\s*/, 'FORM ') } : form;

@@ -1,6 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { ActStage, FocusTarget, Language } from '../types';
+import { CASSETTE_TAPES } from '../data/cassettes';
 import './avgHud.css';
+
+const tapeTitles = new Set(Object.values(CASSETTE_TAPES).flatMap(t => [t.titleZh, t.titleEn]));
 
 interface SubtitleHUDProps {
   lang: Language;
@@ -27,6 +30,7 @@ function resolveSpeakerNameplate(source: string, lang: Language): string | null 
   const lower = s.toLowerCase();
 
   if (
+    tapeTitles.has(s) ||
     lower.includes('cassette') ||
     lower.includes('tape') ||
     s.includes('磁带') ||
@@ -69,7 +73,7 @@ export const SubtitleHUD: React.FC<SubtitleHUDProps> = ({
   const isTapeVoice = nameplate === '磁带录音' || nameplate === 'CASSETTE';
   const showDialogueFrame =
     Boolean(innerVoice && innerVoice.trim().length > 0) &&
-    (focusTarget !== 'desk_docs' || isTapeVoice || innerVoiceSource === 'desk-campaign');
+    (focusTarget !== 'desk_docs' || isTapeVoice || innerVoiceSource.trim().toLowerCase() === 'external');
 
   return (
     <>

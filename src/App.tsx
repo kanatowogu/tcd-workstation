@@ -95,8 +95,8 @@ const INITIAL_GAME_STATE: GameState = {
   loadedCassetteId: null,
   tapeDeckLidOpen: false,
   tapeTransport: 'stopped',
-  activeDeskFiles: ['manual'],
-  drawerContents: [['prop_magnifier', 'prop_cassette', 'file01', 'file02', 'file03'], getCampaignScript('zh').drawer2Evidences.map((entry) => entry.id), []],
+  activeDeskFiles: ['manual', 'file01'],
+  drawerContents: [['prop_magnifier', 'prop_cassette', 'file02', 'file03'], getCampaignScript('zh').drawer2Evidences.map((entry) => entry.id), []],
   deskPropItems: [],
   pocketItems: [],
   tapeCassetteInserted: false,
@@ -142,7 +142,7 @@ const INITIAL_GAME_STATE: GameState = {
 
 const dossierFiles: DrawerItemId[] = ['file01', 'file02', 'file03'];
 const resetDeskDocuments = {
-  activeDeskFiles: INITIAL_GAME_STATE.activeDeskFiles,
+  activeDeskFiles: ['manual'] as GameState['activeDeskFiles'],
   dossiers: INITIAL_GAME_STATE.dossiers,
   redactionHistory: INITIAL_GAME_STATE.redactionHistory,
   lastMarkedDocId: null,
@@ -344,9 +344,24 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const stage = gameState.actStage;
+    soundEngine.setStageAmbience(stage, gameState.endingChoice ?? gameState.lockedRoute);
     soundEngine.setRoomTone(stage === 1 || gameState.endingChoice === 'A' ? 0 : stage === 2 ? 0.022 : 0.036);
-    return () => soundEngine.setRoomTone(0);
-  }, [gameState.actStage, gameState.endingChoice]);
+    return () => { soundEngine.setAmbienceMode('silent'); soundEngine.setRoomTone(0); };
+  }, [gameState.actStage, gameState.endingChoice, gameState.lockedRoute]);
+
+  useEffect(() => {
+    if (focusTarget !== 'desk_docs') return;
+    if (voiceState.kind !== 'custom' && voiceState.kind !== 'direct') return;
+    if (voiceState.kind === 'direct' && !voiceState.text) return;
+    const timer = window.setTimeout(() => {
+      setVoiceState((prev) =>
+        prev.kind === 'custom' || prev.kind === 'direct'
+          ? { kind: 'direct', text: '', source: '' }
+          : prev
+      );
+    }, 4800);
+    return () => window.clearTimeout(timer);
+  }, [focusTarget, voiceState]);
 
   const bumpInteraction = useCallback(() => {
     setLastInteractionTick((t) => t + 1);
@@ -514,6 +529,7 @@ export const App: React.FC = () => {
   // Global gameplay keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('.cg-overlay')) return;
       if (e.code === 'KeyM' && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey &&
           focusTarget === 'desk_docs' && !manualOpen && !evidenceId &&
           !(e.target instanceof HTMLElement && e.target.closest('input, textarea, [contenteditable="true"]'))) {
@@ -535,11 +551,11 @@ export const App: React.FC = () => {
         e.preventDefault();
         setGameState((prev) => {
           const targetDoc =
-            prev.lastMarkedDocId &&
+            prev.lastMarkedDocId && prev.dossiers[prev.lastMarkedDocId].status === 'pending' &&
             prev.redactionHistory[prev.lastMarkedDocId].length > 0
               ? prev.lastMarkedDocId
               : (['d101', 'd102', 'd103'] as Ch01DocId[]).find(
-                  (id) => prev.redactionHistory[id].length > 0
+                  (id) => prev.dossiers[id].status === 'pending' && prev.redactionHistory[id].length > 0
                 ) ?? null;
           if (!targetDoc) return prev;
           soundEngine.playPaperRustle();
@@ -675,7 +691,7 @@ export const App: React.FC = () => {
         };
       case 'campaign_dossier_inspect': {
         const doc = gameState.actStage === voiceState.stage
-          ? campaignDossierAt(voiceState.stage, voiceState.slot, lang)
+          ? campaignDossierAt(voiceState.stage, voiceState.slot, lang, gameState.lockedRoute)
           : undefined;
         return { text: doc?.onInspectSubtitle ?? '', source: 'desk-campaign' };
       }
@@ -933,6 +949,12 @@ export const App: React.FC = () => {
     [bumpInteraction, campaign, gameState.actStage, gameState.activeChuteOp]
   );
 
+  const stopCassettePlaybackInternal = useCallback(() => {
+    cassetteTimersRef.current.forEach((t) => window.clearTimeout(t));
+    cassetteTimersRef.current = [];
+    soundEngine.stopCassetteAudio();
+  }, []);
+
   const handleTakeOutFromDrawer = useCallback(
     (drawerIdx: 0 | 1 | 2, itemId: DrawerItemId) => {
       bumpInteraction();
@@ -1005,10 +1027,13 @@ export const App: React.FC = () => {
         };
       });
 
-      if (itemId === 'prop_cassette' && !gameState.isTapePlaying) {
+      if (itemId === 'prop_cassette') {
+        stopCassettePlaybackInternal();
         setGameState((prev) => ({
           ...prev,
           loadedCassetteId: 'tape_personal',
+          openDrawers: [false, false, false],
+          tapeTransport: 'stopped', isTapePlaying: false,
           tapeDeckLidOpen: false,
           tapeCassetteInserted: true,
         }));
@@ -1016,7 +1041,12 @@ export const App: React.FC = () => {
         setFocusTarget('tape_deck');
         return;
       }
-      if (dossierFiles.includes(itemId)) return;
+      if (dossierFiles.includes(itemId) || itemId === 'prop_magnifier') {
+        setMarkerMode(false);
+        setGameState(prev => ({ ...prev, openDrawers: [false, false, false] }));
+        blinkTo(() => setFocusTarget('desk_docs'));
+        return;
+      }
       setVoiceState({
         kind: 'custom',
         textZh: meta.descZh,
@@ -1025,14 +1055,8 @@ export const App: React.FC = () => {
         sourceEn: meta.titleEn,
       });
     },
-    [bumpInteraction, gameState.drawerLocks, gameState.drawerContents, gameState.isTapePlaying, lang]
+    [bumpInteraction, blinkTo, gameState.drawerLocks, gameState.drawerContents, stopCassettePlaybackInternal, lang]
   );
-
-  const stopCassettePlaybackInternal = useCallback(() => {
-    cassetteTimersRef.current.forEach((t) => window.clearTimeout(t));
-    cassetteTimersRef.current = [];
-    soundEngine.stopCassetteAudio();
-  }, []);
 
   const startCassettePlaybackSequence = useCallback(
     (cassetteId: CassetteId) => {
@@ -1412,10 +1436,10 @@ export const App: React.FC = () => {
     bumpInteraction();
     setGameState((prev) => {
       const targetDoc =
-        prev.lastMarkedDocId && prev.redactionHistory[prev.lastMarkedDocId].length > 0
+        prev.lastMarkedDocId && prev.dossiers[prev.lastMarkedDocId].status === 'pending' && prev.redactionHistory[prev.lastMarkedDocId].length > 0
           ? prev.lastMarkedDocId
           : (['d101', 'd102', 'd103'] as Ch01DocId[]).find(
-              (id) => prev.redactionHistory[id].length > 0
+              (id) => prev.dossiers[id].status === 'pending' && prev.redactionHistory[id].length > 0
             ) ?? null;
       if (!targetDoc) return prev;
       soundEngine.playPaperRustle();
@@ -1443,14 +1467,14 @@ export const App: React.FC = () => {
     [bumpInteraction]
   );
 
-  const handleDispenseTagCard = useCallback(() => {
+  const handleDispenseTagCard = useCallback((doc?: Ch01DocId, category?: CorrectionTagCategory) => {
     bumpInteraction();
     setGameState((prev) => {
       const idx = prev.tagCards.filter((c) => c.attachedDocId === null).length;
       const newCard = {
         id: `tag_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-        categories: [],
-        attachedDocId: null,
+        categories: category ? [category] : [],
+        attachedDocId: doc ?? null,
         x: 980 - (idx % 3) * 18,
         y: 120 + (idx % 3) * 18,
         zIndex: 28 + prev.tagCards.length,
@@ -1534,12 +1558,12 @@ export const App: React.FC = () => {
       bumpInteraction();
       if (chuteTimerRef.current !== null || gameState.activeChuteOp !== null || gameState.dossiers[docId].status !== 'pending') return;
       const { actStage, redactionHistory, tagCards, cumulativeErrors } = gameState;
-      const doc = campaignDossierAt(actStage, docId, lang);
+      const doc = campaignDossierAt(actStage, docId, lang, gameState.lockedRoute);
       if (actStage !== 1 && !doc) return;
       if (actStage === 3 && docId === 'd102' && (gameState.dossiers.d101.status !== 'approved' || guiltLineIndex !== null)) return;
       const strokes = redactionHistory[docId];
       const attachedTag = tagCards.find((card) => card.attachedDocId === docId);
-      const ink = doc ? evaluateCampaignInk(getDeskDossier(actStage, docId, lang), strokes) : null;
+      const ink = doc ? evaluateCampaignInk(getDeskDossier(actStage, docId, lang, gameState.lockedRoute), strokes) : null;
       const finalFork = actStage === 3 && doc?.lines.some((line) => line.isFinalForkLine);
       const res = doc && ink
         ? evaluateCampaignSubmission(actStage, doc, ink, attachedTag)
@@ -1561,7 +1585,7 @@ export const App: React.FC = () => {
         chuteTimerRef.current = null;
         soundEngine.playPneumaticReturn();
         if (finalFork && (!strokes.length || res.outcome === 'approved')) {
-          enterEnding(strokes.length ? 'A' : 'B', docId);
+          enterEnding(gameState.lockedRoute ?? (strokes.length ? 'A' : 'B'), docId);
           return;
         }
         if (res.outcome === 'approved' || (actStage === 2 && strokes.length === 0)) {
@@ -1667,10 +1691,10 @@ export const App: React.FC = () => {
   const handleInspectDossier = useCallback((docId: Ch01DocId) => {
     const stage = gameState.actStage;
     if (stage !== 2 && stage !== 3) return;
-    const doc = campaignDossierAt(stage, docId, lang);
+    const doc = campaignDossierAt(stage, docId, lang, gameState.lockedRoute);
     if (!doc || (stage === 3 && docId === 'd102' && (gameState.dossiers.d101.status !== 'approved' || guiltLineIndex !== null))) return;
     setVoiceState({ kind: 'campaign_dossier_inspect', stage, slot: docId });
-  }, [gameState.actStage, gameState.dossiers.d101.status, guiltLineIndex, lang]);
+  }, [gameState.actStage, gameState.lockedRoute, gameState.dossiers.d101.status, guiltLineIndex, lang]);
 
   const handlePurchaseCommissaryItem = useCallback(
     (itemId: ConsumableItemId, cost: number) => {
@@ -2001,10 +2025,9 @@ export const App: React.FC = () => {
     setConsumingItem(item);
   };
 
-  const commitConsumption = () => {
-    if (!consumingItem) return;
+  const commitConsumption = (item = consumingItem) => {
+    if (!item) return;
     bumpInteraction();
-    const item = consumingItem;
     if (item === 'item_mints') {
       horrorEventEngine.trigger('mint', gameState.actStage);
       const route = gameState.lockedRoute ?? gameState.endingChoice;
@@ -2281,9 +2304,9 @@ export const App: React.FC = () => {
         mintStock={mintStock}
         coffeeStock={coffeeStock}
         coffeeSips={coffeeSips}
-        onUseMintTin={() => startConsumption('item_mints')}
+        onUseMintTin={() => commitConsumption('item_mints')}
         onDrinkCoffee={() => startConsumption('item_coffee')}
-        onEatDeskBiscuit={() => startConsumption('item_biscuits')}
+        onEatDeskBiscuit={() => commitConsumption('item_biscuits')}
         endingARedactedCount={
           gameState.endingChoice === 'A' ? gameState.endingARedacted.length : 0
         }
@@ -2340,6 +2363,7 @@ export const App: React.FC = () => {
         sealedDossierHeld={guiltLineIndex !== null}
         onMagnifierEvade={handleMagnifierEvade}
         onInspectStickyNote={() => setVoiceState({ kind: 'direct', source: 'desk-campaign', text: campaign.stage1.arthurStickyNote.onReadSubtitle })}
+        manualOpen={manualOpen}
         onOpenManual={() => {
           soundEngine.playManualFlip();
           setManualOpen(true);
@@ -2365,6 +2389,7 @@ export const App: React.FC = () => {
         style={{ opacity: 0, pointerEvents: 'none', visibility: 'hidden' }}
       >
         <TcdOsDesktop
+          personalTape={gameState.loadedCassetteId === 'tape_personal' && gameState.cassettePlayed}
           key={`os-${shiftRevision}`}
           lang={lang}
           actStage={gameState.actStage}
@@ -2413,14 +2438,14 @@ export const App: React.FC = () => {
         />
       </div>
 
-      {/* Pinned PC Reference Windows Docked on Left Edge of Overhead Desk */}
-      <PinnedRefDock
+      {/* Keep PC reference windows with the monitor, clear of the physical desk. */}
+      {focusTarget === 'monitor' && <PinnedRefDock
         lang={lang}
         pinnedRefs={pinnedPcRefs}
-        visible={focusTarget === 'desk_docs'}
+        visible
         onUnpin={handleUnpinPcRef}
         onFocusMonitor={() => handleSelectFocus('monitor')}
-      />
+      />}
 
       {/* Minimalist HUD: Collapsed Corner Gear + Single Bottom-Edge Subtitle Line */}
       <SubtitleHUD
@@ -2439,7 +2464,7 @@ export const App: React.FC = () => {
         onChangeBrightness={setBrightness}
         onToggleLang={toggleLanguage}
       />
-      {devModeEnabled && (
+      {devModeEnabled && (introPhase !== 'startup' || devMenuOpen) && (
         <DevMenu
           open={devMenuOpen}
           stage={gameState.actStage}
@@ -2484,7 +2509,7 @@ export const App: React.FC = () => {
             : gameState.deskBiscuitsCount
         }
         item={consumingItem}
-        onConsume={commitConsumption}
+        onConsume={() => commitConsumption()}
         onDismiss={() => setConsumingItem(null)}
       />
 

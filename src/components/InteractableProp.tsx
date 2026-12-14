@@ -1,9 +1,11 @@
+import { PlanterBase, FoldedLeaf, FileBoxTrim, MakerSeal, MintPress, TinLatch, TinLidLining, CabinetFrame, ArchivePull, DrawerBeading, LampCap, LampMechanics, LunchClips } from './WorkshopJoinery';
 import { horrorEventEngine } from '../utils/horrorEventEngine';
 import type { ActStage } from '../types';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TRANSFERABLE_ITEMS_CATALOG } from '../data/bureaucraticDocs';
 import { getCampaignScript } from '../data/campaignScript';
 import { DeskFileId, DrawerItemId, Language, isDrawerEvidence } from '../types';
@@ -156,6 +158,8 @@ export const InteractableProp: React.FC<InteractablePropProps> = ({
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('blur', onPointerUp);
     window.addEventListener('wheel', onWheel, { passive: false });
 
     return () => {
@@ -165,6 +169,8 @@ export const InteractableProp: React.FC<InteractablePropProps> = ({
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('blur', onPointerUp);
       window.removeEventListener('wheel', onWheel);
     };
   }, [
@@ -180,7 +186,7 @@ export const InteractableProp: React.FC<InteractablePropProps> = ({
 
   useFrame((_, delta) => {
     if (!groupRef.current) return;
-    const speed = Math.min(1, delta * 9.5);
+    const speed = 1 - Math.exp(-Math.min(.1,delta) * 12);
 
     if (isFocused) {
       targetPos
@@ -280,7 +286,7 @@ export const LunchboxMesh: React.FC<{ lensBroken: boolean; lang: Language }> = (
 
   return (
     <group>
-      {/* Lower Tin Box Body */}
+      <LunchClips />
       <mesh position={[0, 0.04, 0]} geometry={bodyGeometry} castShadow receiveShadow>
         <meshStandardMaterial
           color={lensBroken ? '#422620' : '#b5afa4'}
@@ -410,10 +416,16 @@ export const CoffeeCoasterMesh: React.FC<{
 };
 
 const MUG_PROFILE = [
-  [0, 0.0], [0.032, 0.0], [0.035, 0.005], [0.041, 0.008],
-  [0.045, 0.023], [0.047, 0.093], [0.046, 0.097], [0.042, 0.097],
-  [0.04, 0.092], [0.037, 0.021], [0.032, 0.014], [0, 0.014],
-].map(([radius, height]) => new THREE.Vector2(radius, height));
+  [0,4], [28,4], [31,1], [34,1], [36,5], [41,9], [44,15], [45,21], [45,26],
+  [46,28], [46,65], [45,69], [45,80], [46,86], [48,89], [48,94], [47,96],
+  [45,97], [43,97], [41,95], [40,89], [37,21], [34,16], [28,14], [0,14],
+].map(([r,h]) => new THREE.Vector2(r*.001,h*.001));
+
+const MUG_GRIP = new THREE.CatmullRomCurve3([
+  [41,79], [58,81], [75,78], [81,70], [79,52], [68,34], [57,26], [41,23],
+].map(([x,y]) => new THREE.Vector3(x*.001,y*.001,0)));
+const PASTILLE = [[0,-3.3],[7,-3.3],[9,-2.7],[10,-1.7],[10,1.7],[9.4,2.7],[8.6,3.3],[8,3.6],[7,3.7],[6.8,3.3],[0,3.3]]
+  .map(([r,h])=>new THREE.Vector2(r*.001,h*.001));
 
 function useSupplyLabel(kind: 'mint' | 'coffee' | 'biscuit') {
   const texture = useMemo(() => {
@@ -439,43 +451,65 @@ function useSupplyLabel(kind: 'mint' | 'coffee' | 'biscuit') {
     ctx.fillRect(0, 10, 128, 2);
     ctx.fillRect(0, 51, 128, 2);
 
-    if (kind === 'mint') {
-      // Subtle sea-wave border rule & embossed corner ticks
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(4, 14, 120, 34);
-      ctx.fillStyle = '#a9d4c4';
-      for (let wx = 12; wx < 116; wx += 10) {
-        ctx.fillRect(wx, 44, 5, 1);
-        ctx.fillRect(wx + 5, 45, 5, 1);
+    if (kind === 'coffee') {
+      ctx.textAlign = 'center';
+      for(const x of [32,96]) {
+        ctx.fillStyle=ink;
+        ctx.beginPath();
+        ctx.moveTo(x-7,13); ctx.lineTo(x-3,16); ctx.lineTo(x+3,16);
+        ctx.lineTo(x+7,13); ctx.lineTo(x+6,21); ctx.lineTo(x,24);
+        ctx.lineTo(x-6,21); ctx.fill();
+        ctx.fillStyle=base;
+        ctx.fillRect(x-4,18,3,1); ctx.fillRect(x+1,18,3,1);
+        ctx.font='bold 9px serif';
+        ctx.fillStyle=ink;
+        ctx.fillText(title,x,35);
+        ctx.font='bold 7px monospace';
+        ctx.fillStyle=accent;
+        ctx.fillText(line,x,45);
       }
-    } else if (kind === 'biscuit') {
-      // Warm kraft paper frame + tiny reed emblem ticks
-      ctx.fillStyle = accent;
-      ctx.fillRect(5, 14, 118, 34);
-      ctx.fillStyle = base;
-      ctx.fillRect(7, 16, 114, 30);
-    }
-
-    ctx.textAlign = 'center';
-    for (const x of kind === 'coffee' ? [32, 96] : [64]) {
-      if (kind === 'coffee') {
-        // Minimalist retro cat-head emblem above title
-        ctx.fillStyle = ink;
-        ctx.fillRect(x - 4, 15, 8, 5);
-        ctx.fillRect(x - 4, 13, 2, 2);
-        ctx.fillRect(x + 2, 13, 2, 2);
+    } else {
+      const sea = kind==='mint';
+      const paper = sea ? '#e2e4bb' : '#f5daa1';
+      const print = sea ? '#194448' : '#68271c';
+      ctx.fillStyle=print;
+      ctx.fillRect(0,0,128,64);
+      ctx.fillStyle=paper;
+      ctx.fillRect(4,4,120,56);
+      ctx.strokeStyle=print;
+      ctx.strokeRect(6.5,6.5,115,51);
+      ctx.fillStyle=print;
+      ctx.fillRect(9,9,38,46);
+      ctx.beginPath();
+      ctx.fillStyle=sea?'#efb15b':'#da7e3b';
+      ctx.arc(28,26,13,0,Math.PI*2);
+      ctx.fill();
+      ctx.strokeStyle=paper;
+      ctx.lineWidth=1.5;
+      if(sea) {
+        for(let i=0;i<5;i++){
+          const y=31+i*5;
+          ctx.beginPath();
+          ctx.moveTo(10,y);
+          ctx.bezierCurveTo(22,y-12,31,y+10,46,y-2);
+          ctx.stroke();
+        }
+      } else {
+        for(let i=-1;i<=1;i++){
+          const x=28+10*i;
+          ctx.beginPath();
+          ctx.moveTo(27+i*3,55); ctx.quadraticCurveTo(28+i*3,38,x,24+5*i*i);ctx.stroke();
+          ctx.fillStyle=paper;ctx.fillRect(x-2,18+5*i*i,4,12);
+        }
       }
-      ctx.font = kind === 'coffee' ? 'bold 9px serif' : 'bold 14px serif';
-      if (kind === 'mint') {
-        ctx.fillStyle = '#0f2b28';
-        ctx.fillText(title, x + 1, 31);
-      }
-      ctx.fillStyle = ink;
-      ctx.fillText(title, x, kind === 'coffee' ? 32 : 30);
-      ctx.font = 'bold 7px monospace';
-      ctx.fillStyle = kind === 'biscuit' ? '#362317' : accent;
-      ctx.fillText(line, x, kind === 'coffee' ? 43 : 41);
+      ctx.fillStyle=print;
+      ctx.textAlign='center';
+      ctx.font='900 16px Georgia, serif';
+      const words=title.split(' ');
+      ctx.fillText(words[0],84,24,66);ctx.fillText(words[1],84,39,66);
+      ctx.fillRect(52,43,64,1);
+      ctx.font='bold 7px monospace';
+      ctx.fillText(line,84,52,66);
     }
 
     // Subtle vintage paper/tin scuffing & dither grain
@@ -493,62 +527,67 @@ function useSupplyLabel(kind: 'mint' | 'coffee' | 'biscuit') {
   return texture;
 }
 
+// One draw per wafer, including the waffle press, exposed filling and fractured edge.
+// Bake the three possible silhouettes once; stacks reuse the same geometry.
+function pressWafer(bites: number) {
+  const edge = -.048 + bites * .032;
+  const parts: THREE.BufferGeometry[] = [];
+  function bake(g: THREE.BufferGeometry, tint: string) {
+    const count = g.attributes.position.count;
+    const c = new THREE.Color(tint);
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) c.toArray(colors, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    parts.push(g);
+  }
+  for (let i = 0; i < 5; i++) {
+    const cream = i % 2 !== 0;
+    const w = cream ? .0296 : .031;
+    const shape = new THREE.Shape();
+    shape.moveTo(-w, edge + .002);
+    if (bites) {
+      // A broken bite has shallow scallops with shorter, irregular flaked edges.
+      for (let k = 1; k < 18; k++) {
+        const t = k / 18;
+        shape.lineTo((2 * t - 1) * w, edge + .002 + .004 * Math.sin(t * Math.PI)
+          + .002 * Math.sin(k * 2.4 + i * .35) + .0013 * Math.cos(k * 1.2));
+      }
+    } else {
+      shape.lineTo(-w + .002, edge);
+      shape.lineTo(w - .002, edge);
+    }
+    shape.lineTo(w, edge + .002);
+    shape.lineTo(w, .046);
+    shape.lineTo(w - .002, .048);
+    shape.lineTo(-w + .002, .048);
+    shape.lineTo(-w, .046);
+    shape.closePath();
+    const sheet = new THREE.ExtrudeGeometry(shape, {
+      depth: .0018, bevelSegments: 1, bevelThickness: .00025, bevelSize: .00024,
+    });
+    sheet.rotateX(Math.PI / 2).translate(0, .001 + i * .0023, 0);
+    bake(sheet, cream ? '#633622' : i === 4 ? '#b97934' : '#db9a4f');
+  }
+  const first = bites ? edge + .008 : edge + .001;
+  for (let x = -4; x <= 4; x++) {
+    const rib = new THREE.BoxGeometry(.0015, .0011, .047 - first).toNonIndexed();
+    bake(rib.translate(x * .0072, .0108, (first + .047) / 2), '#e8b866');
+  }
+  for (let z = .045; z >= first; z -= .0075) {
+    const rib = new THREE.BoxGeometry(.060, .00095, .0016).toNonIndexed();
+    bake(rib.translate(0, .0108, z), '#e1a352');
+  }
+  const result = mergeGeometries(parts);
+  parts.forEach(p => p.dispose());
+  return result;
+}
+
+const pressedWafers = [0, 1, 2].map(pressWafer);
 export function ReedWaferMesh({ bites = 0 }: { bites?: number }) {
-  const remainingSections = [0, 1, 2].slice(bites);
-  return <group>
-    {remainingSections.map((section, idx) => (
-      <group key={section} position={[0, 0, (section - 1) * 0.032]}>
-        {/* Alternating crisp baked wafer sheets & recessed dark cocoa cream filling */}
-        {[
-          { y: 0.0, h: 0.0026, w: 0.062, d: 0.032, color: '#c4934d', rough: 0.88 },
-          { y: 0.0024, h: 0.0022, w: 0.059, d: 0.0308, color: '#472a19', rough: 0.78 },
-          { y: 0.0046, h: 0.0024, w: 0.062, d: 0.032, color: '#cfa058', rough: 0.86 },
-          { y: 0.0068, h: 0.0022, w: 0.059, d: 0.0308, color: '#4f301d', rough: 0.78 },
-          { y: 0.0091, h: 0.0026, w: 0.062, d: 0.032, color: '#d4a65e', rough: 0.85 },
-        ].map((layer, li) => (
-          <mesh key={li} position={[0, layer.y, 0]} castShadow receiveShadow>
-            <boxGeometry args={[layer.w, layer.h, layer.d]} />
-            <meshStandardMaterial color={layer.color} roughness={layer.rough} flatShading />
-          </mesh>
-        ))}
-
-        {/* Longitudinal waffle grid ribs */}
-        {Array.from({ length: 6 }, (_, ridge) => (
-          <mesh key={`lr-${ridge}`} position={[(ridge - 2.5) * 0.01, 0.0106, 0]}>
-            <boxGeometry args={[0.0018, 0.0012, 0.031]} />
-            <meshStandardMaterial color="#e0b872" roughness={0.86} flatShading />
-          </mesh>
-        ))}
-        {/* Transverse waffle grid ribs */}
-        {[-0.01, 0, 0.01].map((rz, rIdx) => (
-          <mesh key={`tr-${rIdx}`} position={[0, 0.0106, rz]}>
-            <boxGeometry args={[0.06, 0.0011, 0.0016]} />
-            <meshStandardMaterial color="#dfb66f" roughness={0.86} flatShading />
-          </mesh>
-        ))}
-
-        {/* Exposed jagged bite-edge with cocoa cream smear & fractured crumbs */}
-        {bites > 0 && idx === 0 && (
-          <group position={[0, 0.0048, -0.0165]}>
-            {[-0.022, -0.011, 0.002, 0.013, 0.023].map((cx, ci) => (
-              <mesh
-                key={ci}
-                position={[cx, (ci % 2 === 0 ? 0.0016 : -0.0012), -0.0018 - (ci % 3) * 0.0008]}
-                rotation={[0.25, ci * 0.65, 0.18]}
-              >
-                <boxGeometry args={[0.0065, 0.0032, 0.0038]} />
-                <meshStandardMaterial
-                  color={ci % 2 === 0 ? '#dfb36a' : '#52321e'}
-                  roughness={0.86}
-                  flatShading
-                />
-              </mesh>
-            ))}
-          </group>
-        )}
-      </group>
-    ))}
-  </group>;
+  if (bites >= 3) return null;
+  return <mesh geometry={pressedWafers[bites]} castShadow receiveShadow>
+    <meshStandardMaterial vertexColors roughness={.89} flatShading />
+  </mesh>;
 }
 
 const WAFER_CRUMBS: Array<[number, number, number]> = [
@@ -568,51 +607,58 @@ export function ReedBiscuitPackMesh({
 }) {
   const map = useSupplyLabel('biscuit');
   const visibleWafers = Math.max(0, Math.min(remaining, 6));
-  const empty = visibleWafers === 0;
+  const empty = visibleWafers === 0 && !peelOpen;
   const stackTiers = Math.ceil(visibleWafers / 2);
   const sleeveH = empty ? 0.013 : 0.024 + stackTiers * 0.0082;
-  const sleeveZ = empty ? -0.03 : peelOpen ? -0.036 : -0.024;
-  return <group rotation={[0, Math.PI / 2, 0]}>
-    {/* Outer kraft/foil tray base */}
-    <mesh position={[0, 0.0035, 0]} castShadow={!empty} receiveShadow>
-      <boxGeometry args={[0.082, empty ? 0.005 : 0.008, 0.136]} />
-      <meshStandardMaterial color={empty ? '#7f6e59' : '#967249'} roughness={0.72} metalness={0.18} flatShading />
+  // Fold the printed sheet around the stack, pinching both faces into a fin seal.
+  const wrapper = useMemo(()=>{
+    const mesh = new THREE.BufferGeometry();
+    const xyz:number[]=[], uv:number[]=[], indices:number[]=[];
+    const section = [[-1,0],[-1,.82],[-.89,.98],[0,1],[.89,.98],[1,.82],[1,0],[0,0],[-1,0]];
+    for(let j=0;j<=32;j++){
+      const u=j/32;
+      const fold=Math.min(1,j/6);
+      section.forEach(([x,y],k)=>{
+        const torn=j===32 ? .006*Math.sin(k*17)+.002*Math.cos(k*5) : 0;
+        xyz.push(x*(.044-.004*fold),.003+sleeveH*(.42*(1-fold)+y*fold)+.0006*Math.sin(j*2+k),
+          -.086+u*(peelOpen?.086:.105)+torn);
+        uv.push(u, (x+1)/2);
+        const n=j*section.length+k;
+        if(j && k) indices.push(n-10,n-1,n,n-10,n,n-9);
+      });
+    }
+    mesh.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+    mesh.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    mesh.setIndex(indices);
+    mesh.computeVertexNormals();
+    return mesh;
+  },[sleeveH,peelOpen]);
+  useEffect(()=>()=>wrapper.dispose(),[wrapper]);
+  return <group rotation={[0, Math.PI / 2, 0]} position={[0,highlighted?.004:0,0]}>
+    <mesh geometry={wrapper} castShadow receiveShadow>
+      <meshStandardMaterial map={map} color="#ffdfac" side={THREE.DoubleSide} roughness={.67}/>
     </mesh>
-    {/* Inner brushed silver-foil trough floor */}
-    <mesh position={[0, empty ? 0.0064 : 0.0082, 0.008]} receiveShadow>
-      <boxGeometry args={[0.074, 0.002, 0.118]} />
-      <meshStandardMaterial color="#aba390" metalness={0.58} roughness={0.46} flatShading />
-    </mesh>
-    {/* Raised foil tray side walls so wafers visibly nest inside */}
-    {[-1, 1].map((side) => (
-      <mesh
-        key={`wall-${side}`}
-        position={[side * 0.038, empty ? 0.0095 : 0.0155, 0.008]}
-        rotation={[0, 0, side * (empty ? 0.35 : 0.08)]}
-        receiveShadow
-      >
-        <boxGeometry args={[0.003, empty ? 0.007 : 0.015, 0.118]} />
-        <meshStandardMaterial color="#b4ac99" metalness={0.56} roughness={0.48} flatShading />
-      </mesh>
-    ))}
-    {/* Front lip of foil tray */}
-    <mesh position={[0, empty ? 0.0085 : 0.013, 0.066]} rotation={[empty ? 0.42 : 0.15, 0, 0]}>
-      <boxGeometry args={[0.076, empty ? 0.006 : 0.011, 0.003]} />
-      <meshStandardMaterial color="#b7af9c" metalness={0.55} roughness={0.48} flatShading />
+    {Array.from({length:24},(_,i)=><mesh key={i} position={[(i-11.5)*.00365,.003+sleeveH*.42,-.089]} rotation={[0,0,i%2?.28:-.28]}>
+      <boxGeometry args={[.0038,.0015,.009]}/>
+      <meshStandardMaterial color="#d2ad71" metalness={.32}/>
+    </mesh>)}
+    <mesh position={[0,.008,.024]} rotation={[0,.02,0]}>
+      <boxGeometry args={[.074,.001,.105]}/>
+      <meshStandardMaterial color="#f5e7c5" roughness={.38}/>
     </mesh>
 
     {/* Actual remaining wafers stacked inside the pack (100% diegetic depletion) */}
     {visibleWafers > 0 && Array.from({ length: visibleWafers }, (_, idx) => {
       const col = idx % 2;
       const tier = Math.floor(idx / 2);
-      const zOff = col === 0 ? 0.017 : -0.007;
+      const zOff = .024 - col*.008;
       const yOff = 0.0096 + tier * 0.0102;
       return (
         <group
           key={idx}
-          position={[(col - 0.5) * 0.0025, yOff, zOff]}
+          position={[(col - 0.5) * 0.033, yOff, zOff]}
           rotation={[0, (idx % 2 === 0 ? 0.018 : -0.015), 0]}
-          scale={[0.92, 0.86, 0.86]}
+          scale={[0.50, 0.86, 0.94]}
         >
           <ReedWaferMesh />
         </group>
@@ -627,35 +673,6 @@ export function ReedBiscuitPackMesh({
       </mesh>
     ))}
 
-    {/* Wrap-around Paper Sleeve (top + side skirts, collapses & crinkles when empty) */}
-    <group
-      position={[0, 0, sleeveZ]}
-      rotation={[empty ? 0.06 : peelOpen ? -0.14 : 0, 0, empty ? 0.04 : 0]}
-    >
-      {/* Top sleeve panel */}
-      <mesh position={[0, sleeveH, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.084, 0.0035, 0.08]} />
-        <meshStandardMaterial color="#b38e60" roughness={0.78} flatShading />
-      </mesh>
-      {/* Printed Little Reed archival label */}
-      <mesh position={[0, sleeveH + 0.0022, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[0.08, 0.076]} />
-        <meshStandardMaterial
-          map={map}
-          roughness={0.76}
-          emissive="#bc924b"
-          emissiveIntensity={highlighted ? 0.34 : 0}
-        />
-      </mesh>
-      {/* Side skirts wrapping down to the tray */}
-      {[-1, 1].map((side) => (
-        <mesh key={`skirt-${side}`} position={[side * 0.0415, sleeveH * 0.54, 0]} castShadow>
-          <boxGeometry args={[0.003, sleeveH * 0.92, 0.08]} />
-          <meshStandardMaterial color="#9e7a4e" roughness={0.8} flatShading />
-        </mesh>
-      ))}
-    </group>
-
     {/* Torn/peeled foil side flaps */}
     {[-1, 1].map((side) => (
       <mesh key={side} position={[side * 0.04, empty ? 0.0085 : 0.016, 0.029]}
@@ -666,7 +683,7 @@ export function ReedBiscuitPackMesh({
     ))}
     {/* Crimped foil tear collar at sleeve opening */}
     {Array.from({ length: 6 }, (_, fold) => (
-      <mesh key={fold} position={[(fold - 2.5) * 0.012, empty ? 0.014 : sleeveH + 0.002, 0.012 + (fold % 2) * 0.003]}
+      <mesh key={fold} position={[(fold - 2.5) * 0.012, empty ? 0.014 : sleeveH + 0.002, (peelOpen ? 0 : .019) + (fold % 2) * 0.003]}
         rotation={[peelOpen ? -0.82 : -0.45, 0, (fold % 2 - 0.5) * 0.28]}>
         <boxGeometry args={[0.013, 0.0018, 0.014]} />
         <meshStandardMaterial color={fold % 2 ? '#9c907c' : '#cfc5ac'} metalness={0.58} roughness={0.42} flatShading />
@@ -738,7 +755,7 @@ export function SeaBreezeTinMesh({
   });
 
   return <group>
-    {/* Brushed enamel tin base */}
+    <TinLatch />
     <mesh position={[0, 0.01, 0]} castShadow receiveShadow>
       <primitive object={tinBaseGeometry} attach="geometry" />
       <meshStandardMaterial color="#6e8981" metalness={0.56} roughness={0.42} flatShading />
@@ -796,31 +813,15 @@ export function SeaBreezeTinMesh({
           ref={isActiveTake ? liftedMintRef : undefined}
           position={[x * 0.03, 0.0235, z * 0.016]}
         >
-          {variant === 'clean' ? (
-            <>
-              <mesh castShadow>
-                <cylinderGeometry args={[0.0098, 0.0104, 0.0062, 10]} />
-                <meshStandardMaterial color={color} roughness={0.56} flatShading />
-              </mesh>
-              {/* Embossed pastille score line */}
-              <mesh position={[0, 0.0033, 0]}>
-                <boxGeometry args={[0.012, 0.0007, 0.0014]} />
-                <meshStandardMaterial color="#b6c6a4" roughness={0.65} />
-              </mesh>
-            </>
-          ) : (
-            <mesh scale={[1, 0.66, 0.86]} castShadow>
-              <icosahedronGeometry args={[0.0108, 0]} />
-              <meshStandardMaterial
-                color={color}
-                roughness={variant === 'B' ? 0.24 : 0.48}
-                metalness={variant === 'B' ? 0.28 : 0}
-                transparent={variant === 'veined'}
-                opacity={variant === 'veined' ? 0.84 : 1}
-                flatShading
-              />
-            </mesh>
-          )}
+          <mesh castShadow scale={variant === 'clean' ? 1 : [1,1.24,.94]}>
+            <latheGeometry args={[PASTILLE, 16]} />
+            <meshStandardMaterial color={color} roughness={variant==='clean'?.74:.31} />
+          </mesh>
+          {variant === 'clean' && <MintPress />}
+          {variant === 'B' && <mesh position={[0,.0043,0]} scale={[1,.42,.8]}>
+            <sphereGeometry args={[.006,10,6]} />
+            <meshStandardMaterial color="#b7584a" roughness={.23} />
+          </mesh>}
           {(variant === 'A' || variant === 'veined') && <mesh position={[0, 0.0046, 0]} rotation={[0, 0.38, 0.16]}>
             <boxGeometry args={[0.014, 0.001, 0.0016]} />
             <meshStandardMaterial color={variant === 'A' ? '#4e222d' : '#55826f'} />
@@ -847,7 +848,7 @@ export function SeaBreezeTinMesh({
           flatShading
         />
       </mesh>
-      {/* Inner bare-tin lid underside (visible when flipped open) */}
+      <TinLidLining />
       <mesh position={[0, -0.0048, 0.0375]} rotation={[Math.PI / 2, 0, 0]}>
         <planeGeometry args={[0.108, 0.066]} />
         <meshStandardMaterial color="#8d9992" metalness={0.55} roughness={0.48} />
@@ -914,24 +915,25 @@ export const CoffeeMugMesh: React.FC<{
   const glaze = isS3B ? '#e3cbc4' : isS3A || lensBroken ? '#6e5e59' : '#cec6b1';
   const clampedFill = Math.max(0, Math.min(1, fillLevel));
   const liquidY = 0.02 + clampedFill * 0.056;
-  const liquidRadius = 0.0345 + clampedFill * 0.0062;
+  const liquidRadius = .0374 + clampedFill * .0025;
   return (
     <group scale={1.15}>
       <mesh castShadow receiveShadow>
-        <latheGeometry args={[MUG_PROFILE, 12]} />
+        <latheGeometry args={[MUG_PROFILE, 24]} />
         <meshStandardMaterial color={ceramic ? "#dfc0b9" : glaze} roughness={ceramic ? 0.78 : 0.46}
           {...ceramic} bumpScale={0.004} flatShading={!ceramic} />
       </mesh>
-      {/* Unglazed matte stoneware foot ring */}
-      <mesh position={[0, 0.0028, 0]}>
-        <cylinderGeometry args={[0.0348, 0.0326, 0.0052, 12]} />
-        <meshStandardMaterial color="#9e927d" roughness={0.88} flatShading />
+      <MakerSeal />
+      <mesh position={[0,.002,0]} rotation={[Math.PI/2,0,0]}>
+        <torusGeometry args={[.033,.002,6,24]} />
+        <meshStandardMaterial color="#9d7958" roughness={.9} />
       </mesh>
-      {/* Institutional olive-sage ceramic rim band */}
-      <mesh position={[0, 0.089, 0]}>
-        <cylinderGeometry args={[0.0472, 0.047, 0.0045, 12, 1, true]} />
-        <meshStandardMaterial color={isS3B ? '#c27782' : isS3A || lensBroken ? '#4f3e3f' : '#5d6a54'} roughness={0.48} flatShading />
-      </mesh>
+      {[[.091,.0483,.005],[.082,.0459,.0015],[.018,.045,.0025],[.023,.0454,.0012]].map(([y,r,h])=>(
+        <mesh key={y} position={[0,y,0]}>
+          <cylinderGeometry args={[r,r,h,24,1,true]} />
+          <meshStandardMaterial color={isS3B ? '#b54e6b' : isS3A || lensBroken ? '#493235' : '#27524e'} roughness={.33} />
+        </mesh>
+      ))}
 
       {/* Dried coffee tide-mark ring inside upper mug wall when partially drunk */}
       {clampedFill < 0.92 && (
@@ -962,7 +964,7 @@ export const CoffeeMugMesh: React.FC<{
       {clampedFill > 0.02 ? (
         <>
           <mesh position={[0, liquidY, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <circleGeometry args={[liquidRadius, 12]} />
+            <circleGeometry args={[liquidRadius, 24]} />
             <meshStandardMaterial
               color={isS3B ? '#852b3f' : isS3A || lensBroken ? '#300509' : '#2d1c12'}
               roughness={0.22}
@@ -1005,17 +1007,14 @@ export const CoffeeMugMesh: React.FC<{
         </group>
       )}
 
-      {/* Ceramic D-handle with thickened attachment joints */}
-      <mesh position={[0.049, 0.049, 0]} rotation={[0, 0, -Math.PI * 0.61]} castShadow>
-        <torusGeometry args={[0.024, 0.0064, 6, 9, Math.PI * 1.22]} />
-        <meshStandardMaterial color={glaze} roughness={0.46} flatShading />
+      <mesh castShadow>
+        <tubeGeometry args={[MUG_GRIP,21,.0072,8,false]} />
+        <meshStandardMaterial color={glaze} roughness={.36} />
       </mesh>
-      {[0.07, 0.028].map((hy, hIdx) => (
-        <mesh key={hIdx} position={[0.045, hy, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.0072, 0.0082, 0.01, 6]} />
-          <meshStandardMaterial color={glaze} roughness={0.46} flatShading />
-        </mesh>
-      ))}
+      {[.079,.024].map(y=><mesh key={y} position={[.045,y,0]} scale={[1.3,1,1]}>
+        <sphereGeometry args={[.010,12,8]} />
+        <meshStandardMaterial color={glaze} roughness={.44} />
+      </mesh>)}
     </group>
   );
 };
@@ -1227,9 +1226,9 @@ export const WitheredPlantMesh: React.FC<{
         onInspect();
       }}
     >
-      {/* Faceted Terracotta Pot */}
+      <PlanterBase />
       <mesh position={[0, 0.055, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.072, 0.05, 0.11, 7]} />
+        <cylinderGeometry args={[0.072, 0.05, 0.11, 14]} />
         <meshStandardMaterial
           color={hovered ? '#b56846' : lensBroken ? '#b85b3f' : '#9c5638'}
           roughness={0.85}
@@ -1238,7 +1237,7 @@ export const WitheredPlantMesh: React.FC<{
       </mesh>
       {/* Top Rim Collar */}
       <mesh position={[0, 0.108, 0]} castShadow>
-        <cylinderGeometry args={[0.079, 0.076, 0.022, 7]} />
+        <cylinderGeometry args={[0.079, 0.076, 0.022, 14]} />
         <meshStandardMaterial
           color={hovered ? '#c27452' : '#a86040'}
           roughness={0.8}
@@ -1247,7 +1246,7 @@ export const WitheredPlantMesh: React.FC<{
       </mesh>
       {/* Soil Bed (Wet Moldy in S3-A, Rich Warm in S3-B) */}
       <mesh position={[0, 0.116, 0]}>
-        <cylinderGeometry args={[0.068, 0.068, 0.008, 7]} />
+        <cylinderGeometry args={[0.068, 0.068, 0.008, 14]} />
         <meshStandardMaterial
           color={isS3A ? '#191311' : isS3B ? '#4a262c' : '#3b2b1e'}
           roughness={isS3A ? 0.42 : 0.95}
@@ -1258,28 +1257,21 @@ export const WitheredPlantMesh: React.FC<{
       {/* Crooked Stems & Drooping Leaves (S3-A Blackened Skeletal / S3-B Smooth-Shaded Fleshy Orchids) */}
       {stems.map((s, idx) => (
         <group key={idx} position={s.pos} rotation={s.rot}>
-          <mesh position={[0, s.len * 0.5, 0]}>
-            <boxGeometry args={[0.01, s.len, 0.01]} />
+          <mesh position={[0, s.len * 0.5 - .026, 0]}>
+            <cylinderGeometry args={[.0026,.005,s.len + .052,6]} />
             <meshStandardMaterial
               color={isS3A ? '#1f1916' : isS3B ? '#6e3242' : '#5e5332'}
               roughness={isS3A ? 0.72 : 0.85}
               flatShading={!isS3B}
             />
           </mesh>
-          {/* Low-Poly Leaf Blade (absent/shrivelled in S3-A) */}
-          {!isS3A && (
-            <mesh
-              position={[0.018, s.len * 0.72, 0]}
-              rotation={[0.45, 0.2, isS3B ? -0.35 : -0.95]}
-            >
-              <boxGeometry args={[0.044, 0.006, 0.022]} />
-              <meshStandardMaterial
-                color={isS3B ? '#8f4656' : idx % 2 === 0 ? '#7e6f3d' : '#8d7841'}
-                roughness={isS3B ? 0.36 : 0.8}
-                flatShading={!isS3B}
-              />
-            </mesh>
-          )}
+          {!isS3A && [0,1,2].map(n => (
+            <group key={n} position={[0, s.len * (.26+n*.30), 0]}
+              rotation={[.23*n, (idx*2.39+n*2.8), isS3B ? .43 : -.31+n*.13]}
+              scale={1-n*.15}>
+              <FoldedLeaf bloom={isS3B} index={idx+n} />
+            </group>
+          ))}
           {/* S3-B Smooth-Shaded Fleshy Orchid Blooms (NEVER shown in S3-A!) */}
           {isS3B && (
             <group position={[0, s.len + 0.012, 0]}>
@@ -1308,6 +1300,8 @@ export const WitheredPlantMesh: React.FC<{
    6. INSTITUTIONAL GREEN 3-TIER METAL FILING CABINET (with Side Photo & Clutter)
    ============================================================================ */
 interface FilingCabinetMeshProps {
+  suggestDrawer?: boolean;
+  inspecting?: number;
   position: [number, number, number];
   rotation: [number, number, number];
   lang: Language;
@@ -1423,6 +1417,7 @@ const DrawerInteriorItem: React.FC<{
 };
 
 export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
+  suggestDrawer, inspecting,
   position,
   rotation,
   lang,
@@ -1489,7 +1484,8 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
       if (!grp) return;
 
       const isUnlocked = !drawerLocks[idx];
-      const desiredZ = isUnlocked && openDrawers[idx] ? 0.44 : 0;
+      const desiredZ = isUnlocked && openDrawers[idx] ? 0.44
+        : isUnlocked && idx === 0 && suggestDrawer ? 0.065 : 0;
       slideProgressRef.current[idx] = THREE.MathUtils.lerp(
         slideProgressRef.current[idx],
         desiredZ,
@@ -1550,7 +1546,7 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
         <meshStandardMaterial color={changedSteel ? "#e5c9ae" : "#60725b"} map={enamel} metalness={0.2} roughness={changedSteel ? 0.88 : 0.6} {...shellMaps} bumpScale={0.013} />
       </mesh>
 
-      {/* Slightly Darker Recessed Front Cavity Shadow Frame */}
+      <CabinetFrame />
       <mesh position={[0, 0.64, 0.275]}>
         <boxGeometry args={[0.45, 1.2, 0.016]} />
         <meshStandardMaterial color={finish === 'rot' ? '#6a3e34' : finish === 'bloom' ? '#a47779' : '#232d23'}
@@ -1626,14 +1622,14 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                     <meshStandardMaterial color="#7b827e" metalness={0.7} roughness={0.35} flatShading />
                   </mesh>
 
-                  {/* 5 Hanging Manila & Olive File Folders in Back Half */}
+                  {/* Keep the hanging files behind the removable folders */}
                   {[
                     { z: -0.17, color: '#53614d', tabX: -0.11 },
                     { z: -0.145, color: '#c4b491', tabX: -0.04 },
                     { z: -0.12, color: '#4d5b49', tabX: 0.05 },
                     { z: -0.095, color: '#cfc09f', tabX: -0.08 },
                     { z: -0.07, color: '#596753', tabX: 0.1 },
-                  ].map((f, fi) => (
+                  ].slice(0, 2).map((f, fi) => (
                     <group key={fi} position={[0, -0.06, f.z]}>
                       {/* Metal Hanging Bar */}
                       <mesh position={[0, 0.036, 0]}>
@@ -1690,7 +1686,7 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                       itemId === 'prop_stamp';
                     const dossierIndex = ['file01', 'file02', 'file03'].indexOf(itemId);
                     const slotPos: [number, number, number] = dossierIndex >= 0
-                      ? [(dossierIndex - 1) * 0.13, -0.103, idx === 0 ? -0.085 : -0.068]
+                      ? [(dossierIndex - (idx === 0 ? 1.5 : 0.5)) * 0.157, -0.098, idx === 0 ? -0.06 : -0.084]
                       : isDrawerEvidence(itemId)
                       ? [(itemIdx - 1) * 0.132, -0.104, 0.035]
                       : isProp
@@ -1702,7 +1698,7 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                             : 0.012,
                           -0.092,
                           itemId === 'prop_cassette'
-                            ? 0.048
+                            ? 0.105
                             : itemId === 'prop_photo_scrap'
                             ? 0.04
                             : 0.078,
@@ -1715,7 +1711,7 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                     const slotRot: [number, number, number] = isDrawerEvidence(itemId)
                       ? [0, (itemIdx - 1) * 0.016, 0]
                       : isProp
-                      ? [0, itemId === 'prop_magnifier' ? 0.36 : -0.08, 0]
+                      ? [0, itemId === 'prop_magnifier' ? 0.28 : -0.08, 0]
                       : [0, (itemIdx - 0.5) * 0.12, 0];
 
                     return (
@@ -1725,7 +1721,7 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                         position={slotPos}
                         rotation={slotRot}
                         lang={lang}
-                        isDrawerOpen={isOpen}
+                        isDrawerOpen={isOpen && inspecting === idx}
                         onPick={() => onPickDrawerItem(idx, itemId)}
                         onHoverLabel={onHoverLabel}
                       />
@@ -1777,43 +1773,15 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                 <planeGeometry args={[0.145, 0.058]} />
                 <meshStandardMaterial
                   map={labelTextures[idx]}
+                  emissive={idx === 0 && suggestDrawer ? '#aa7029' : '#000000'}
+                  emissiveIntensity={0.45}
                   roughness={0.62}
                   flatShading
                 />
               </mesh>
 
-              {/* Chunky Dark-Metal Pull Handle (Top Drawer #01-A only; #02-B/#03-C use Hasp & Padlock) */}
-              {idx === 0 && (
-                <group position={[0, 0.015, 0.024]}>
-                  <mesh position={[0, 0, 0.012]}>
-                    <boxGeometry args={[0.16, 0.022, 0.016]} />
-                    <meshStandardMaterial
-                      color="#1b1e1c"
-                      metalness={0.6}
-                      roughness={0.58}
-                      flatShading
-                    />
-                  </mesh>
-                  <mesh position={[-0.07, 0, 0.002]}>
-                    <boxGeometry args={[0.02, 0.022, 0.018]} />
-                    <meshStandardMaterial
-                      color="#1b1e1c"
-                      metalness={0.6}
-                      roughness={0.58}
-                      flatShading
-                    />
-                  </mesh>
-                  <mesh position={[0.07, 0, 0.002]}>
-                    <boxGeometry args={[0.02, 0.022, 0.018]} />
-                    <meshStandardMaterial
-                      color="#1b1e1c"
-                      metalness={0.6}
-                      roughness={0.58}
-                      flatShading
-                    />
-                  </mesh>
-                </group>
-              )}
+              <DrawerBeading />
+              {idx === 0 && <ArchivePull />}
 
               {/* Institutional Steel Hasp-and-Staple + Hanging 4-Wheel Combination Padlock */}
               {idx > 0 && (
@@ -1841,7 +1809,8 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
 
       {/* CABINET-TOP CLUTTER (y = 1.28): Stacked Cardboard Archive Boxes + Crooked Binder */}
       <group position={[-0.1, 1.28, -0.07]}>
-        {/* Bottom Archive Box */}
+        <group rotation={[0,.06,0]}><FileBoxTrim /></group>
+        <group position={[.01,.150,.01]} rotation={[0,-.14,0]} scale={[.836,.786,.82]}><FileBoxTrim /></group>
         <mesh position={[0, 0.07, 0]} rotation={[0, 0.06, 0]} castShadow receiveShadow>
           <boxGeometry args={[0.24, 0.14, 0.22]} />
           <meshStandardMaterial color="#8f8068" roughness={0.88} flatShading />
@@ -1870,7 +1839,7 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
           <boxGeometry args={[0.21, 0.016, 0.19]} />
           <meshStandardMaterial color="#6e614d" roughness={0.88} flatShading />
         </mesh>
-        <mesh position={[0.01, 0.205, 0.102]} rotation={[0, -0.14, 0]}>
+        <mesh position={[-0.0028, 0.205, 0.101]} rotation={[0, -0.14, 0]}>
           <planeGeometry args={[0.09, 0.036]} />
           <meshStandardMaterial color="#dfd6c0" roughness={0.9} flatShading />
         </mesh>
@@ -2313,10 +2282,12 @@ export const VintageDeskLampMesh: React.FC<VintageDeskLampMeshProps> = ({
         </mesh>
       ))}
 
+      <LampMechanics />
       {isS3B && <LampRootGrowth />}
 
       {/* Faceted Metal Lamp Shade & Bulb Mouth */}
       <group ref={headGroupRef} position={[0.105, 0.495, 0.22]} rotation={[-0.38, 0, 0.27]}>
+        <LampCap />
         <mesh castShadow>
           <cylinderGeometry args={[0.037, 0.101, 0.113, 10, 1, true]} />
           <meshStandardMaterial

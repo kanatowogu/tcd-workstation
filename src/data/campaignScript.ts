@@ -319,7 +319,7 @@ const CAMPAIGN_SCRIPT_EN: CampaignScriptBundle = {
     operatingManual: {
       title: 'General Archive & Correction Office · Sector B Night Manual',
       edition: '2583 Revision',
-      creed: 'The Correction Department does not investigate facts. It maintains the consistency of records.',
+      creed: 'When records disagree, use the current bulletin or the corresponding archive entry.',
       sections: [
         {
           heading: '1. Cross-Checking & Redaction',
@@ -640,29 +640,29 @@ const CAMPAIGN_SCRIPT_EN: CampaignScriptBundle = {
       lines: [
         {
           id: 'd302_l1',
-          label: 'Confinement',
-          value: '1,095 nights. Subject maintains fictional colleague and family routine.',
+          label: 'Nights on duty',
+          value: '1,095 nights. No record of Arthur Vance serving in Sector B.',
         },
         {
           id: 'd302_l2',
           label: 'Physical State',
-          value: 'Severe carbon-resin saturation across facial planes; right carpal joints calcified around marker.',
+          value: 'Carbon ink has seeped into the skin of the face. The right wrist is calcified around the black marker.',
         },
         {
           id: 'd302_l3',
           label: 'Disposition',
-          value: 'Subject 302-47 remains in basement custody. File under PERSONNEL to conclude shift.',
+          value: '302-47 remains in custody at the underground station.',
           isRequiredRedaction: true,
           isFinalForkLine: true,
         },
       ],
-      footnote: 'Final Custody Copy · Submit under PERSONNEL (redacted or unredacted) to close shift.',
+      footnote: 'Final copy · Attach the PERSONNEL card. The last line may be redacted or left intact.',
       requiredCategory: 'personnel',
       creditReward: 0,
-      onInspectSubtitle: 'The ink has worked under my fingernails. Look at the last line.',
-      onApproveSubtitle: 'Press the chisel tip down until it bleeds through the blotter.',
-      onRetainSubtitle: 'The ink does not wash off anyway. Look up at the monitor.',
-      onRefuseForkSubtitle: 'Submit the page bare and look at the monitor.',
+      onInspectSubtitle: 'Ink under my nails again.',
+      onApproveSubtitle: 'The ink has soaked through to the blotter.',
+      onRetainSubtitle: 'The last line is still legible.',
+      onRefuseForkSubtitle: 'The original wording stands.',
     },
   },
 
@@ -748,7 +748,7 @@ const CAMPAIGN_SCRIPT_EN: CampaignScriptBundle = {
           id: 'rpg_2',
           location: 'INNER ROOM · SUMMER 2582',
           speaker: 'Living Room Frame',
-          text: 'Nora and Clara walked safely into June 2582. Knowing they live somewhere dry makes your chest feel remarkably light.',
+          text: 'June. Hang on. June of ’82.',
           happyChoice: 'Let them keep the sun.',
           refuseChoice: 'Leave the paper coat.',
           forcedRewriteText: 'You do not need the borrowed name.',
@@ -1009,12 +1009,12 @@ const CAMPAIGN_SCRIPT_EN: CampaignScriptBundle = {
             {
               id: 'd301b_l1',
               label: 'Household Status',
-              value: 'Nora & Clara Hale cleared Nov 14, 2580; thriving in June 2582 photographs (Clara age 3.5).',
+              value: 'Nora and Clara Hale moved out on 2580-11-14. Both appear in the June 2582 photograph. Clara was three and a half.',
             },
             {
               id: 'd301b_l2',
-              label: 'Sub-Tank Exchange',
-              value: 'M. Hale concluded Nov 13, 2580; resin ink and subsurface substrate formed Keeper 302-47.',
+              label: 'Station nameplate',
+              value: 'Martin Hale’s record ends on 2580-11-13. His nameplate is still in use at the station assigned to Keeper 302-47.',
               isRequiredRedaction: true,
             },
             {
@@ -1171,7 +1171,7 @@ const CAMPAIGN_SCRIPT_ZH: CampaignScriptBundle = {
     operatingManual: {
       title: '综合档案更正署 · B 区夜班值守手册',
       edition: '2583 年修订版',
-      creed: '更正部不负责调查事实，只负责维护档案的一致性。',
+      creed: '账面有出入时，以当期简报或档案库对应条目为准。',
       sections: [
         {
           heading: '一、对照核验与涂黑',
@@ -1492,29 +1492,29 @@ const CAMPAIGN_SCRIPT_ZH: CampaignScriptBundle = {
       lines: [
         {
           id: 'd302_l1',
-          label: '监禁时长',
-          value: '1,095 夜。对象借虚构搭档与家庭日常维持日常假象。',
+          label: '值守时长',
+          value: '1,095 夜。未查到亚瑟·万斯在 B 区的值守记录。',
         },
         {
           id: 'd302_l2',
           label: '躯体状态',
-          value: '面部呈重度碳墨渗蚀；右手腕骨与黑色粗头马克笔钙化粘连。',
+          value: '面部有大面积碳墨渗入。右腕骨钙化，与黑色粗头马克笔粘连。',
         },
         {
           id: 'd302_l3',
-          label: '终局处置',
-          value: '302-47 留守地下封闭值守。归入「人事」类提交以结束本班。',
+          label: '处置意见',
+          value: '302-47 继续留在地下工位，实行封闭值守。',
           isRequiredRedaction: true,
           isFinalForkLine: true,
         },
       ],
-      footnote: '终审副本 · 无论涂黑或保留，夹附「人事」卡提交即进入终局。',
+      footnote: '终审副本 · 末行可涂黑或保留原文。提交时夹附「人事」卡。',
       requiredCategory: 'personnel',
       creditReward: 0,
-      onInspectSubtitle: '黑墨早就渗进指节缝里洗不掉了。看看最后一行吧。',
-      onApproveSubtitle: '把笔尖压下去，直到墨水透进桌垫。',
-      onRetainSubtitle: '涂不涂黑都洗不掉了。抬头看显示器。',
-      onRefuseForkSubtitle: '留着原文交上去，抬头看显示器。',
+      onInspectSubtitle: '指甲缝里又是墨。',
+      onApproveSubtitle: '墨透到桌垫上了。',
+      onRetainSubtitle: '最后一行还看得清。',
+      onRefuseForkSubtitle: '末行照原文提交。',
     },
   },
 
@@ -1600,7 +1600,7 @@ const CAMPAIGN_SCRIPT_ZH: CampaignScriptBundle = {
           id: 'rpg_2',
           location: '内室 · 2582 年夏',
           speaker: '客厅相框',
-          text: '诺拉和克拉拉早已平安走进了 2582 年的六月。知道她们住在干爽的地面上，胸口竟然只觉得松快。',
+          text: '六月。等等，八二年的六月。',
           happyChoice: '把阳光留给她们。',
           refuseChoice: '留下那件旧纸衣。',
           forcedRewriteText: '你早就不必借用那个名字了。',
@@ -1861,12 +1861,12 @@ const CAMPAIGN_SCRIPT_ZH: CampaignScriptBundle = {
             {
               id: 'd301b_l1',
               label: '原住户去向',
-              value: '诺拉与克拉拉·黑尔于 2580-11-14 平安迁出，2582 年 6 月相片证实母女安好（克拉拉三岁半）。',
+              value: '诺拉与克拉拉·黑尔于 2580-11-14 迁出。2582 年 6 月的照片中有母女二人，克拉拉当时三岁半。',
             },
             {
               id: 'd301b_l2',
-              label: '积水池交汇',
-              value: '马丁·黑尔于 2580-11-13 终结；碳墨与地底基底交融，诞出守档者 302-47。',
+              label: '工位名牌',
+              value: '马丁·黑尔的记录截至 2580-11-13。守档者 302-47 的工位仍沿用他的名牌。',
               isRequiredRedaction: true,
             },
             {

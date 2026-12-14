@@ -1576,12 +1576,13 @@ export function renderCh01DossierCanvas(
 
   // Top Header Row: Form Code Badge & Stamp Box
   ctx.fillStyle = '#1c1a17';
-  ctx.fillRect(24, 20, 74, 20);
-  ctx.fillStyle = '#f2ede0';
   ctx.font = lang === 'zh' ? 'bold 12px serif' : 'bold 11px monospace';
+  const codeWidth = Math.min(154, Math.max(74, Math.ceil(ctx.measureText(spec.code).width) + 12));
+  ctx.fillRect(24, 20, codeWidth, 20);
+  ctx.fillStyle = '#f2ede0';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(spec.code, 61, 30.5);
+  ctx.fillText(spec.code, 24 + codeWidth / 2, 30.5, codeWidth - 8);
 
   // Institutional Stamp Box (top right)
   ctx.save();
@@ -1592,7 +1593,7 @@ export function renderCh01DossierCanvas(
   ctx.strokeRect(-32, -9.5, 64, 19);
   ctx.fillStyle = '#7d2428';
   ctx.font = lang === 'zh' ? 'bold 9.5px serif' : 'bold 8.5px monospace';
-  ctx.fillText(lang === 'zh' ? spec.stampZh : spec.stampEn, 0, 0.5);
+  ctx.fillText(lang === 'zh' ? spec.stampZh : spec.stampEn, 0, 0.5, 58);
   ctx.restore();
 
   // Document Title
@@ -2111,8 +2112,11 @@ export function renderFeedbackSlipCanvas(
     ? 'bold 25px serif'
     : 'bold 22px monospace';
   const mainText = lang === 'zh' ? slip.textZh : slip.textEn;
+  if (isApproved && mainText.length <= 48) {
+    ctx.font = lang === 'zh' ? 'bold 33px serif' : 'bold 28px monospace';
+  }
   const lines = wrapCanvasText(ctx, mainText, W - 48);
-  let y = isApproved ? 46 : 68;
+  let y = isApproved ? Math.max(34, 105 - lines.length * 19) : 68;
   lines.slice(0, 3).forEach((ln) => {
     ctx.fillText(ln, 24, y);
     y += isHand ? 42 : 34;

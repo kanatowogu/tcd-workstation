@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { getCampaignScript } from '../data/campaignScript';
 import { Language } from '../types';
 import { soundEngine } from '../utils/soundEngine';
@@ -11,41 +11,89 @@ interface EmployeeManualDrawerProps {
   hideSpineTab?: boolean;
 }
 
-type ManualPageIndex = 0 | 1 | 2 | 3;
+const plates = [
+  <g>
+    <path d="M26 9h84v78H26zM170 9h84v78h-84zM35 21h66M179 21h66M35 34h48m-48 28h56m-56 11h44M179 34h48m-48 28h56m-56 11h44"/>
+    <path strokeWidth="9" d="M35 48h66"/>
+    <path stroke="#85372c" d="M179 44h66v8h-66zM118 48h44m-7-6 7 6-7 6m-30-12-7 6 7 6"/>
+  </g>,
+  <g>
+    <path d="M8 27h98v42H8m0-37h98M8 64h98M174 27h32q14 0 14 14v48m-46-20v20M169 19h10v58h-10zM101 19h10v58h-10z"/>
+    <rect x="43" y="36" width="46" height="24" rx="8"/>
+    <path strokeWidth="4" d="M53 36v24m26-24v24"/>
+    <path stroke="#85372c" d="M118 48h43m-8-7 8 7-8 7M197 59v22m-6-7 6 7 6-7"/>
+    <circle cx="248" cy="48" r="14"/><text x="244" y="53" stroke="none" fill="currentColor">3</text>
+  </g>,
+  <g>
+    <path d="M16 9h58v78H16zM16 35h58M16 61h58M36 19h18v5H36zM36 45h18v5H36zM36 71h18v5H36zM94 12h90v62H94zM102 20h61v45h-61zM170 56h7m-7 6h7M106 79h66l10 8H96z"/>
+    <path stroke="#85372c" d="M109 29h41m-41 8h29m-29 8h36m-36 8h16"/>
+    <circle cx="224" cy="37" r="25"/><circle cx="224" cy="37" r="20"/>
+    <path d="M210 37h28m-14-14v28m17 5 5-5 24 25-5 5z"/>
+  </g>,
+  <g>
+    <path d="M44 9h192v78H44zM54 9v78M44 30h192M54 44h182M54 58h182M54 72h182M96 30v57m80-57v57M64 20h65m65 0h31M38 18h12m-12 20h12m-12 20h12m-12 20h12M63 37h24m-24 14h24m-24 14h24m39-28h36m-48 14h48m-23 14h23"/>
+    <path stroke="#85372c" d="m197 36 5 5 11-12m-16 21 5 5 11-12m-16 21 5 5 11-12"/>
+  </g>,
+];
 
 export const EmployeeManualDrawer: React.FC<EmployeeManualDrawerProps> = ({
-  lang,
-  isOpen,
-  onSetOpen,
-  hideSpineTab = false,
+  lang, isOpen, onSetOpen, hideSpineTab = false,
 }) => {
-  const [page, setPage] = useState<ManualPageIndex>(0);
+  const [turned, setTurned] = useState(false);
+  const manual = getCampaignScript(lang).stage1.operatingManual;
+  const zh = lang === 'zh';
+  const turn = useCallback((next: boolean) => {
+    if (next === turned) return;
+    soundEngine.playManualFlip();
+    setTurned(next);
+  }, [turned]);
+
+  const close = useCallback(() => {
+    soundEngine.playManualFlip();
+    onSetOpen(false);
+  }, [onSetOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        soundEngine.playManualFlip();
-        onSetOpen(false);
-      }
+      if (!['Escape', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') close();
+      else turn(e.key === 'ArrowRight');
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [isOpen, onSetOpen]);
+  }, [isOpen, close, turn]);
 
-  const manual = getCampaignScript(lang).stage1.operatingManual;
-  const diagrams = ['compare', 'chute', 'terminal', 'appendix'] as const;
-  const pages = manual.sections.map(({ heading, body }, index) => ({
-    num: `${index + 1} / ${manual.sections.length}`,
-    heading, body: [body], diagram: diagrams[index],
-    isAppendix: index === manual.sections.length - 1,
-  }));
-  const current = pages[page];
+  const page = (index: number) => {
+    const { heading, body } = manual.sections[index];
+    const right = index % 2 === 1;
+    const movable = index === 1 || index === 2;
+    const visible = turned === (index >= 2);
+    const label = right ? (zh ? '下一页' : 'Next spread') : (zh ? '上一页' : 'Previous spread');
+    return (
+      <article className={`hb-page ${right ? 'hb-right' : 'hb-left'}`} aria-hidden={!visible}
+        onClick={movable && visible ? () => turn(right) : undefined}>
+        <div className="hb-print">
+          <div className="hb-running">{right ? manual.edition : manual.title}</div>
+          <h3>{heading}</h3>
+          <svg viewBox="0 0 280 96" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+            {plates[index]}
+          </svg>
+          <p>{body}</p>
+          {index === 0 && <aside>{manual.creed}</aside>}
+          <div className="hb-folio"><span>P. 0{index + 1}</span>{right && manual.footer}</div>
+        </div>
+        {movable && visible && (
+          <button type="button" className="hb-turn" aria-label={label} />
+        )}
+      </article>
+    );
+  };
 
   return (
     <>
-      {/* Left-edge exposed hardcover spine when closed (optional) */}
       {!isOpen && !hideSpineTab && (
         <button
           type="button"
@@ -65,147 +113,20 @@ export const EmployeeManualDrawer: React.FC<EmployeeManualDrawerProps> = ({
         </button>
       )}
 
-      {/* Slide-out open hardcover manual */}
       {isOpen && (
-        <div
-          className="manual-scrim"
-          onClick={(e) => {
-            e.stopPropagation();
-            soundEngine.playManualFlip();
-            onSetOpen(false);
-          }}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            soundEngine.playManualFlip();
-            onSetOpen(false);
-          }}
-        >
-          <div
-            className="manual-book-panel manual-hardcover"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="manual-book-header">
-              <div>
-                <div className="manual-book-code">{manual.edition}</div><div className="manual-book-title">{manual.title}</div>
+        <div className="manual-scrim hb-room" lang={lang} role="dialog" aria-modal="true" aria-label={manual.title}
+          onClick={e => { e.stopPropagation(); close(); }}
+          onContextMenu={e => { e.preventDefault(); e.stopPropagation(); close(); }}>
+          <div className="hb-board" onClick={e => e.stopPropagation()}>
+            <button type="button" autoFocus className="hb-close" aria-label={zh ? '合上手册' : 'Close manual'} onClick={close}>×</button>
+            <div className="hb-spread">
+              {page(0)}
+              <div className={`hb-leaf${turned ? ' hb-turned' : ''}`}>
+                {page(1)}
+                {page(2)}
               </div>
-              <button
-                type="button"
-                className="manual-close-btn"
-                onClick={() => {
-                  soundEngine.playManualFlip();
-                  onSetOpen(false);
-                }}
-              >
-                ×
-              </button>
-            </div>
-
-            <div className="manual-page-body">
-              <div className="manual-page-num">{current.num}</div>
-              <h3 className="manual-page-heading">{current.heading}</h3>
-
-              {/* Minimal institutional line-art SVG workflow diagram */}
-              <div className="manual-diagram-box">
-                {current.diagram === 'compare' && (
-                  <svg viewBox="0 0 280 90" width="280" height="90">
-                    <rect x="20" y="10" width="84" height="70" fill="none" stroke="#2c261f" strokeWidth="2" />
-                    <line x1="30" y1="26" x2="94" y2="26" stroke="#2c261f" strokeWidth="1.5" />
-                    <rect x="30" y="38" width="64" height="10" fill="#181613" />
-                    <line x1="30" y1="60" x2="88" y2="60" stroke="#2c261f" strokeWidth="1.5" />
-                    <path d="M 116 45 L 154 45 M 148 39 L 156 45 L 148 51" fill="none" stroke="#7c2428" strokeWidth="2" />
-                    <rect x="170" y="10" width="84" height="70" fill="none" stroke="#2c261f" strokeWidth="2" strokeDasharray="4 2" />
-                    <line x1="180" y1="26" x2="244" y2="26" stroke="#2c261f" strokeWidth="1.5" />
-                    <line x1="180" y1="43" x2="244" y2="43" stroke="#7c2428" strokeWidth="2" />
-                    <line x1="180" y1="60" x2="238" y2="60" stroke="#2c261f" strokeWidth="1.5" />
-                  </svg>
-                )}
-                {current.diagram === 'chute' && (
-                  <svg viewBox="0 0 280 90" width="280" height="90">
-                    <rect x="24" y="14" width="76" height="64" fill="none" stroke="#2c261f" strokeWidth="2" />
-                    <rect x="66" y="8" width="44" height="24" fill="#dfd5bd" stroke="#2c261f" strokeWidth="1.8" />
-                    <line x1="72" y1="16" x2="104" y2="16" stroke="#7c2428" strokeWidth="2" />
-                    <path d="M 122 46 L 168 46 M 162 40 L 170 46 L 162 52" fill="none" stroke="#2c261f" strokeWidth="2" />
-                    <circle cx="218" cy="45" r="26" fill="none" stroke="#2c261f" strokeWidth="2.5" />
-                    <circle cx="218" cy="45" r="18" fill="#2c261f" />
-                    <circle cx="244" cy="24" r="4" fill="#3a7d4a" />
-                  </svg>
-                )}
-                {current.diagram === 'terminal' && (
-                  <svg viewBox="0 0 280 90" width="280" height="90">
-                    <rect x="30" y="12" width="90" height="64" fill="none" stroke="#2c261f" strokeWidth="2" />
-                    <rect x="38" y="20" width="74" height="44" fill="#18221e" />
-                    <line x1="46" y1="32" x2="96" y2="32" stroke="#7ec8a8" strokeWidth="2" />
-                    <line x1="46" y1="44" x2="88" y2="44" stroke="#7ec8a8" strokeWidth="2" />
-                    <circle cx="204" cy="40" r="22" fill="none" stroke="#2c261f" strokeWidth="2.5" />
-                    <line x1="220" y1="56" x2="244" y2="78" stroke="#2c261f" strokeWidth="4" />
-                    <text x="204" y="44" textAnchor="middle" fontSize="11" fontFamily="monospace" fill="#2c261f">
-                      2.0x
-                    </text>
-                  </svg>
-                )}
-                {current.diagram === 'appendix' && (
-                  <svg viewBox="0 0 280 90" width="280" height="90">
-                    {/* Minimal calm institutional icon trio: frame, calendar 13, closed drawer */}
-                    <rect x="26" y="16" width="54" height="58" fill="none" stroke="#3a332b" strokeWidth="1.8" />
-                    <line x1="36" y1="40" x2="70" y2="40" stroke="#3a332b" strokeWidth="3" />
-                    <rect x="113" y="16" width="54" height="58" fill="none" stroke="#3a332b" strokeWidth="1.8" />
-                    <line x1="113" y1="32" x2="167" y2="32" stroke="#6f2226" strokeWidth="2" />
-                    <text x="140" y="59" textAnchor="middle" fontSize="18" fontFamily="monospace" fill="#6f2226">
-                      13
-                    </text>
-                    <rect x="200" y="16" width="54" height="58" fill="none" stroke="#3a332b" strokeWidth="1.8" />
-                    <line x1="200" y1="35" x2="254" y2="35" stroke="#3a332b" strokeWidth="1.5" />
-                    <line x1="200" y1="54" x2="254" y2="54" stroke="#3a332b" strokeWidth="1.5" />
-                    <line x1="220" y1="64" x2="234" y2="64" stroke="#6f2226" strokeWidth="2.5" />
-                  </svg>
-                )}
-              </div>
-
-              {current.body.map((p, idx) => (
-                <p key={idx} className="manual-paragraph">
-                  {p}
-                </p>
-              ))}
-
-              {current.isAppendix && (
-                <div className="manual-rule-appendix-note">
-                  {manual.footer}
-                </div>
-              )}
-            </div>
-
-            <div className="manual-book-footer">
-              <button
-                type="button"
-                className="manual-nav-btn"
-                disabled={page === 0}
-                onClick={() => {
-                  soundEngine.playManualFlip();
-                  setPage((p) => (p > 0 ? ((p - 1) as ManualPageIndex) : p));
-                }}
-              >
-                {lang === 'zh' ? '← 上一页' : '← Prev'}
-              </button>
-              <span className="manual-page-dots">
-                {[0, 1, 2, 3].map((i) => (
-                  <span
-                    key={i}
-                    className={`manual-dot ${page === i ? 'active' : ''}`}
-                  />
-                ))}
-              </span>
-              <button
-                type="button"
-                className="manual-nav-btn"
-                disabled={page === 3}
-                onClick={() => {
-                  soundEngine.playManualFlip();
-                  setPage((p) => (p < 3 ? ((p + 1) as ManualPageIndex) : p));
-                }}
-              >
-                {lang === 'zh' ? '下一页 →' : 'Next →'}
-              </button>
+              {page(3)}
+              <div className="hb-binding" aria-hidden="true" />
             </div>
           </div>
         </div>
