@@ -657,6 +657,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   }, [launchAppRequest, openOrFocusApp]);
 
   const closeApp = useCallback((appId: OsAppId) => {
+    soundEngine.playKeyClick();
     setWindows((prev) => ({
       ...prev,
       [appId]: { ...prev[appId], isOpen: false, isMaximized: false },

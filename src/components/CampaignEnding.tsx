@@ -236,6 +236,9 @@ function EndingARun({ lang, onReplay, jump }: Pick<EndingAProps, 'lang' | 'onRep
   const script = getV5Script(lang).endingA;
   const [phase, setPhase] = useState<APhase>(jump?.phase ?? 'phase1_erasure');
   const [reverse, setReverse] = useState(false);
+  useEffect(() => {
+    if (phase === 'phase2_crimson') soundEngine.playInkBleed();
+  }, [phase]);
   useAfter(phase === 'opening' ? 2600 : null, phase, () => setPhase('phase1_erasure'));
   return <div className={`campaign-ending ending-a ending-a-${phase}`} data-testid="ending-a" data-phase={phase}>
     {phase === 'opening' && <section className="ending-title"><small>{script.endingCode}</small><h1>{script.endingTitle}</h1><p>{script.endingSubtitle}</p></section>}
@@ -329,7 +332,7 @@ function EndingBRun({ lang, openingLine, jump, onReveal, onReplay }: Omit<Ending
         {lang === 'zh' ? '跳过寓言' : 'Skip fable'}
       </button>
     </section>}
-    {phase === 'act3_dread' && <DreadSequence cards={script.act3DreadCards} variant="B" start={sceneIndex ?? 0} onEnd={() => setPhase('act4_reveal')} />}
+    {phase === 'act3_dread' && <DreadSequence cards={script.act3DreadCards} variant="B" start={sceneIndex ?? 0} onEnd={() => { soundEngine.playPaperTear(); setPhase('act4_reveal'); }} />}
     {phase === 'act4_reveal' && <ReverseB script={script.act4ReverseReveal}
       start={initial === 'reveal' || sceneIndex !== undefined ? boundedIndex(sceneIndex, script.act4ReverseReveal.revealSubtitles.length + 2) : -1}
       onReveal={onReveal} onEnd={() => setPhase('credits')} />}

@@ -1,6 +1,7 @@
 import {useRef,useLayoutEffect} from 'react'
 import {dimensions,size,type Placement,type Kind,type Item} from '../utils/spatialGrid'
 import {pixelSprite,type MintStage} from '../utils/pixelSprites'
+import {soundEngine} from '../utils/soundEngine'
 import './containerGrid.css'
 
 export type Drop = (()=>void)|false|null
@@ -70,7 +71,7 @@ export function ContainerGrid({kind,lang,storage,close,raise,slots,consume,stage
      grab.current=[e.clientX-root.current!.offsetLeft,e.clientY-root.current!.offsetTop]
      e.currentTarget.setPointerCapture(e.pointerId)
    }} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))clamp(e.clientX-grab.current[0],e.clientY-grab.current[1])}}>
-     {title}<button aria-label={zh?'关闭':'Close'} onPointerDown={e=>e.stopPropagation()} onClick={close}>×</button>
+     {title}<button aria-label={zh?'关闭':'Close'} onPointerDown={e=>e.stopPropagation()} onClick={()=>{soundEngine.playKeyClick();close()}}>×</button>
    </header>
    <div className="cg-grid" style={{width:cols*30,height:rows*30}}>
     {Array.from({length:cols*rows},(_,i)=><div className="cg-cell" key={i}/>)}
@@ -102,6 +103,7 @@ export function ContainerGrid({kind,lang,storage,close,raise,slots,consume,stage
          if(!drag.current||e.button!==0)return
          const moved=!!drag.current.ghost
          cancel()
+         soundEngine.playPaperRustle()
          storage?.release(i.id,moved?e.clientX:0,moved?e.clientY:0)
        }}>
         <img alt="" draggable={false} src={pixelSprite(sprite,{...info,stage,clipped:i.clipped})}/>

@@ -1401,7 +1401,10 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           isFocused={focusTarget === 'monitor'}
           isOverheadDocs={isOverheadDocs}
           interactionEnabled={isDeskIdle}
-          onFocusMonitor={() => onSelectFocus('monitor')}
+          onFocusMonitor={() => {
+            soundEngine.playLampSwitch();
+            onSelectFocus('monitor');
+          }}
           onExitFocus={() => onSelectFocus('none')}
           onHoverLabel={onHoverPropChange}
         />
@@ -1417,7 +1420,10 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           lang={lang}
           showWorldPrompt={showWorldPrompts}
           interactionEnabled={isDeskIdle}
-          onToggle={onToggleDeskLamp}
+          onToggle={() => {
+            soundEngine.playLampSwitch();
+            onToggleDeskLamp();
+          }}
           onHoverLabel={onHoverPropChange}
         />
 
@@ -1483,11 +1489,12 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
               h ? (lang === 'zh' ? '铝制便当盒' : 'Tin Lunchbox') : null
             )
           }
-          onSelect={() =>
+          onSelect={() => {
+            soundEngine.playMetalLatch();
             onSelectFocus(
               focusTarget === 'prop_lunchbox' ? 'none' : 'prop_lunchbox'
-            )
-          }
+            );
+          }}
         >
           <LunchboxMesh lensBroken={lensBroken} lang={lang} />
         </InteractableProp>}
@@ -1527,6 +1534,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             if (coffeeSips > 0) {
               onDrinkCoffee();
             } else {
+              soundEngine.playMetalLatch();
               onSelectFocus(focusTarget === 'prop_mug' ? 'none' : 'prop_mug');
             }
           }}
