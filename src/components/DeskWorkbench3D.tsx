@@ -2,7 +2,7 @@ import type { ActionCue } from './GraphicCueBar';
 import { ReedBiscuitPackMesh } from './InteractableProp';
 import {clearPreview,previewGrid,type Storage,type Drop} from './ContainerGrid';
 import {place,type Placement,type Item,type Kind} from '../utils/spatialGrid';
-import { zones, boundPaper, rackHit, saddleHit, snapPaper } from '../utils/deskGridSnap';
+import { W, H, slotZ, rack as rackCenter, saddle, mouth, zones, boundPaper, rackHit, saddleHit, snapPaper } from '../utils/deskGridSnap';
 import { withBase } from '../utils/withBase';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ThreeEvent, useFrame, useThree } from '@react-three/fiber';
@@ -115,11 +115,11 @@ interface SurfaceItemLayout {
 const DESK_RAY_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -DESK_TOP_Y);
 
 // Physical document dimensions (meters)
-const DOSSIER_3D_W = 0.336;
-const DOSSIER_3D_H = 0.446;
-const REF_3D_W = 0.336;
-const REF_3D_H = 0.446;
-const NOTE_3D_SIZE = 0.124;
+const DOSSIER_3D_W = W;
+const DOSSIER_3D_H = H;
+const REF_3D_W = W;
+const REF_3D_H = H;
+const NOTE_3D_SIZE = 0.175;
 const PHOTO_3D_W = 0.160;
 const PHOTO_3D_H = 0.128;
 const TAG_3D_W = 0.142;
@@ -128,10 +128,10 @@ const SLIP_3D_W = 0.132;
 const SLIP_3D_H = 0.056;
 
 // Fixed right/left perimeter desk station coordinates (clear of unified archival blotter)
-const TAG_HOLDER_POS: [number, number, number] = [0.50, DESK_TOP_Y, 0.47];
-const MARKER_PARK_POS: [number, number, number] = [.44, DESK_TOP_Y, .55];
-const MANUAL_BOOK_POS: [number, number, number] = [-0.57, DESK_TOP_Y, 0.30];
-const BISCUIT_PACK_POS: [number, number, number] = [-0.47, DESK_TOP_Y, 0.52];
+const TAG_HOLDER_POS: [number, number, number] = [.651, DESK_TOP_Y, .465];
+const MARKER_PARK_POS: [number, number, number] = [.412, DESK_TOP_Y, .56];
+const MANUAL_BOOK_POS: [number, number, number] = [-.664, DESK_TOP_Y, .315];
+const BISCUIT_PACK_POS: [number, number, number] = [-.634, DESK_TOP_Y, .54];
 
 // Strict monotonic vertical layering ladder (zero z-fighting, zero cross-sheet clipping)
 // Blotter top <= 0.766, DESK_TOP_Y = 0.768 (2mm clearance)
@@ -180,13 +180,13 @@ const DEFAULT_DOSSIERS: Record<Ch01DocId, DossierRuntimeState> = {
 };
 
 const INITIAL_LAYOUT: Record<SurfaceItemKey, SurfaceItemLayout> = {
-  arthur_note: { x:-.46,z:.27,w:NOTE_3D_SIZE,h:NOTE_3D_SIZE,order:2,scale:1,targetY:SHEET_BASE_Y },
-  family_photo: { x:-.46,z:.40,w:PHOTO_3D_W,h:PHOTO_3D_H,order:3,scale:1,targetY:SHEET_BASE_Y },
-  ref102: { x: zones[0], z: .305, w: REF_3D_W, h: REF_3D_H, order: 4, scale: 1, targetY: SHEET_BASE_Y },
-  ref101: { x:zones[0],z:.305,w:REF_3D_W,h:REF_3D_H,order:5,scale:1,targetY:SHEET_BASE_Y },
-  d103: { x: zones[1], z: .305, w: DOSSIER_3D_W, h: DOSSIER_3D_H, order: 6, scale: 1, targetY: SHEET_BASE_Y },
-  d102: { x: zones[1], z: .305, w: DOSSIER_3D_W, h: DOSSIER_3D_H, order: 7, scale: 1, targetY: SHEET_BASE_Y },
-  d101: { x:zones[1],z:.305,w:DOSSIER_3D_W,h:DOSSIER_3D_H,order:8,scale:1,targetY:SHEET_BASE_Y },
+  arthur_note: { x:-.421,z:.542,w:NOTE_3D_SIZE,h:NOTE_3D_SIZE,order:2,scale:1,targetY:SHEET_BASE_Y },
+  family_photo: { x:-.215,z:.542,w:PHOTO_3D_W,h:PHOTO_3D_H,order:3,scale:1,targetY:SHEET_BASE_Y },
+  ref102: { x: zones[0], z: slotZ, w: REF_3D_W, h: REF_3D_H, order: 4, scale: 1, targetY: SHEET_BASE_Y },
+  ref101: { x:zones[0],z:slotZ,w:REF_3D_W,h:REF_3D_H,order:5,scale:1,targetY:SHEET_BASE_Y },
+  d103: { x: zones[1], z: slotZ, w: DOSSIER_3D_W, h: DOSSIER_3D_H, order: 6, scale: 1, targetY: SHEET_BASE_Y },
+  d102: { x: zones[1], z: slotZ, w: DOSSIER_3D_W, h: DOSSIER_3D_H, order: 7, scale: 1, targetY: SHEET_BASE_Y },
+  d101: { x:zones[1],z:slotZ,w:DOSSIER_3D_W,h:DOSSIER_3D_H,order:8,scale:1,targetY:SHEET_BASE_Y },
 };
 
 const ALL_DOSSIERS: Ch01DocId[] = ['d101', 'd102', 'd103'];
@@ -259,6 +259,12 @@ function Turning({r,h,y,color,inner=0,sides=48}:{
   </group>;
 }
 
+// Lathe profiles in millimetres, measured from the lens centre.
+const profile = (points:number[][]) => points.map(([r,y])=>new THREE.Vector2(r/1000,y/1000));
+const rimProfile = profile([[74,-6],[77,-8],[84,-8],[87,-5],[87,4],[85,7],[82,7],
+  [81,6],[80,7],[77,7],[74,4],[74,-6]]);
+const handleProfile = profile([[10,121],[12,126],[12,130],[10,133],[9,143],
+  [10,155],[14,191],[15,210],[14,221],[11,227],[12,230],[11,234]]);
 const steel = '#979891';
 const arc = new THREE.CatmullRomCurve3([
   new THREE.Vector3(-.026,0,0),new THREE.Vector3(-.02,.013,0),
@@ -325,9 +331,9 @@ function Station({onPart, phase, loaded, tagged, ready, hot, parcel, dispense, d
     carrier.visible = send ? drop<1 : receive ? t>.16 : phase==='arrived'||phase==='open'||phase==='latched';
     if (send) {
       carrier.rotation.set(.42*swivel,0,-Math.PI/2*(1-swivel));
-      carrier.position.set(THREE.MathUtils.lerp(origin.current.x,.52,swivel),
+      carrier.position.set(THREE.MathUtils.lerp(origin.current.x,mouth.x,swivel),
         THREE.MathUtils.lerp(origin.current.y,.31,lift)-.36*drop*drop,
-        THREE.MathUtils.lerp(origin.current.z,.16+(.31-.094)*Math.tan(.42),swivel)-.36*Math.tan(.42)*drop*drop);
+        THREE.MathUtils.lerp(origin.current.z,mouth.z+(.31-.094)*Math.tan(.42),swivel)-.36*Math.tan(.42)*drop*drop);
       if (t>=1.54 && !settled.current) { settled.current=true; complete(); }
     } else if (receive) {
       const rise = ramp(.17,.65);
@@ -335,12 +341,12 @@ function Station({onPart, phase, loaded, tagged, ready, hot, parcel, dispense, d
       const land = ramp(.99,1.38);
       const y = -.05 + .36 * rise;
       carrier.rotation.set(.42*(1-turn),0,-Math.PI/2*turn);
-      carrier.position.set(.52-.01*turn, y-.251*land,
-        THREE.MathUtils.lerp(.16+(y-.094)*Math.tan(.42),.34,turn));
+      carrier.position.set(THREE.MathUtils.lerp(mouth.x,saddle.x,turn), y-.251*land,
+        THREE.MathUtils.lerp(mouth.z+(y-.094)*Math.tan(.42),saddle.z,turn));
       if (t>=1.38 && !settled.current) { settled.current=true; complete(); }
     } else if (!carrier.userData.held) {
       carrier.rotation.set(0,0,-Math.PI/2);
-      carrier.position.set(.51,.059+(hovered.current==='carrier'?.006:0),.34);
+      carrier.position.set(saddle.x,.059+(hovered.current==='carrier'?.006:0),saddle.z);
     }
   });
   const click = (fn:()=>void)=>(e:ThreeEvent<PointerEvent>)=>{
@@ -348,7 +354,7 @@ function Station({onPart, phase, loaded, tagged, ready, hot, parcel, dispense, d
     if (e.button===0) fn();
   };
   return <group position={[0,DESK_TOP_Y,0]}>
-    <group position={[.51,0,.34]} onPointerDown={click(dispense)} {...hover('tray')}>
+    <group position={[saddle.x,0,saddle.z]} onPointerDown={click(dispense)} {...hover('tray')}>
       <Block at={[0,.009,0]} size={[.211,.018,.098]}/>
       <Block at={[0,.019,0]} size={[.194,.004,.081]} color="#292924"/>
       {[-1,1].map(i=><group key={i} position={[i*.068,.02,0]}>
@@ -357,7 +363,7 @@ function Station({onPart, phase, loaded, tagged, ready, hot, parcel, dispense, d
       </group>)}
       <Block at={[0,.029,.036]} size={[.065,.015,.017]} color={brass}/>
     </group>
-    <group position={[.52,0,.16]} onPointerDown={click(dispatch)} {...hover('mouth')}>
+    <group position={[mouth.x,0,mouth.z]} onPointerDown={click(dispatch)} {...hover('mouth')}>
       <Turning r={.081} h={.014} y={.007} color="#373833" inner={.04}/>
       {Array.from({length:6},(_,i)=><group key={i} rotation={[0,i*Math.PI/3,0]}>
         <group position={[0,0,.07]}><Turning r={.006} h={.007} y={.017} sides={6} color={steel}/></group>
@@ -1017,8 +1023,8 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   const MAG_CANVAS_SIZE = 512;
   const magGroupRef = useRef<THREE.Group>(null);
   const magPosRef = useRef<{ x: number; z: number; rotY: number }>({
-    x: -.447, z: .506,
-    rotY: 0.46,
+    x: .015, z: .544,
+    rotY: Math.PI / 2,
   });
   const magLensCanvas = useMemo(() => {
     const c = document.createElement('canvas');
@@ -1276,7 +1282,11 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     clearPreview()
     if(action!==null){if(action)action();return}
     const key=id as SurfaceItemKey
-    const hit=x||y?raycastToDesk(x,y):{x:zones[Number(isDossierKey(key))],z:.305}
+    const free = x || y ? undefined : zones.find(cx => surfaceKeys.every(k => {
+      const o = layoutRef.current[k];
+      return Math.abs(o.x-cx) >= (o.w+W)/2 || Math.abs(o.z-slotZ) >= (o.h+H)/2;
+    }));
+    const hit=x||y?raycastToDesk(x,y):{x:free ?? zones[Number(isDossierKey(key))],z:slotZ}
     if(!hit)return
     removeStored(id)
     if(identify(id).type==='tag'){
@@ -1286,7 +1296,10 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     }else{
       const sheet=layoutRef.current[key]
       sheet.returnX=sheet.returnZ=undefined
-      Object.assign(sheet,boundPaper({...sheet,x:hit.x,z:hit.z}))
+      const pos = boundPaper({...sheet,x:hit.x,z:hit.z})
+      const nearby = isFullSheetKey(key) && snapPaper({...sheet,...pos},
+        surfaceKeys.filter(isFullSheetKey).map(k=>layoutRef.current[k]))
+      Object.assign(sheet,nearby || pos)
       bringSheetForward(key)
     }
     soundEngine.playPaperRustle()
@@ -1380,7 +1393,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     if (hasMagnifierOnDesk && !isMagnifierFocused && magGroupRef.current && !magDraggingRef.current) {
       const mx = magPosRef.current.x;
       const mz = magPosRef.current.z;
-      const underY = getSurfaceTopUnder(mx, mz, 0.082, 0.082);
+      const underY = getSurfaceTopUnder(mx, mz, 0.087, 0.087);
       const restY = underY + 0.008;
       const curY = magGroupRef.current.position.y;
       if (Math.abs(curY - restY) > 0.0002) {
@@ -1714,7 +1727,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     beginPointerSession(event.pointerId, (move) => {
       const hit = raycastToDesk(move.clientX, move.clientY, MAGNIFIER_DRAG_Y);
       if (!hit) return;
-      const {x,z}=boundPaper({x:origX+hit.x-startX,z:origZ+hit.z-startZ,w:.15,h:.15});
+      const {x,z}=boundPaper({x:origX+hit.x-startX,z:origZ+hit.z-startZ,w:.174,h:.174});
       magPosRef.current.x = x;
       magPosRef.current.z = z;
       magGroupRef.current?.position.set(x, MAGNIFIER_DRAG_Y, z);
@@ -1723,7 +1736,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       if (canceled) Object.assign(magPosRef.current,{x:origX,z:origZ});
       document.body.style.cursor = 'default';
       magDraggingRef.current = false;
-      const restY = getSurfaceTopUnder(magPosRef.current.x, magPosRef.current.z, 0.082, 0.082) + 0.008;
+      const restY = getSurfaceTopUnder(magPosRef.current.x, magPosRef.current.z, 0.087, 0.087) + 0.008;
       magGroupRef.current?.position.set(magPosRef.current.x, restY, magPosRef.current.z);
       photoPointerRef.current.active = false;
     });
@@ -1994,13 +2007,13 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       <mesh ref={guide} visible={false} raycast={()=>null}>
         <boxGeometry args={[.09,.0003,.002]}/><meshBasicMaterial color="#c7b582"/>
       </mesh>
-      {zones.map(x=><group key={x} position={[x,DESK_TOP_Y,.305]}>
-        {[-1,1].flatMap(i=>[-1,1].map(j=><group key={i+':'+j} position={[i*.172,0,j*.227]}>
+      {zones.map(x=><group key={x} position={[x,DESK_TOP_Y,slotZ]}>
+        {[-1,1].flatMap(i=>[-1,1].map(j=><group key={i+':'+j} position={[i*(W/2+.004),0,j*(H/2+.004)]}>
           <Block at={[-i*.012,0,0]} size={[.025,.0002,.0013]} color="#797454"/>
           <Block at={[0,0,-j*.009]} size={[.0012,.0002,.019]} color="#797454"/>
         </group>))}
       </group>)}
-      <group position={[-.48,DESK_TOP_Y,.13]} scale={[.84,1,1]}
+      <group position={[rackCenter.x,DESK_TOP_Y,rackCenter.z]}
         onPointerOver={e=>{e.stopPropagation(); onCue(isDeskIdle ? 'inspect' : isOverheadDocs ? 'grid' : null)}}
         onPointerOut={()=>onCue(null)} onPointerDown={e=>{
         e.stopPropagation();
@@ -2008,15 +2021,31 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
         if (isDeskIdle) onEnterDocsFocus();
         else if (isOverheadDocs) open('rack');
       }}>
-        <Block at={[0,.005,0]} size={[.223,.01,.104]}/>
-        <Block at={[0,.034,-.049]} size={[.22,.066,.006]}/>
-        {[-1,1].map(i=><Block key={i} at={[i*.109,.022,0]} size={[.006,.04,.102]}/>)}
-        {stored.map((k,i)=><group key={k} position={[0,.034+i*.004,-.031+i*.016]} rotation={[-.24,0,0]}>
-          <Block at={[0,0,0]} size={[.198,.057,.007]} color={i%2?'#caba94':'#ede1c4'}/>
-          <Block at={[.065-i*.028,.03,0]} size={[.023,.01,.008]} color="#aa8250"/>
+        <Block at={[0,.005,0]} size={[.224,.01,.108]} color="#303833"/>
+        {[-1,1].map(side => <group key={side} position={[side*.109,0,0]}>
+          <Block at={[0,.019,0]} size={[.006,.024,.108]}/>
+          <group position={[0,.048,0]} rotation={[.39,0,0]}>
+            <Block at={[0,0,0]} size={[.006,.04,.096]}/>
+            <Block at={[0,.02,0]} size={[.007,.002,.096]} color={steel}/>
+          </group>
         </group>)}
-        <Block at={[0,.016,.049]} size={[.22,.029,.007]} color={hot==='rack'?'#edbd67':olive}/>
-        <Block at={[0,.032,.049]} size={[.086,.004,.009]} color={hot==='rack'?'#ffe299':brass}/>
+        {[0,1,2,3].map(i => {
+          const height = .076-i*.014;
+          return <group key={i} position={[0,.009,-.033+i*.027]} rotation={[-.26,0,0]}>
+            <Block at={[0,height/2,0]} size={[.212,height,.003]} color="#596461"/>
+            <Block at={[0,height,0]} size={[.212,.004,.005]} color={steel}/>
+            {stored.slice(i*2,i*2+2).map((id,j)=><group key={id} position={[0,0,.007+j*.008]}>
+              <Block at={[0,height/2+.003,0]} size={[.198,height+.006,.006]} color={j?'#cebb91':'#efe0bb'}/>
+              <Block at={[.066-i*.04-j*.02,height+.01,0]} size={[.029,.009,.004]} color="#b98c51"/>
+            </group>)}
+          </group>
+        })}
+        <group position={[0,.017,.048]} rotation={[-.65,0,0]}>
+          <Block at={[0,0,0]} size={[.212,.033,.006]}/>
+          <Block at={[.026,0,.004]} size={[.091,.022,.003]} color={hot==='rack'?'#ffe299':brass}/>
+          <Block at={[.026,0,.006]} size={[.068,.013,.001]} color="#ede0bc"/>
+          {[-1,1].map(i=><Block key={i} at={[.026+i*.04,0,.006]} size={[.003,.003,.001]} color="#604d31"/>)}
+        </group>
       </group>
       <Station phase={phase}
         onPart={part=>{
@@ -2045,8 +2074,8 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
             if (isDeskIdle) onEnterDocsFocus();
             if (activeChuteOp?.kind==='delivery') onUnpackDelivery?.();
             if (cargo) open('capsule');
+            else soundEngine.playKeyClick();
             setPhase('open');
-            soundEngine.playKeyClick();
             return;
           }
           if (activeChuteOp) return;
@@ -2060,8 +2089,8 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
           beginPointerSession(e.pointerId,ev=>{
             const hit=raycastToDesk(ev.clientX,ev.clientY,DESK_TOP_Y+.05);
             if(!hit) return;
-            over=Math.hypot(hit.x-.52,hit.z-.16)<.09;
-            obj.position.set(THREE.MathUtils.clamp(hit.x,.36,.56),.21,THREE.MathUtils.clamp(hit.z,.12,.43));
+            over=Math.hypot(hit.x-mouth.x,hit.z-mouth.z)<.09;
+            obj.position.set(THREE.MathUtils.clamp(hit.x,.51,.71),.21,THREE.MathUtils.clamp(hit.z,.12,.43));
           },cancel=>{
             obj.userData.held=false;
             if (!cancel && over) dispatch();
@@ -2228,7 +2257,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
 
       {/* 6. CLOTH-BOUND HARDCOVER EMPLOYEE MANUAL (LEFT EDGE OF DESK - CLICK TO OPEN) */}
       <group
-        position={MANUAL_BOOK_POS} scale={[.115,1,.94]}
+        position={MANUAL_BOOK_POS}
         rotation={[0, 0, 0]}
         onPointerOver={(e: ThreeEvent<PointerEvent>) => {
           if (!isDeskIdle && !isOverheadDocs) return;
@@ -2248,6 +2277,11 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
           onOpenManual?.();
         }}
       >
+        <Block at={[0,.001,0]} size={[.156,.002,.222]} color="#232a25"/>
+        <mesh position={[-.075,.012,0]} rotation={[Math.PI/2,0,0]}>
+          <cylinderGeometry args={[.012,.012,.222,32]}/>
+          <meshStandardMaterial color="#262f29" roughness={.76}/>
+        </mesh>
         <mesh position={[0.003, 0.011, 0]} castShadow receiveShadow>
           <boxGeometry args={[0.148, 0.018, 0.214]} />
           <meshStandardMaterial color="#dfd6c3" roughness={0.86} flatShading />
@@ -2305,7 +2339,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
             magPosRef.current.x,
             magDraggingRef.current
               ? MAGNIFIER_DRAG_Y
-              : getSurfaceTopUnder(magPosRef.current.x, magPosRef.current.z, 0.082, 0.082) + 0.008,
+              : getSurfaceTopUnder(magPosRef.current.x, magPosRef.current.z, 0.087, 0.087) + 0.008,
             magPosRef.current.z,
           ]}
           rotation={[0, 0, 0]}
@@ -2324,20 +2358,13 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
           onPointerDown={handleMagnifierPointerDown}
         >
           <group position={[0, 0.009, 0]}>
-            {/* Large Tarnished Brass Lens Rim centered at local origin [0, 0, 0] */}
-            <mesh position={[0, 0, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-              <torusGeometry args={[0.080, 0.0085, 8, 24]} />
-              <meshStandardMaterial
-                color="#9e874e"
-                metalness={0.74}
-                roughness={0.38}
-                flatShading
-              />
+            <mesh castShadow>
+              <latheGeometry args={[rimProfile, 96]}/>
+              <meshStandardMaterial color="#c59956" metalness={.76} roughness={.29}/>
             </mesh>
-            {/* Subtle Inner Brass Bevel Collar */}
-            <mesh position={[0, 0.0022, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-              <ringGeometry args={[MAG_LENS_R - 0.001, 0.077, 24]} />
-              <meshStandardMaterial color="#baa164" metalness={0.78} roughness={0.32} />
+            <mesh position={[0,.003,0]} rotation={[Math.PI/2,0,0]}>
+              <torusGeometry args={[MAG_LENS_R,.0015,12,96]}/>
+              <meshStandardMaterial color="#cee7df" roughness={.12} transparent opacity={.55} depthWrite={false}/>
             </mesh>
             {/* Live 2.2x Optical Glass Disc (world axis-aligned: zero rotation skew!) */}
             <mesh position={[0, 0.0012, 0]} rotation={[-Math.PI / 2, 0, 0]}>
@@ -2346,28 +2373,16 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
             </mesh>
             {/* Angled Handle Assembly (rotY applied ONLY to handle so lens stays 100% straight) */}
             <group rotation={[0, magPosRef.current.rotY, 0]}>
-              <mesh position={[0, 0, 0.094]} rotation={[Math.PI / 2, 0, 0]}>
-                <cylinderGeometry args={[0.011, 0.0125, 0.026, 8]} />
-                <meshStandardMaterial
-                  color="#b29858"
-                  metalness={0.76}
-                  roughness={0.35}
-                  flatShading
-                />
-              </mesh>
-              <mesh position={[0, 0, 0.168]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-                <cylinderGeometry args={[0.0125, 0.0095, 0.128, 8]} />
-                <meshStandardMaterial color="#2a1f18" roughness={0.62} flatShading />
-              </mesh>
-              <mesh position={[0, 0, 0.236]} rotation={[Math.PI / 2, 0, 0]}>
-                <cylinderGeometry args={[0.010, 0.008, 0.010, 8]} />
-                <meshStandardMaterial
-                  color="#b29858"
-                  metalness={0.76}
-                  roughness={0.35}
-                  flatShading
-                />
-              </mesh>
+              <group rotation={[Math.PI/2,0,0]}>
+                <Turning r={.009} h={.025} y={.096} color={brass}/>
+                <Turning r={.013} h={.017} y={.115} color={brass}/>
+                <Turning r={.014} h={.003} y={.122} color="#e7c180"/>
+                <mesh castShadow>
+                  <latheGeometry args={[handleProfile, 40]}/>
+                  <meshStandardMaterial color="#693b24" roughness={.42}/>
+                </mesh>
+                <Turning r={.012} h={.005} y={.235} color={brass}/>
+              </group>
             </group>
           </group>
         </group>
