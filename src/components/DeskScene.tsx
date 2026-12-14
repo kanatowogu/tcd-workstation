@@ -1,3 +1,4 @@
+import { ElevatorCorridorRig } from './PrologueSequence';
 import { GraphicCueBar, type ActionCue } from './GraphicCueBar';
 import type {Kind} from '../utils/spatialGrid';
 import { ContainerGrid, type Storage } from './ContainerGrid';
@@ -56,6 +57,9 @@ import { OrganicMutations3D } from './OrganicMutations3D';
 import { useOrganSurface } from './useOrganSurface';
 
 export interface DeskSceneProps {
+  prologueActive?: boolean;
+  reducedMotion?: boolean;
+  onPrologueComplete?: () => void;
   lang: Language;
   actStage: ActStage;
   focusTarget: FocusTarget;
@@ -196,8 +200,8 @@ const CameraController: React.FC<{
   screenOverlayRef: React.RefObject<HTMLDivElement>;
 }> = ({ focusTarget, seating, screenOverlayRef }) => {
   const targetPos = useMemo(() => new THREE.Vector3(0, 1.48, 2.12), []);
-  const currentLookAt = useMemo(() => new THREE.Vector3(0, 1.06, -0.15), []);
-  const desiredLookAt = useMemo(() => new THREE.Vector3(0, 1.06, -0.15), []);
+  const currentLookAt = useMemo(() => new THREE.Vector3(-0.12, 0.90, -0.15), []);
+  const desiredLookAt = useMemo(() => new THREE.Vector3(-0.12, 0.90, -0.15), []);
   const tlVec = useMemo(() => new THREE.Vector3(), []);
   const trVec = useMemo(() => new THREE.Vector3(), []);
   const blVec = useMemo(() => new THREE.Vector3(), []);
@@ -854,6 +858,7 @@ const FrostedPartitionMesh: React.FC<{
 };
 
 export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
+  prologueActive = false, reducedMotion = false, onPrologueComplete,
   lang,
   actStage,
   focusTarget,
@@ -1046,7 +1051,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   return (
     <div
       className="three-canvas-container"
-      style={{ pointerEvents: 'auto' }}
+      style={{ pointerEvents: prologueActive ? 'none' : 'auto' }}
       onContextMenu={(e) => {
         e.preventDefault();
 
@@ -1064,6 +1069,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
       }}
     >
       <Canvas
+        style={{ pointerEvents: prologueActive ? 'none' : 'auto' }}
         frameloop="always"
         shadows={{ type: THREE.PCFShadowMap }}
         dpr={[1, 1.5]}
@@ -1101,11 +1107,15 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         />
 
         <ExposureController brightness={brightness} />
-        <CameraController
-          focusTarget={focusTarget}
-          seating={seating}
-          screenOverlayRef={screenOverlayRef}
-        />
+        {prologueActive && !reducedMotion ? (
+          <ElevatorCorridorRig onPrologueComplete={onPrologueComplete} />
+        ) : (
+          <CameraController
+            focusTarget={focusTarget}
+            seating={seating}
+            screenOverlayRef={screenOverlayRef}
+          />
+        )}
         <OfficeAndDiscoLighting
           lensBroken={lensBroken}
           endingChoice={effectiveRoute === 'neutral' ? null : effectiveRoute}
@@ -1654,7 +1664,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         />
       </Canvas>
       <GraphicCueBar hover={cue} focus={focusTarget}
-        marker={markerMode} grid={!!container} hidden={blocked}
+        marker={markerMode} grid={!!container} hidden={prologueActive || blocked}
         inked={Object.values(redactionHistory ?? {}).some(strokes => strokes.length > 0)}
         sent={activeChuteOp?.kind === 'submission'} />
       {!blocked && <div className="cg-host">

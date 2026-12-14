@@ -2239,8 +2239,14 @@ export const App: React.FC = () => {
     triggerGlassEngulfment(variant);
   }, [gameState.lockedRoute, setDevMenuVisibility, triggerGlassEngulfment]);
 
+  const completePrologue = useCallback(() => {
+    setSeating(false);
+    setIntroPhase('gameplay');
+  }, []);
+
   const handleDevReplayPrologue = useCallback(() => {
     setDevMenuVisibility(false);
+    setFocusTarget('none');
     setIntroPhase('prologue');
   }, [setDevMenuVisibility]);
 
@@ -2299,6 +2305,9 @@ export const App: React.FC = () => {
         route={gameState.lockedRoute ?? gameState.endingChoice}
       />
       <DeskScene
+        prologueActive={introPhase === 'prologue'}
+        reducedMotion={reducedMotion}
+        onPrologueComplete={completePrologue}
         key={`desk-${shiftRevision}`}
         seating={seating}
         photoPeelAt={photoPeelAt}
@@ -2398,6 +2407,7 @@ export const App: React.FC = () => {
       <div
         ref={screenOverlayRef}
         className="crt-overlay-portal"
+        hidden={introPhase === 'prologue'}
         style={{ opacity: 0, pointerEvents: 'none', visibility: 'hidden' }}
       >
         <CommissaryContext.Provider value={{ route: gameState.lockedRoute, saddleOccupied }}>
@@ -2462,7 +2472,7 @@ export const App: React.FC = () => {
       />}
 
       {/* Minimalist HUD: Collapsed Corner Gear + Single Bottom-Edge Subtitle Line */}
-      <SubtitleHUD
+      {introPhase !== 'prologue' && <SubtitleHUD
         lang={lang}
         actStage={gameState.actStage}
         focusTarget={focusTarget}
@@ -2477,7 +2487,7 @@ export const App: React.FC = () => {
         brightness={brightness}
         onChangeBrightness={setBrightness}
         onToggleLang={toggleLanguage}
-      />
+      />}
       {devModeEnabled && (introPhase !== 'startup' || devMenuOpen) && (
         <DevMenu
           open={devMenuOpen}
@@ -2549,10 +2559,7 @@ export const App: React.FC = () => {
         <PrologueSequence
           lang={lang}
           reducedMotion={reducedMotion}
-          onComplete={() => {
-            setSeating(false);
-            setIntroPhase('gameplay');
-          }}
+          onComplete={completePrologue}
         />
       )}
       <GlassEngulfment3D

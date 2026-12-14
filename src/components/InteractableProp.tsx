@@ -2518,6 +2518,30 @@ export const MagnifyingGlassMesh: React.FC = () => {
   );
 };
 
+// Shared inspection geometry. Profiles are measured in millimetres.
+const turnedProfile = (points: number[][], facets: number) =>
+  new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r / 1000, y / 1000)), facets);
+
+const stampGrip = turnedProfile([
+  [10, 33], [12, 35], [12, 38], [10, 40], [8, 49], [8, 55],
+  [10, 63], [16, 71], [19, 78], [19, 87], [17, 94], [12, 99], [7, 101], [0, 101],
+], 12);
+const stampFerrule = turnedProfile([
+  [15, 22], [15, 25], [13, 26], [12, 31], [13, 32], [13, 34], [10, 34],
+], 12);
+const stampFoot = new RoundedBoxGeometry(.068, .018, .046, 1, .003);
+const cassetteShell = new RoundedBoxGeometry(.102, .013, .065, 1, .0025);
+const spool = turnedProfile([[6, 15], [6, 16], [5.4, 16.6], [3.5, 16.6], [3.5, 15]], 12);
+const twinSpools = mergeGeometries([-.018, .018].map(x => spool.clone().translate(x, 0, .002)));
+const tapeLip = new RoundedBoxGeometry(.072, .014, .012, 1, .001);
+const lipVertices = tapeLip.attributes.position;
+for (let i = 0; i < lipVertices.count; i++) {
+  lipVertices.setX(i, lipVertices.getX(i) * (1 + 12 * lipVertices.getZ(i)));
+}
+tapeLip.computeVertexNormals();
+const lockHousing = new RoundedBoxGeometry(.064, .102, .032, 1, .004);
+const lockPlate = new RoundedBoxGeometry(.058, .096, .004, 1, .0015);
+
 export const CassetteTapeMesh: React.FC<{ lang?: Language }> = ({
   lang = 'zh',
 }) => {
@@ -2536,14 +2560,12 @@ export const CassetteTapeMesh: React.FC<{ lang?: Language }> = ({
   return (
     <group>
       {/* Main Charcoal Cassette Shell */}
-      <mesh position={[0, 0.007, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.102, 0.013, 0.065]} />
+      <mesh position={[0, 0.007, 0]} castShadow receiveShadow geometry={cassetteShell}>
         <meshStandardMaterial color="#252729" roughness={0.65} flatShading />
       </mesh>
 
       {/* Bottom Tape-Head Trapezoid Lip */}
-      <mesh position={[0, 0.006, 0.032]} castShadow>
-        <boxGeometry args={[0.072, 0.014, 0.008]} />
+      <mesh position={[0, 0.0075, 0.030]} castShadow geometry={tapeLip}>
         <meshStandardMaterial color="#1b1d1e" roughness={0.7} flatShading />
       </mesh>
 
@@ -2558,12 +2580,7 @@ export const CassetteTapeMesh: React.FC<{ lang?: Language }> = ({
         <boxGeometry args={[0.056, 0.0016, 0.014]} />
         <meshStandardMaterial color="#121415" roughness={0.5} flatShading />
       </mesh>
-      <mesh position={[-0.018, 0.0158, 0.002]}>
-        <cylinderGeometry args={[0.006, 0.006, 0.0024, 6]} />
-        <meshStandardMaterial color="#dfd7c8" roughness={0.6} flatShading />
-      </mesh>
-      <mesh position={[0.018, 0.0158, 0.002]}>
-        <cylinderGeometry args={[0.006, 0.006, 0.0024, 6]} />
+      <mesh geometry={twinSpools}>
         <meshStandardMaterial color="#dfd7c8" roughness={0.6} flatShading />
       </mesh>
     </group>
@@ -2586,30 +2603,16 @@ export const OfficialStampMesh: React.FC = () => {
       </mesh>
 
       {/* Dark Wood Base Block */}
-      <mesh position={[0, 0.014, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.068, 0.018, 0.046]} />
+      <mesh position={[0, 0.014, 0]} castShadow receiveShadow geometry={stampFoot}>
         <meshStandardMaterial color="#3b291d" roughness={0.72} flatShading />
       </mesh>
 
       {/* Brass Collar */}
-      <mesh position={[0, 0.028, 0]} castShadow>
-        <cylinderGeometry args={[0.012, 0.014, 0.012, 8]} />
-        <meshStandardMaterial
-          color="#a88e4e"
-          metalness={0.72}
-          roughness={0.32}
-          flatShading
-        />
+      <mesh geometry={stampFerrule} castShadow>
+        <meshStandardMaterial color="#a88e4e" metalness={0.72} roughness={0.32} flatShading />
       </mesh>
-
-      {/* Turned Wooden Handle Shaft & Knob */}
-      <mesh position={[0, 0.056, 0]} castShadow>
-        <cylinderGeometry args={[0.015, 0.01, 0.046, 8]} />
-        <meshStandardMaterial color="#4a3323" roughness={0.68} flatShading />
-      </mesh>
-      <mesh position={[0, 0.084, 0]} castShadow>
-        <octahedronGeometry args={[0.018, 1]} />
-        <meshStandardMaterial color="#4a3323" roughness={0.65} flatShading />
+      <mesh geometry={stampGrip} castShadow>
+        <meshStandardMaterial color="#4a3323" roughness={0.58} flatShading />
       </mesh>
     </group>
   );
@@ -3091,8 +3094,7 @@ export const HangingPadlockLockMesh: React.FC<HangingPadlockLockMeshProps> = ({
         </group>
 
         {/* Unified Solid Beveled Rectangular Padlock Body with 4 Recessed Dial Windows */}
-        <mesh position={[0, 0, -0.002]}>
-          <boxGeometry args={[0.064, 0.102, 0.032]} />
+        <mesh position={[0, 0, -0.002]} geometry={lockHousing}>
           <meshStandardMaterial
             map={bodyTex}
             color={hovered && !isFocused ? '#d4d0c4' : '#ffffff'}
@@ -3102,8 +3104,7 @@ export const HangingPadlockLockMesh: React.FC<HangingPadlockLockMeshProps> = ({
           />
         </mesh>
         {/* Subtle Beveled Front Faceplate */}
-        <mesh position={[0, 0, 0.014]}>
-          <boxGeometry args={[0.058, 0.096, 0.004]} />
+        <mesh position={[0, 0, 0.014]} geometry={lockPlate}>
           <meshStandardMaterial
             map={bodyTex}
             color={hovered && !isFocused ? '#d4d0c4' : '#ffffff'}
@@ -3179,8 +3180,8 @@ export const OpenedPadlockMesh: React.FC<{
             flatShading
           />
         </mesh>
-        <mesh position={[0, -0.006, 0]}>
-          <cylinderGeometry args={[0.0044, 0.0044, 0.036, 6]} />
+        <mesh position={[0, -0.009, 0]}>
+          <cylinderGeometry args={[0.0044, 0.0044, 0.046, 6]} />
           <meshStandardMaterial
             color="#7a8082"
             metalness={0.74}
@@ -3200,8 +3201,7 @@ export const OpenedPadlockMesh: React.FC<{
       </group>
 
       {/* Unified Solid Beveled Padlock Body */}
-      <mesh position={[0, 0, -0.002]}>
-        <boxGeometry args={[0.064, 0.102, 0.032]} />
+      <mesh position={[0, 0, -0.002]} geometry={lockHousing}>
         <meshStandardMaterial
           map={bodyTex}
           metalness={0.7}
@@ -3209,8 +3209,7 @@ export const OpenedPadlockMesh: React.FC<{
           flatShading
         />
       </mesh>
-      <mesh position={[0, 0, 0.014]}>
-        <boxGeometry args={[0.058, 0.096, 0.004]} />
+      <mesh position={[0, 0, 0.014]} geometry={lockPlate}>
         <meshStandardMaterial
           map={bodyTex}
           metalness={0.72}

@@ -22,7 +22,22 @@ S1 and S2 default to basement rain (0.078), S3 to glass (0.105). S4 follows the 
 
 ## 2. Offline procedural / hybrid Foley and reward cues
 
-The remaining procedural effects from `scripts/render_tcd_audio.py` are biscuit_crunch, coffee_sip, key_click, marker_stroke, mint_tin, pneumatic_send and pneumatic_return (all `sfx_*.mp3`). Send retains its synthesized brass catch, suction and distant impact. Return combines tube rumble, pressure pop and cradle impact. No additional recorded latch is layered into these files. The legacy renderer also writes music and superseded effects. Use the mixer above for an effects-only refresh.
+Run `python scripts/mix_real_cc0_audio.py --v2 <raw_audio_v2>` to rebuild only the eight files below. All use mono 44.1 kHz MP3 at 96 kbps with short edge fades and no added silence. Times are seconds in the supplied local files. All linked OpenGameArt sources use [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+| Output | Seconds | Bytes | Author, local source and cut |
+|---|---:|---:|---|
+| sfx_biscuit_crunch.mp3 | 0.621 | 8,195 | cogitollc, [crunch-sounds-burnt-toast.ogg](https://opengameart.org/content/crunch-sounds-burnt-toast) 0.245?0.866, brightened dry bite |
+| sfx_coffee_sip.mp3 | 0.850 | 11,016 | qubodup, [liquid-bottle-drink-set.mp3](https://opengameart.org/content/liquid-bottle-drink-set) 15.640?16.490, iced tea bottle recording |
+| sfx_key_click.mp3 | 0.168 | 2,866 | LFA, [equipment-clicks-ii.wav](https://opengameart.org/content/equipment-clicks-ii) 2.052?2.220 |
+| sfx_mint_tin.mp3 | 0.405 | 5,687 | LFA, same file 3.745?4.150, paired snaps for the lid |
+| sfx_pneumatic_send.mp3 | 1.280 | 16,031 | 0new4y, [compressed-gas-leak-sfx.ogg](https://opengameart.org/content/compressed-gas-leak-sfx) 0.100?1.380 and LFA click 2.370?2.550 |
+| sfx_pneumatic_return.mp3 | 1.120 | 14,151 | 0new4y, same hiss 0.650?1.770 and LFA click 0.093?0.365 |
+| sfx_elevator_door.mp3 | 1.990 | 24,809 | sinny, [old-elevator-door.mp3](https://opengameart.org/content/old-elevator-door) 0.740?2.730 |
+| sfx_elevator_ding.mp3 | 0.835 | 10,703 | fvcalderan, [elevator-ding.ogg](https://opengameart.org/content/elevator-ding) 0?0.835 |
+
+The hiss is Audacity white noise. Send opens with a latch and recedes toward a distant impact at 0.96 s. Return builds toward the catch at 0.78 s. Both impacts reuse the latch down an octave with a 230 Hz low-pass. The bell is a GarageBand synth. The first two floor cues click and the third rings. Three door cues share one slide when decoded.
+
+The directory contains 28 MP3s totaling 1,673,921 bytes. Only marker_stroke remains from the legacy procedural Foley set. Running `scripts/render_tcd_audio.py` can overwrite music and superseded effects.
 
 The inherited PC plays G4, C5, E5, G5 at fixed playback speed. Under `sfx_reward_*.mp3`, s1 overlaps warm octave tones, s2 adds gentle vibrato and bends the last note down 18 cents, penance breaks the rhythm with detuned tritones and short decays, and grace spreads a Cmaj9 bloom across stereo. Grace is the only stereo effect.
 

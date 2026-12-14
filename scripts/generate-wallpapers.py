@@ -1,6 +1,6 @@
 """Generate unified 1990s CRT-native Bayer-dithered wallpapers for TCD-OS (S2, S3-A, S4-A).
 
-Outputs 512x285 (exact 1:2 of 1024x570 virtual CRT workspace) PNGs in public/assets/wallpapers/.
+Outputs 1024x570 (S2) and 512x285 (later stages) PNGs in public/assets/wallpapers/.
 """
 
 import math
@@ -137,115 +137,43 @@ def draw_pixel_text(draw: ImageDraw.ImageDraw, x: int, y: int, text: str, color:
 
 
 def build_s2_wallpaper() -> Image.Image:
-    """S2: Subtle municipal archive fracture & underground conduit #79 beneath calm 1990s bureaucracy."""
-    img = make_radial_vignette((10, 22, 27), (31, 66, 75), W * 0.64, H * 0.42)
-    draw = ImageDraw.Draw(img, "RGBA")
+    """Keep the archive desktop's seal registered to the same screen pixels."""
+    size = (1024, 570)
+    seal = Image.new("L", size)
+    pen = ImageDraw.Draw(seal)
+    cx, cy = 747, 287
+    for r, w in [(118, 2), (105, 1), (76, 2)]:
+        pen.ellipse((cx-r, cy-r, cx+r, cy+r), outline=255, width=w)
 
-    # Fine municipal blueprint coordinate grid (subtly warping near the lower-right fracture)
-    for gx in range(12, W, 24):
-        pts = []
-        for gy in range(0, H + 12, 12):
-            dist_fract = math.hypot((gx - 352) * 0.8, (gy - 196) * 1.1)
-            warp = math.sin(gy * 0.045 + gx * 0.02) * max(0.0, 1.0 - dist_fract / 135.0) * 6.5
-            pts.append((gx + warp, gy))
-        draw.line(pts, fill=(92, 152, 164, 34), width=1)
+    def stroke(points, width=4):
+        pen.line([(cx+x, cy+y) for x, y in points], fill=255, width=width)
 
-    for gy in range(12, H, 24):
-        pts = []
-        for gx in range(0, W + 12, 12):
-            dist_fract = math.hypot((gx - 352) * 0.8, (gy - 196) * 1.1)
-            warp = math.cos(gx * 0.04 + gy * 0.02) * max(0.0, 1.0 - dist_fract / 135.0) * 5.0
-            pts.append((gx, gy + warp))
-        draw.line(pts, fill=(92, 152, 164, 34), width=1)
+    stroke([(-45, -26), (0, -53), (45, -26), (-45, -26)])
+    for half, y in [(41, -17), (43, 30), (48, 42), (54, 49)]:
+        stroke([(-half, y), (half, y)])
+    for x in range(-36, 37, 18):
+        stroke([(x, -11), (x, 29)])
+    for x in (-79, 79):
+        stroke([(x-7, 0), (x, -7), (x+7, 0), (x, 7), (x-7, 0)], 2)
+    stroke([(-26, 91), (26, 91)], 2)
+    stroke([(-22, -91), (22, -91)], 2)
 
-    # Dark subterranean water/ink seepage creeping from bottom-right & beneath B-301
-    seep_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(seep_layer)
-    sd.polygon(
-        [(235, H), (268, 224), (314, 198), (344, 174), (386, 184), (422, 156), (470, 162), (W, 134), (W, H)],
-        fill=(6, 12, 17, 175),
-    )
-    sd.ellipse([295, 166, 442, 268], fill=(18, 13, 16, 130))
-    seep_layer = seep_layer.filter(ImageFilter.GaussianBlur(9))
-    img = Image.alpha_composite(img.convert("RGBA"), seep_layer).convert("RGB")
-    draw = ImageDraw.Draw(img, "RGBA")
+    img = Image.new("RGB", size)
+    pixels = img.load()
+    for y in range(size[1]):
+        roll = 1.5 * math.cos((y-90) / 43)
+        for x in range(size[0]):
+            radius = math.hypot((x-cx)/820, (y-cy)/420)
+            level = 32 * max(0, 1-radius) + roll - 2*((x+y) % 5 == 0)
+            step = math.floor(level/3 + BAYER4[y%4][x%4] + 0.5)
+            pixels[x, y] = (9 + step//2, 60 + step*3, 66 + step*3)
 
-    # Architectural floorplan of Sub-Level 2 (clean upper bureaucratic wing)
-    # Outer blueprint frame (centered right-of-icons)
-    bx0, by0, bx1, by1 = 152, 34, 474, 246
-    draw.rectangle([bx0, by0, bx1, by1], outline=(126, 182, 190, 150), width=1)
-    draw.rectangle([bx0 + 4, by0 + 4, bx1 - 4, by1 - 4], outline=(104, 158, 166, 95), width=1)
-
-    # Sector B corridor & rooms
-    # Corridor spine
-    draw.rectangle([176, 62, 448, 146], outline=(154, 206, 212, 175), width=2)
-    draw.rectangle([182, 68, 442, 140], outline=(108, 164, 172, 110), width=1)
-    # Partition walls: B-300, B-301 (bricked/hatched), B-302 (Workstation)
-    draw.line([(264, 62), (264, 146)], fill=(154, 206, 212, 170), width=2)
-    draw.line([(354, 62), (354, 146)], fill=(154, 206, 212, 170), width=2)
-    # Door arcs
-    draw.arc([246, 126, 282, 162], 180, 270, fill=(140, 192, 198, 135), width=1)
-    draw.arc([336, 126, 372, 162], 180, 270, fill=(140, 192, 198, 135), width=1)
-
-    # B-301 bricked-over diagonal hatching
-    for hx in range(268, 354, 8):
-        draw.line([(hx, 68), (hx - 24, 140)], fill=(122, 102, 98, 95), width=1)
-
-    # Workstation 302 desk schematic & pneumatic tube conduit ring
-    draw.rectangle([386, 86, 424, 118], outline=(176, 220, 224, 185), width=1)
-    draw.ellipse([416, 112, 434, 130], outline=(190, 226, 226, 190), width=1)
-    draw.ellipse([420, 116, 430, 126], outline=(190, 226, 226, 140), width=1)
-
-    # Lower subterranean drainage conduit #79 schematic
-    draw.line([(176, 176), (448, 176)], fill=(116, 168, 176, 120), width=1)
-    draw.line([(176, 212), (448, 212)], fill=(116, 168, 176, 120), width=1)
-    # Conduit manhole rings
-    for cx in (224, 310, 396):
-        draw.ellipse([cx - 14, 180, cx + 14, 208], outline=(136, 186, 194, 145), width=1)
-        draw.ellipse([cx - 9, 185, cx + 9, 203], outline=(112, 162, 170, 110), width=1)
-        draw.line([(cx - 18, 194), (cx + 18, 194)], fill=(104, 152, 160, 90), width=1)
-        draw.line([(cx, 176), (cx, 212)], fill=(104, 152, 160, 90), width=1)
-
-    # Subtle structural fracture fissure cracking upward from Conduit 79 into B-301 / B-302
-    crack_main = [
-        (348, 246), (344, 224), (355, 206), (347, 188),
-        (360, 168), (352, 150), (366, 134), (362, 118), (374, 102)
-    ]
-    draw.line(crack_main, fill=(14, 9, 12, 230), width=3)
-    draw.line([(x + 1, y) for x, y in crack_main], fill=(138, 74, 66, 145), width=1)
-
-    # Hairline secondary branches from the fissure
-    branches = [
-        [(355, 206), (376, 198), (394, 202), (412, 192)],
-        [(347, 188), (326, 182), (308, 186)],
-        [(360, 168), (386, 162), (404, 152)],
-        [(352, 150), (332, 140), (318, 126)],
-    ]
-    for br in branches:
-        draw.line(br, fill=(14, 10, 13, 195), width=2)
-        draw.line([(x, y - 1) for x, y in br], fill=(128, 72, 66, 110), width=1)
-
-    # Blueprint stamps & registration marks
-    draw_pixel_text(draw, 162, 43, "SECTOR B / SUB-LEVEL 2", (152, 204, 208, 180), scale=1)
-    draw_pixel_text(draw, 192, 76, "B-300", (134, 184, 190, 150), scale=1)
-    draw_pixel_text(draw, 282, 76, "B-301 SEALED", (166, 134, 126, 165), scale=1)
-    draw_pixel_text(draw, 366, 76, "302", (184, 224, 224, 200), scale=1)
-    draw_pixel_text(draw, 164, 226, "DRAIN CONDUIT 79 / REV 2580", (126, 174, 180, 145), scale=1)
-
-    # Darken left icon margin gently for crisp icon text readability
-    left_mask = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    lmd = ImageDraw.Draw(left_mask)
-    for x in range(138):
-        alpha = int(105 * (1 - x / 138.0))
-        lmd.line([(x, 0), (x, H)], fill=(7, 15, 19, alpha))
-    img = Image.alpha_composite(img.convert("RGBA"), left_mask).convert("RGB")
-
-    palette_s2 = [
-        "#070e12", "#0c181e", "#12242c", "#19333d", "#224652",
-        "#2e5c69", "#427784", "#659aa6", "#96c4cc", "#c2e0e2",
-        "#1a1214", "#362022", "#5c3332", "#8a4d46",
-    ]
-    return bayer_dither_palette(img, palette_s2, spread=28.0)
+    draw_pixel_text(ImageDraw.Draw(img, "RGBA"), cx-90, cy-30, "2580", (148, 196, 174, 9), scale=12)
+    for dx, dy, color, opacity in [
+        (3, 1, "#91d6c2", 0.075), (-1, -1, "#062932", 0.55), (0, 0, "#b9e3d8", 0.22)
+    ]:
+        img.paste(color, (dx, dy, dx+size[0], dy+size[1]), seal.point(lambda v: v*opacity))
+    return img
 
 
 def build_s3a_wallpaper() -> Image.Image:
