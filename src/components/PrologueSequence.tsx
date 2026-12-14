@@ -1,5 +1,5 @@
 ﻿import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Language } from '../types';
 import { soundEngine } from '../utils/soundEngine';
@@ -93,13 +93,13 @@ function buildRide(){
   function light(p:THREE.Group,color:string,power:number,x:number,y:number,z:number,range:number){
     const l=new THREE.PointLight(color,power,range);l.position.set(x,y,z);p.add(l);return l;
   }
-  scene.add(new THREE.HemisphereLight('#fff3dc','#b9a893',.86));
+  scene.position.z=6.75; // Cabin sill, facing the office along -Z.
   const cab=group(scene);
   const signs=[-1,1];
-  part(cab,'steel',0,2.76,1.4,2.84,.1,3);
-  part(cab,iron,0,-.06,1.5,2.84,.12,3);
+  part(cab,'steel',0,2.76,1.1,2.84,.1,2.2);
+  part(cab,iron,0,-.06,1.1,2.84,.12,2.2);
   for(const s of signs){
-    const side=group(cab,s*1.4,0,0);side.rotation.y=-s*Math.PI/2;
+    const side=group(cab,s*1.4,0,0);side.scale.x=2.2/3;side.rotation.y=-s*Math.PI/2;
     for(let i=0;i<5;i++){
       part(side,'steel',i*.6+.3,1.84,0,.595,1.83,.06);
       for(let j=0;j<7;j++)disc(side,edge,i*.6+.025,1+j*.26,.034,.021);
@@ -113,6 +113,7 @@ function buildRide(){
     for(let i=0;i<9;i++)disc(cab,edge,s*.795,.12+i*.25,.14,.024);
     for(let i=0;i<7;i++)part(cab,'wood',s*(.87+i*.08),.47,.091,.075,.94,.04);
   }
+  part(cab,'steel',0,1.36,2.2,2.84,2.72,.07);
   part(cab,iron,0,2.46,0,1.62,.52,.16);
   for(const y of [.018,2.18]){
     part(cab,dark,0,y,0,1.65,.045,.35);
@@ -182,59 +183,50 @@ function buildRide(){
   for(let i=0;i<4;i++)part(leaf,'mesh',0,1.185+i*.19,.017,.22,.19,.012);
   pull(leaf,-.59,1.15,.046);
   const hall=group(scene);
-  for(let i=-2;i<=2;i++)for(let j=0;j<15;j++)
-    part(hall,'tile',i*.6,-.055,-.45-j*.6,.6,.11,.6);
-  part(hall,'wall',0,2.78,-4,3,.14,8);
+  for(let i=-2;i<=2;i++)for(let j=0;j<5;j++)
+    part(hall,'tile',i*.6,-.055,-.32-j*.64,.6,.11,.64);
+  part(hall,'wall',0,2.78,-1.6,3,.14,3.2);
   for(const s of signs){
-    const wall=group(hall,s*1.5,0,0);wall.rotation.y=-s*Math.PI/2;
-    for(let i=0;i<8;i++){
-      const x=-.5-i;
-      part(wall,'wall',x,1.9,0,1,1.8,.11);
-      part(wall,'enamel',x,.56,.01,1,1.12,.12);
-    }
-    for(const y of [.08,1.12])part(wall,iron,-4,y,.08,8,y===.08?.16:.04,.04);
-    for(const x of [-1,-3.45]){
-      part(wall,'wall',x,1.36,.12,.24,2.72,.18);
-      part(wall,paint,x,.56,.13,.25,1.12,.19);
-    }
+    part(hall,'wall',s*1.5,1.91,-1.6,.11,1.58,3.2);
+    part(hall,'enamel',s*1.49,.56,-1.6,.12,1.12,3.2);
+    for(const y of [.08,1.12])part(hall,iron,s*1.42,y,-1.6,.04,y===.08?.16:.04,3.2);
     for(const x of [.93,1.12]){
-      part(hall,iron,s*x,2.49,-2.4,.093,4.8,.093,0,Math.PI/2,true);
-      for(let i=0;i<5;i++)disc(hall,edge,s*x,2.49,-.45-i,.12,.064);
+      part(hall,iron,s*x,2.49,-1.6,.093,3.2,.093,0,Math.PI/2,true);
+      for(const z of [-.45,-1.45,-2.45])disc(hall,edge,s*x,2.49,z,.12,.064);
     }
-    part(hall,'wall',s*1.1,1.36,-4.58,.8,2.72,.16);
-    part(hall,paint,s*1.1,.56,-4.485,.8,1.12,.034);
-    part(hall,iron,s*.69,1.32,-4.46,.104,2.64,.23);
-    part(hall,edge,s*.625,1.07,-4.42,.026,2.14,.06);
   }
-  for(const z of [-1.28,-3.58]){
-    part(hall,iron,0,2.64,z,1.36,.12,.34);
-    for(const s of signs)part(hall,'!#faffc6',0,2.54,z+s*.07,.055,1.23,.055,Math.PI/2,0,true);
-    for(let i=-6;i<=6;i++)part(hall,iron,i*.1,2.53,z,.014,.018,.36);
-    for(const s of signs)part(hall,iron,0,2.52,z+s*.16,1.31,.025,.022);
-    light(hall,z<-2?'#ffdc99':'#d6efba',4,0,2.34,z,3.45);
+  const z=-1.55;
+  part(hall,iron,0,2.64,z,1.36,.12,.34);
+  for(const s of signs){
+    part(hall,'!#faffc6',0,2.54,z+s*.07,.055,1.23,.055,Math.PI/2,0,true);
+    part(hall,iron,0,2.52,z+s*.16,1.31,.025,.022);
   }
-  for(const y of [2.16,2.59])part(hall,iron,0,y,-4.46,1.4,.09,.22);
-  part(hall,'wall',0,2.69,-4.58,1.42,.12,.16);
-  part(hall,'opal',0,2.37,-4.49,1.28,.37,.05);
-  for(const s of signs)part(hall,iron,s*.31,2.37,-4.45,.026,.39,.04);
-  const door=group(hall,-.616,0,-4.54);
-  part(door,'steel',.616,1.055,0,1.232,2.11,.085);
-  for(const x of [.055,1.177])part(door,iron,x,1.06,.05,.053,2.1,.02);
-  part(door,iron,.616,1.54,.058,.42,.207,.035);
-  part(door,label('302'),.616,1.54,.08,.382,.178,.017);
-  part(door,brass,1.073,1.02,.057,.099,.28,.02);
-  disc(door,brass,1.073,1.06,.107,.074,.084);
-  part(door,brass,.997,1.06,.148,.18,.033,.035);
-  part(door,edge,.616,.16,.047,1.05,.223,.012);
-  part(hall,'wood',0,1.38,-8,3,2.76,.13);
-  part(hall,'wood',0,.77,-6.96,2.26,.105,1);
-  for(const s of signs)part(hall,'wood',s*.87,.37,-6.96,.43,.74,.91);
-  part(hall,iron,.28,1.16,-7,.85,.67,.64);
-  part(hall,'!#36493c',.28,1.16,-6.67,.68,.49,.03);
-  part(hall,brass,-.57,1.12,-6.78,.038,.61,.038);
-  part(hall,paint,-.57,1.44,-6.78,.51,.17,.31);
-  part(hall,'opal',-.57,1.34,-6.78,.44,.035,.26);
-  light(hall,'#ff992e',7,-.53,1.23,-6.52,3.7);
+  for(let i=-6;i<=6;i++)part(hall,iron,i*.1,2.5,z,.014,.018,.36);
+  light(hall,'#e5efc7',5,0,2.34,z,2.6);
+
+  // Office rear wall at world Z 3.55. Bridge the existing floor and side returns.
+  const rear=group(scene,0,0,-3.2);
+  part(rear,iron,0,-.025,-.025,1.05,.05,.05);
+  for(const x of [-2.25,2.35]){
+    const sign=Math.sign(x), width=Math.abs(x)-.525;
+    part(rear,'wall',x,1.725,-.175,.05,3.45,.35);
+    part(rear,'wall',x-sign*width/2,1.725,0,width,3.45,.12);
+    part(rear,'enamel',x-sign*width/2,.56,.065,width,1.12,.025);
+    part(rear,iron,sign*.57,1.32,0,.09,2.64,.21);
+    part(rear,iron,sign*.26,2.42,.045,.024,.35,.03);
+  }
+  part(rear,'wall',0,3.045,0,1.05,.81,.12);
+  for(const y of [2.23,2.61])part(rear,iron,0,y,0,1.14,.06,.21);
+  part(rear,'opal',0,2.42,0,1.05,.32,.05);
+  const door=group(rear,-.525,0,-.06);
+  part(door,'steel',.525,1.1,0,1.04,2.19,.075);
+  for(const x of [.05,1])part(door,iron,x,1.1,.045,.045,2.18,.02);
+  part(door,iron,.525,1.54,.058,.42,.207,.035);
+  part(door,label('302'),.525,1.54,.08,.382,.178,.017);
+  part(door,brass,.91,1.02,.057,.099,.28,.02);
+  disc(door,brass,.91,1.06,.107,.074,.084);
+  part(door,brass,.84,1.06,.148,.18,.033,.035);
+  part(door,edge,.525,.16,.047,.88,.223,.012);
   const instances:THREE.InstancedMesh[]=[];
   for(const [parent,batch] of batches)for(const [id,matrices] of batch){
     const mesh=new THREE.InstancedMesh(id[0]==='o'?round:cube,materials.get(id.slice(1)),matrices.length);
@@ -242,7 +234,7 @@ function buildRide(){
     parent.add(mesh);instances.push(mesh);
   }
   const glass=materials.get('mesh') as THREE.MeshBasicMaterial;
-  const fog=new THREE.FogExp2('#ffbd65',.024);
+
   function update(t:number,camera:THREE.Camera){
     const gate=ease(3,3.99,t),pitch=(1.49-1.11*gate)/9;
     pickets.forEach((p,i)=>p.position.x=-.745+i*pitch);
@@ -250,37 +242,58 @@ function buildRide(){
       g.position.x=-.745+(i+.5)*pitch;
       for(const bar of g.children)bar.rotation.z=s*Math.asin(pitch/length);
     }
-    leaf.position.x=1.69*ease(4,4.82,t);
-    door.rotation.y=1.53*ease(6.65,7.83,t);
+    leaf.position.x=1.69*ease(4,4.8,t);
+    door.rotation.y=Math.PI/2*ease(6.05,7.26,t);
     needle.rotation.z=1.09*(1-ease(.16,1.38,t)-ease(1.47,2.91,t));
     glass.color.setScalar(.91+.045*Math.sin(t*38)-.78*(ease(.45,.55,t)-ease(1.26,1.36,t)+ease(1.61,1.72,t)-ease(2.52,2.66,t)));
     const settle=Math.max(0,t-2.78);
-    const shake=.003*Math.sin(53*t)*(1-ease(2.4,3,t))+.036*Math.sin(22*settle)*Math.exp(-7*settle);
-    const walk=ease(4.78,8.5,t),stride=Math.PI*2*walk*4;
-    const bob=Math.sin(walk*Math.PI);
-    const z=2.32-7.98*walk;
-    camera.position.set(.034*Math.sin(stride)*bob,1.53+shake+.024*Math.cos(2*stride)*bob,z);
-    camera.lookAt(.13*(1-ease(2,3,t))-.17*ease(7.6,8.5,t),1.85-.54*ease(2.23,3.82,t)+.21*ease(5,6.45,t)-.31*ease(6.93,8.5,t),z-2.4);
-    fog.density=.024+1.6*ease(8.03,8.5,t);
+    const shake=(1-ease(3.1,3.5,t))*(.003*Math.sin(53*t)*(1-ease(2.4,3,t))+.036*Math.sin(22*settle)*Math.exp(-7*settle));
+    // Hermite segments share a 1.65 m/s threshold velocity.
+    const u=THREE.MathUtils.clamp((t-4.8)/2.6,0,1);
+    const v=THREE.MathUtils.clamp((t-7.4)/1.1,0,1);
+    const z=8.2-4.8*ease(4.8,7.4,t)+2.6*1.65*u*u*(1-u)
+      -1.06*ease(7.4,8.5,t)-1.1*1.65*v*(1-v)**2;
+    const stride=(8.2-z)*Math.PI/.7;
+    const bob=ease(4.8,5.3,t)*(1-ease(7.25,8.3,t));
+    const sit=ease(6.85,8.5,t);
+    camera.position.set(.027*Math.sin(stride)*bob,1.53+shake-.03*sit+.018*Math.cos(2*stride)*bob,z);
+    camera.lookAt(-.12*sit,2.05-.52*ease(2.2,3.85,t)-.63*sit,z-2.49);
+    if(camera instanceof THREE.PerspectiveCamera){
+      camera.fov=62-20*ease(6.6,8.5,t);
+      camera.updateProjectionMatrix();
+    }
   }
-  return {scene,fog,update,dispose(){
+  return {scene,update,dispose(){
     instances.forEach(m=>m.dispose());cube.dispose();round.dispose();
     maps.forEach(m=>m.dispose());materials.forEach(m=>m.dispose());
   }};
 }
 
-function Cabin({finish}:{finish:()=>void}){
+export function ElevatorCorridorRig({onPrologueComplete}:{onPrologueComplete?:()=>void}){
   const ride=useMemo(buildRide,[]);
+  const camera=useThree(state=>state.camera);
   const elapsed=useRef(0);
-  useEffect(()=>()=>ride.dispose(),[ride]);
-  useFrame(({camera,scene},dt)=>{
-    const prev=elapsed.current,t=elapsed.current=prev+Math.min(dt,.1);
+  const lastStep=useRef(0);
+  React.useLayoutEffect(()=>{
+    ride.update(0,camera);
+    return ()=>{
+      // Skips and natural completion release the camera at the same pose.
+      ride.update(8.5,camera);
+      ride.dispose();
+    };
+  },[ride,camera]);
+  useFrame((_,dt)=>{
+    const prev=elapsed.current;
+    if(prev>=8.5)return;
+    const t=elapsed.current=Math.min(8.5,prev+dt);
     ride.update(t,camera);
-    scene.fog=ride.fog;
-    for(const cue of [.2,1.4,2.86,3.05,3.94,4.74,5.32,5.91,6.28,6.61,6.93,7.29,7.72,8.15]){
-      if(prev<cue&&t>=cue)soundEngine.playPrologueBeat(cue<3?'elevator_tick':cue<5?'steel_door':'footstep');
+    for(const cue of [.2,1.4,2.86,3.05,4,4.78,6.08]){
+      if(prev<cue&&t>=cue)soundEngine.playPrologueBeat(cue<3?'elevator_tick':'steel_door');
     }
-    if(t>=8.5)finish();
+    const step=Math.floor((8.2-camera.position.z)/.7+.5);
+    if(step>lastStep.current)soundEngine.playPrologueBeat('footstep');
+    lastStep.current=step;
+    if(t>=8.5)onPrologueComplete?.();
   });
   return <primitive object={ride.scene}/>;
 }
@@ -316,17 +329,18 @@ export const PrologueSequence: React.FC<PrologueSequenceProps> = ({lang,reducedM
       }
     } catch { /* Keep the ride skippable when audio is unavailable. */ }
     const key=(e:KeyboardEvent)=>{
-      if(!e.repeat&&['Space','Escape','Enter'].includes(e.code)){e.preventDefault();finish()}
+      if(!e.repeat&&['Space','Escape','Enter'].includes(e.code)){e.preventDefault();e.stopPropagation();finish()}
     };
-    window.addEventListener('keydown',key);
-    const fallback=window.setTimeout(finish,10500);
-    return ()=>{window.removeEventListener('keydown',key);window.clearTimeout(fallback);void motor?.close()};
+    window.addEventListener('keydown',key,true);
+    window.addEventListener('click',finish,true);
+    return ()=>{
+      window.removeEventListener('keydown',key,true);
+      window.removeEventListener('click',finish,true);
+      void motor?.close();
+    };
   },[finish,reducedMotion]);
   if(reducedMotion)return null;
-  return <div className="prologue-root" data-testid="prologue-sequence" onClick={finish}>
-    <Canvas dpr={[1, 1.5]} camera={{position:[0,1.52,3.25],fov:62}}>
-      <Cabin finish={finish}/>
-    </Canvas>
+  return <div className="prologue-root" data-testid="prologue-sequence">
     <button className="prologue-skip-btn" data-testid="prologue-skip-btn" onClick={finish}>
       {lang==='zh'?'空格或点击跳过':'SPACE / CLICK TO SKIP'}
     </button>
