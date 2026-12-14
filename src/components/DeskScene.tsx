@@ -1,4 +1,5 @@
-import { ContainerGrid, type ContainerGridProps } from './ContainerGrid';
+import type {Kind} from '../utils/spatialGrid';
+import { ContainerGrid, type Storage } from './ContainerGrid';
 import { horrorEventEngine } from '../utils/horrorEventEngine';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, ThreeEvent, useFrame, useThree } from '@react-three/fiber';
@@ -102,6 +103,7 @@ export interface DeskSceneProps {
   onHoverPropChange: (label: string | null) => void;
   // Track B Chapter 01 True 3D Overhead Desk & Interactive Tape Deck Props
   redactionHistory?: Record<Ch01DocId, RedactionStroke[]>;
+  onReturnTagCard?: (id:string)=>void;
   tagCards?: CorrectionTagCard[];
   dossiers?: Record<Ch01DocId, DossierRuntimeState>;
   activeChuteOp?: ActiveChuteOp;
@@ -908,7 +910,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   onUndoRedaction,
   onDispenseTagCard,
   onToggleTagCategory,
-  onMoveTagCard,
+  onReturnTagCard, onMoveTagCard,
   onDetachTagCard,
   onSubmitDossier,
   onInspectDossier,
@@ -1000,20 +1002,22 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   const effectiveTapeTransport: TapeDeckTransportState =
     tapeTransport ?? (isTapePlaying ? 'playing' : 'stopped');
 
-  const [container, open] = useState<ContainerGridProps['kind'] | null>(null);
-  const [grid, publish] = useState<ContainerGridProps | null>(null);
+  const [stack,setStack]=useState<Kind[]>([])
+  const container=stack[stack.length-1]??null
+  const [grid,publish]=useState<Storage|null>(null)
+  const open=(kind:Kind|null)=>setStack(old=>kind?[...old.filter(k=>k!==kind),kind]:[])
+  const close=(kind:Kind)=>setStack(old=>old.filter(k=>k!==kind))
+  useEffect(()=>{
+    function esc(e:KeyboardEvent){
+      if(container&&e.key==='Escape'){e.stopImmediatePropagation();e.preventDefault();close(container)}
+    }
+    window.addEventListener('keydown',esc,true)
+    return ()=>window.removeEventListener('keydown',esc,true)
+  },[container])
   const [mintSlots, takeMint] = useTray(mintStock);
   const [biscuitSlots, takeBiscuit] = useTray(deskBiscuitsCount);
   const blocked = internalManualOpen || !!manualOpen;
   useEffect(() => { open(null); }, [blocked, focusTarget, actStage]);
-  const common = {lang, onClose: () => open(null)};
-  const panel: ContainerGridProps | null = container === 'mints'
-    ? {...common, kind:'mints', mintSlots, mintStage: Math.min(3,mintUseCount) as 0|1|2|3,
-       onConsumeMint:i => { if (mintSlots[i]) { takeMint(i); onUseMintTin?.(); } }}
-    : container === 'biscuits'
-    ? {...common, kind:'biscuits', biscuitSlots, position:{left:'2%',bottom:'6%'},
-       onConsumeBiscuit:i => { if (biscuitSlots[i]) { takeBiscuit(i); onEatDeskBiscuit?.(); } }}
-    : grid?.kind === container ? grid : null;
   const handleOpenManual = () => {
     if (onOpenManual) {
       onOpenManual();
@@ -1028,7 +1032,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
       style={{ pointerEvents: 'auto' }}
       onContextMenu={(e) => {
         e.preventDefault();
-        if (container) { open(null); return; }
+
         if (internalManualOpen) {
           setInternalManualOpen(false);
           return;
@@ -1588,7 +1592,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
 
         {/* AUTHORITATIVE TRUE 3D CHAPTER 01 ARCHIVAL DESK WORKBENCH */}
         <DeskWorkbench3D
-          container={container} open={open} publish={publish} blocked={blocked}
+          container={container} open={open} close={close} publish={publish} blocked={blocked}
           key={actStage}
           paperSurface={paperSurface}
           lang={lang}
@@ -1615,7 +1619,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           onUndoRedaction={onUndoRedaction}
           onDispenseTagCard={onDispenseTagCard}
           onToggleTagCategory={onToggleTagCategory}
-          onMoveTagCard={onMoveTagCard}
+          onReturnTagCard={onReturnTagCard} onMoveTagCard={onMoveTagCard}
           onDetachTagCard={onDetachTagCard}
           onSubmitDossier={onSubmitDossier}
           onInspectDossier={onInspectDossier}
@@ -1626,8 +1630,16 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           onOpenManual={handleOpenManual}
         />
       </Canvas>
-      {panel && !blocked && <div style={{position:'fixed',inset:0,zIndex:48}}>
-        <ContainerGrid {...panel} />
+      {!blocked && <div className="cg-host">
+        {(['rack','capsule','mints','biscuits'] as const).map(kind=>stack.includes(kind)&&
+          <div key={kind} style={{position:'absolute',zIndex:stack.indexOf(kind)}}>
+            <ContainerGrid kind={kind} lang={lang} storage={grid} raise={()=>open(kind)} close={()=>close(kind)}
+              slots={kind==='mints'?mintSlots:biscuitSlots} stage={Math.min(3,mintUseCount) as 0|1|2|3}
+              consume={i=>{
+                if(kind==='mints'&&mintSlots[i]){takeMint(i);onUseMintTin?.()}
+                if(kind==='biscuits'&&biscuitSlots[i]){takeBiscuit(i);onEatDeskBiscuit?.()}
+              }}/>
+          </div>)}
       </div>}
 
       {/* Fallback Slide-Out Hardcover Employee Manual (when parent doesn't supply onOpenManual) */}

@@ -1,5 +1,6 @@
 import { ReedBiscuitPackMesh } from './InteractableProp';
-import type { ContainerGridProps, RackGrab } from './ContainerGrid';
+import {clearPreview,previewGrid,type Storage,type Drop} from './ContainerGrid';
+import {place,type Placement,type Item,type Kind} from '../utils/spatialGrid';
 import { zones, boundPaper, rackHit, saddleHit, snapPaper } from '../utils/deskGridSnap';
 import { withBase } from '../utils/withBase';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -42,9 +43,10 @@ import { DESK_TOP_Y } from '../utils/deskGeometry';
 import type { DeskPaperSampler } from '../utils/deskGeometry';
 
 export interface DeskWorkbench3DProps {
-  container:ContainerGridProps['kind']|null;
-  open:(kind:ContainerGridProps['kind']|null)=>void;
-  publish:(grid:ContainerGridProps|null)=>void;
+  container:Kind|null;
+  open:(kind:Kind|null)=>void;
+  close:(kind:Kind)=>void;
+  publish:(grid:Storage|null)=>void;
   blocked:boolean;
   paperSurface?: React.MutableRefObject<DeskPaperSampler | null>;
   lang: Language;
@@ -59,6 +61,7 @@ export interface DeskWorkbench3DProps {
   markerMode: boolean;
   redactedTargets: string[];
   redactionHistory?: Record<Ch01DocId, RedactionStroke[]>;
+  onReturnTagCard?: (id:string)=>void;
   tagCards?: CorrectionTagCard[];
   dossiers?: Record<Ch01DocId, DossierRuntimeState>;
   activeChuteOp?: ActiveChuteOp;
@@ -589,7 +592,7 @@ const FeedbackSlip3DMesh: React.FC<{
    - Strict monotonic Y-elevation ladder (zero z-fighting, clipping, or duplicates)
    ============================================================================ */
 export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
-  container, open, publish, blocked,
+  container, open, close, publish, blocked,
   paperSurface,
   lang,
   actStage,
@@ -613,7 +616,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   onUndoRedaction,
   onDispenseTagCard,
   onToggleTagCategory,
-  onMoveTagCard,
+  onReturnTagCard, onMoveTagCard,
   onSubmitDossier,
   onInspectDossier,
   sealedDossierHeld,
@@ -646,24 +649,23 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   const [layoutTick, setLayoutTick] = useState(0);
 
   // Stage gates decide availability before a drawer file gets a rack slot.
-  const [rack,setRack] = useState<(SurfaceItemKey|null)[]>(()=>[
-    ...visibleRefs.filter(k=>k!=='ref101'), ...visibleDossiers.filter(k=>k!=='d101')
-  ]);
+  function pack(old:Placement[],ids:string[]){
+    const next=[...old]
+    for(const id of ids){
+      if(next.some(p=>p.id===id))continue
+      const p=place('rack',next,{id,type:id.startsWith('ref')?'reference':'document'})
+      if(p)next.push(p)
+    }
+    return next
+  }
+  const [rack,setRack]=useState(()=>pack([], [...visibleRefs,...visibleDossiers].filter(k=>k!=='ref101'&&k!=='d101')))
   const prevVisibleDossiersRef = useRef<Ch01DocId[]>([]);
   useEffect(() => {
     const prev = prevVisibleDossiersRef.current;
     const newlyAdded = visibleDossiers.filter((id) => !prev.includes(id));
     prevVisibleDossiersRef.current = visibleDossiers;
     if (newlyAdded.length) {
-      setRack(old=>{
-        const next=[...old];
-        for (const id of newlyAdded) {
-          if(id==='d101'||next.includes(id)) continue;
-          const empty=next.indexOf(null);
-          next[empty<0?next.length:empty]=id;
-        }
-        return next;
-      });
+      setRack(old=>pack(old,newlyAdded.filter(id=>id!=='d101')))
       newlyAdded.forEach((id) => {
         layoutRef.current[id].order = ++topOrderRef.current;
       });
@@ -672,10 +674,10 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   }, [visibleDossiers]);
 
 
-  const [preview,setPreview] = useState<SurfaceItemKey|null>(null);
   const [phase,setPhase] = useState<Phase>('idle');
-  const [cargo,setCargo] = useState<Ch01DocId|null>(null);
-  const [tag,setTag] = useState<string|null>(null);
+  const [capsule,setCapsule]=useState<Placement[]>([])
+  const cargo=(capsule.find(p=>p.type==='document')?.id as Ch01DocId|undefined)??null
+  const tag=capsule.find(p=>p.type==='tag')?.id
   const [hot,setHot] = useState<'rack'|'carrier'|null>(null);
   const [rows,setRows] = useState<Partial<Record<SurfaceItemKey,number>>>({});
   const guide = useRef<THREE.Mesh>(null);
@@ -691,12 +693,15 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     onSubmitDossier?.(cargo);
   },[cleared,activeChuteOp,cargo,onSubmitDossier]);
   const available = [...visibleRefs,...visibleDossiers.filter(k=>dossiers[k].status!=='processing')];
-  const slots = rack.map(k=>k && isFullSheetKey(k) && available.includes(k)?k:null);
-  const stored:SurfaceItemKey[] = slots.filter(k=>k!==null);
+  const visibleRack=rack.filter(p=>{
+      const key=p.id as SurfaceItemKey
+      return !isFullSheetKey(key)||available.includes(key)
+    })
+  const stored=visibleRack.map(p=>p.id)
   const attached = (id:Ch01DocId)=>tagCards.find(c=>c.attachedDocId===id);
   const clip = cargo ? attached(cargo) : undefined;
   const resetCarrier = () => {
-    setCargo(null); setTag(null); setPhase('idle'); dispatchLock.current=false;
+    setCapsule([]); setPhase('idle'); dispatchLock.current=false;
   };
   useEffect(()=>{
     if (phase==='waiting' && !activeChuteOp) {
@@ -706,12 +711,10 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   },[phase,activeChuteOp]);
   const surfaceKeys = useMemo(() => {
     const keys: SurfaceItemKey[] = [
-      'arthur_note',
-      'family_photo',
-      ...available.filter(k=>k!==cargo && (!rack.includes(k)||k===preview)),
+      'arthur_note','family_photo',...available
     ];
-    return keys.sort((a, b) => layoutRef.current[a].order - layoutRef.current[b].order);
-  }, [actStage, activeDeskFiles, sealedDossierHeld, dossiers, lang, layoutTick,rack,cargo,preview]);
+    return keys.filter(k=>k!==cargo&&!stored.includes(k)).sort((a, b) => layoutRef.current[a].order - layoutRef.current[b].order);
+  }, [actStage, activeDeskFiles, sealedDossierHeld, dossiers, lang, layoutTick,rack,cargo]);
 
   const sheetYMapRef = useRef<Partial<Record<SurfaceItemKey, number>>>({});
   const activeSheetRef = useRef<SurfaceItemKey | null>(null);
@@ -1157,16 +1160,6 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     return [park.x, Math.min(y, HAND_HEIGHT - 0.004), park.z];
   }, [getSurfaceTopUnder, looseTagIndices.size]);
 
-  const pending = surfaceKeys.filter(isDossierKey).filter(id=>dossiers[id].status==='pending');
-  const loadDoc = (id:Ch01DocId) => {
-    if (phase!=='open' || cargo || activeChuteOp || (attached(id)&&tag) || !pending.includes(id)) return;
-    setCargo(id); soundEngine.playPaperRustle();
-  };
-  const loadTag = (id:string) => {
-    if (phase!=='open' || tag || clip || activeChuteOp) return;
-    if (tagCards.some(card=>card.id===id && card.attachedDocId)) onMoveTagCard?.(id,0,0,null);
-    setTag(id); soundEngine.playPaperclipSnap();
-  };
   const dispatch = () => {
     if (isDeskIdle) return onEnterDocsFocus();
     if (dragSessionRef.current || !isOverheadDocs || activeChuteOp || phase!=='latched' || !cargo || dispatchLock.current) return;
@@ -1174,68 +1167,86 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     soundEngine.playKeyClick();
     setPhase('sending');
   };
-  const describe = (key:SurfaceItemKey) => {
-    if (isDossierKey(key)) {
-      const d=getDeskDossier(actStage,key,lang);
-      return {key,title:d.code,fullTitle:d.code+' '+(lang==='zh'?d.titleZh:d.titleEn),
-        clipped:!!attached(key),redacted:!!redactionHistory[key].length};
+  const pending=surfaceKeys.filter(isDossierKey).filter(id=>dossiers[id].status==='pending')
+  function identify(id:string):Item{
+    const key=id as SurfaceItemKey
+    if(isDossierKey(key))return {id,type:'document',pending:dossiers[key].status==='pending',clipped:!!attached(key)}
+    return {id,type:id==='family_photo'?'photo':id==='arthur_note'?'note':id.startsWith('ref')?'reference':'tag'}
+  }
+  function describe(id:string){
+    const key=id as SurfaceItemKey
+    if(isDossierKey(key))return {title:getDeskDossier(actStage,key,lang).code,
+      redacted:!!redactionHistory[key]?.length,approved:dossiers[key].status==='approved'}
+    if(key==='ref101'||key==='ref102'){
+      const r=getDeskReference(actStage,key,lang)
+      return {title:lang==='zh'?r.mastheadZh:r.mastheadEn}
     }
-    const r=getDeskReference(actStage,key as Ch01RefId,lang);
-    return {key,title:lang==='zh'?r.mastheadZh:r.mastheadEn};
-  };
-  const pull = (key:SurfaceItemKey, grab?:RackGrab, x=0,y=0) => {
-    if (!stored.includes(key) || dragSessionRef.current) return;
-    open(null);
-    const item=layoutRef.current[key];
-    const old={...item};
-    item.returnX=item.returnZ=undefined;
-    const commit=()=>{ setRack(r=>r.map(k=>k===key?null:k)); bringSheetForward(key); };
-    if (!grab) {
-      item.x=zones[Number(isDossierKey(key))]; item.z=.305;
-      commit(); soundEngine.playPaperRustle(); return;
+    const zh=lang==='zh'
+    return {title:key==='family_photo'?(zh?'全家福':'Family photo'):key==='arthur_note'?(zh?'亚瑟的便条':"Arthur’s note"):(zh?'更正分类卡':'Correction tag')}
+  }
+  function removeStored(id:string){
+    setRack(old=>old.filter(p=>p.id!==id))
+    setCapsule(old=>old.filter(p=>p.id!==id))
+  }
+  function transfer(id:string,kind:Kind,at?:{x:number,y:number}):Drop{
+    if(kind!=='rack'&&kind!=='capsule')return false
+    if((kind==='capsule'||capsule.some(p=>p.id===id))&&(phase!=='open'||activeChuteOp))return false
+    const item=identify(id)
+    const p=place(kind,kind==='rack'?visibleRack:capsule,item,at)
+    if(!p)return false
+    return ()=>{
+      removeStored(id)
+      if(item.type==='tag'&&tagCards.some(c=>c.id===id&&c.attachedDocId))onMoveTagCard?.(id,0,0,null)
+      if(kind==='rack')setRack([...visibleRack.filter(q=>q.id!==id),p])
+      else setCapsule(old=>[...old,p])
+      soundEngine.playPaperRustle()
     }
-    activeSheetRef.current=key;
-    setPreview(key);
-    let back=false;
-    const move=(clientX:number,clientY:number)=>{
-      const hit=raycastToDesk(clientX,clientY,HAND_HEIGHT);
-      if (!hit) return;
-      back=rackHit(hit);
-      Object.assign(item,boundPaper({...item,x:hit.x-(grab.u-.5)*item.w,z:hit.z-(grab.v-.5)*item.h}));
-      itemGroupRefs.current[key]?.position.set(item.x,HAND_HEIGHT,item.z);
-      updateMagnifierLens();
-    };
-    move(x,y);
-    beginPointerSession(grab.pointerId,e=>move(e.clientX,e.clientY),cancel=>{
-      activeSheetRef.current=null;
-      setPreview(null);
-      if (cancel || back) Object.assign(item,old);
-      else commit();
-    });
-  };
+  }
+  function hover(id:string,x:number,y:number):Drop{
+    const action=previewGrid(identify(id),x,y,(kind,at)=>transfer(id,kind,at))
+    if(action!==null)return action
+    const hit=raycastToDesk(x,y)
+    if(!hit)return false
+    if(identify(id).type==='tag'&&Math.abs(hit.x-TAG_HOLDER_POS[0])<.105&&Math.abs(hit.z-TAG_HOLDER_POS[2])<.063)
+      return ()=>{
+        removeStored(id)
+        delete tagPosRef.current[id]
+        onReturnTagCard?.(id)
+        soundEngine.playPaperclipSnap()
+      }
+    if(rackHit(hit))return transfer(id,'rack')
+    if(phase==='open'&&saddleHit(hit))return transfer(id,'capsule')
+    return null
+  }
+  function release(id:string,x:number,y:number){
+    if(dragSessionRef.current)return
+    const action=x||y?hover(id,x,y):null
+    clearPreview()
+    if(action!==null){if(action)action();return}
+    const key=id as SurfaceItemKey
+    const hit=x||y?raycastToDesk(x,y):{x:zones[Number(isDossierKey(key))],z:.305}
+    if(!hit)return
+    removeStored(id)
+    if(identify(id).type==='tag'){
+      const pos=boundPaper({x:hit.x,z:hit.z,w:TAG_3D_W,h:TAG_3D_H})
+      tagPosRef.current[id]=pos
+      onMoveTagCard?.(id,pos.x,pos.z,null)
+    }else{
+      const sheet=layoutRef.current[key]
+      sheet.returnX=sheet.returnZ=undefined
+      Object.assign(sheet,boundPaper({...sheet,x:hit.x,z:hit.z}))
+      bringSheetForward(key)
+    }
+    soundEngine.playPaperRustle()
+  }
   useEffect(()=>{
-    const common={lang,onClose:()=>open(null)};
-    if (container==='rack') publish({...common,kind:'rack',position:{left:'2%',top:'5%'},
-      rackSlots:slots.map(key=>key?{...describe(key),approved:isDossierKey(key)&&dossiers[key].status==='approved'}:null),
-      canStoreActive:!!activeSheetRef.current,
-      onTakeFromRack:key=>pull(key),onRackDragOut:(key,x,y,g)=>pull(key,g,x,y)});
-    else if (container==='capsule') publish({...common,kind:'capsule',
-      capsuleDocId:cargo,capsuleTagId:clip?.id??tag,tagAttached:!!clip,
-      loadedDocTitle:cargo?describe(cargo).title:undefined,
-      loadedDocRedacted:cargo?(redactionHistory[cargo]?.length??0)>0:false,
-      allowOriginalDispatch:actStage>=2,
-      deskPendingDocs:pending.map(key=>({...describe(key),key})),
-      deskLooseTags:tagCards.filter(c=>!c.attachedDocId).map((c,i)=>({id:c.id,title:(lang==='zh'?'标签卡 ':'Tag ')+(i+1)})),
-      onLoadCapsuleDoc:loadDoc,onLoadCapsuleTag:loadTag,
-      onUnloadCapsuleDoc:()=>{ if(cargo) bringSheetForward(cargo); setCargo(null); },
-      onUnloadCapsuleTag:()=>setTag(null),
-      onLatchCapsule:()=>{
-        if (!cargo || activeChuteOp || phase!=='open') return;
-        if (tag) onMoveTagCard?.(tag,0,0,cargo);
-        setPhase('latched'); open(null); soundEngine.playKeyClick();
-      }});
-    else publish(null);
-  },[container,lang,actStage,phase,cargo,tag,tagCards,dossiers,redactionHistory,rack,activeDeskFiles,sealedDossierHeld,activeChuteOp]);
+    publish({contents:{rack:visibleRack.map(p=>({...p,...identify(p.id)})),capsule},describe,hover,release,original:actStage>=2,
+      latch:()=>{
+        if(!cargo||activeChuteOp||phase!=='open')return
+        if(tag)onMoveTagCard?.(tag,0,0,cargo)
+        setPhase('latched');close('capsule');soundEngine.playKeyClick()
+      }})
+  },[lang,actStage,phase,capsule,tagCards,dossiers,redactionHistory,rack,activeDeskFiles,sealedDossierHeld,activeChuteOp])
 
   const ruler = (key:SurfaceItemKey) => rows[key]===undefined ? null :
     <group position={[0,.002,rows[key]!]} >
@@ -1499,7 +1510,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
 
     let lastX=item.x, lastZ=item.z, lastTime=performance.now(), speed=0;
     let snap:ReturnType<typeof snapPaper>, target:'rack'|'carrier'|null=null;
-    let movedPx=0, hoverTimer:number|undefined, hoverOpen=false, destination=-1, invalid=false;
+    let movedPx=0, drop:Drop=null;
     const neighbors=surfaceKeys.filter(k=>k!==key&&isFullSheetKey(k)).map(k=>layoutRef.current[k]);
     beginPointerSession(event.pointerId, move=>{
       movedPx=Math.max(movedPx,Math.hypot(move.clientX-event.clientX,move.clientY-event.clientY));
@@ -1517,21 +1528,9 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
         group.position.set(item.x,HAND_HEIGHT,item.z);
         group.rotation.z=THREE.MathUtils.clamp(-vx*1.35,-.02,.02);
       }
-      const element=document.elementFromPoint(move.clientX,move.clientY);
-      const panel=hoverOpen && element?.closest('.cg-panel');
-      const slot=panel ? element?.closest<HTMLElement>('[data-rack-slot]') : null;
-      destination=slot ? Number(slot.dataset.rackSlot) : -1;
-      invalid=!!panel && (destination<0 || !!slots[destination]);
-      const nextTarget=isFullSheetKey(key)&&(panel||rackHit(hit))?'rack':
-        isDossier && phase==='open' && saddleHit(hit)?'carrier':null;
-      if(nextTarget!==target) {
-        setHot(target=nextTarget);
-        window.clearTimeout(hoverTimer);
-        if(target==='rack' && !hoverOpen) hoverTimer=window.setTimeout(()=>{
-          hoverOpen=true;
-          open('rack');
-        },250);
-      }
+      drop=hover(key,move.clientX,move.clientY)
+      const nextTarget=drop!==null?(saddleHit(hit)?'carrier':'rack'):null
+      if(nextTarget!==target)setHot(target=nextTarget)
       snap=!target && !move.altKey && speed<.42 && isFullSheetKey(key)?snapPaper(item,neighbors,snap):undefined;
       if(guide.current){
         guide.current.visible=!!snap;
@@ -1544,20 +1543,14 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       updateMagnifierLens();
     }, canceled=>{
       document.body.style.cursor='default';
-      window.clearTimeout(hoverTimer);
-      if (hoverOpen) open(null);
+      clearPreview()
       activeSheetRef.current=null;
       setHot(null);
       if(guide.current) guide.current.visible=false;
       if(canceled || target) {
         item.x=origX; item.z=origZ;
         itemGroupRefs.current[key]?.position.set(origX,item.targetY,origZ);
-        if(!canceled && !invalid && target==='rack') setRack(old=>{
-          const next=[...old], empty=next.indexOf(null);
-          next[destination>=0?destination:empty<0?next.length:empty]=key;
-          return next;
-        });
-        if(!canceled && target==='carrier' && isDossierKey(key)) loadDoc(key);
+        if(!canceled && drop)drop()
       } else if(movedPx<4 && local && isFullSheetKey(key) && Math.abs(local.x)>item.w/2-.016){
         const row=THREE.MathUtils.clamp(local.z+.005,-.197,.197);
         setRows(r=>({...r,[key]:Math.abs((r[key]??1)-row)<.009?undefined:row}));
@@ -1583,7 +1576,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     const startZ = startHit.z;
     const [origX, , origZ] = getTagCard3DPos(card, looseIndex);
     const category = tagCategoryAt(event.uv);
-    let overCarrier=false;
+    let tagDrop:Drop=null;
     let dragged = false;
     let curX = origX;
     let curZ = origZ;
@@ -1596,7 +1589,8 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       if (!dragged) return;
       const hit = raycastToDesk(move.clientX, move.clientY);
       if (!hit) return;
-      overCarrier=phase==='open' && saddleHit(hit);
+      tagDrop=hover(card.id,move.clientX,move.clientY);
+      const overCarrier=phase==='open'&&saddleHit(hit);
       setHot(overCarrier?'carrier':null);
       activeTagRef.current = card.id;
       document.body.style.cursor = 'grabbing';
@@ -1616,7 +1610,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       setClipReady(matchedDoc !== null);
     }, (canceled) => {
       setHot(null);
-      setClipReady(false);
+      clearPreview();setClipReady(false);
       activeTagRef.current = null;
       document.body.style.cursor = 'default';
       if (canceled) {
@@ -1630,9 +1624,9 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
         }
         return;
       }
-      if (overCarrier) {
+      if (tagDrop!==null) {
         tagGroupRefs.current[card.id]?.position.set(...getTagCard3DPos(card,looseIndex));
-        loadTag(card.id);
+        if(tagDrop)tagDrop();
         return;
       }
       if (matchedDoc) {
@@ -1918,7 +1912,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
 
       {/* 2. PHYSICAL 3D CORRECTION TAG CARDS (LOOSE & CLIPPED TO DOSSIERS) */}
       {tagCards.map((card) => {
-        if (card.id===tag) return null;
+        if (card.id===tag||stored.includes(card.id)) return null;
         if (card.attachedDocId && !surfaceKeys.includes(card.attachedDocId)) return null;
         const looseIndex = looseTagIndices.get(card.id) ?? 0;
         const liveGroup = tagGroupRefs.current[card.id];

@@ -529,7 +529,7 @@ export const App: React.FC = () => {
   // Global gameplay keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (document.querySelector('.cg-overlay')) return;
+      if (e.key==='Escape' && document.querySelector('.cg-window')) return;
       if (e.code === 'KeyM' && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey &&
           focusTarget === 'desk_docs' && !manualOpen && !evidenceId &&
           !(e.target instanceof HTMLElement && e.target.closest('input, textarea, [contenteditable="true"]'))) {
@@ -2356,6 +2356,7 @@ export const App: React.FC = () => {
         onUndoRedaction={handleUndoRedaction}
         onDispenseTagCard={handleDispenseTagCard}
         onToggleTagCategory={handleToggleTagCategory}
+        onReturnTagCard={id=>setGameState(prev=>({...prev,tagCards:prev.tagCards.filter(c=>c.id!==id)}))}
         onMoveTagCard={handleMoveTagCard}
         onDetachTagCard={handleDetachTagCard}
         onSubmitDossier={handleSubmitDossier}
