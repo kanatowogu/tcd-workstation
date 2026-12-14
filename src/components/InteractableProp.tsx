@@ -113,7 +113,7 @@ export const InteractableProp: React.FC<InteractablePropProps> = ({
       const targetEl = e.target as HTMLElement | null;
       if (
         targetEl?.closest(
-          '.hud-top-right, .hud-corner-gear-wrap, .dev-menu-root, button, input, .prop-inspect-hint-bar'
+          '.cg-window, .hud-top-right, .hud-corner-gear-wrap, .dev-menu-root, button, input, .prop-inspect-hint-bar'
         )
       ) {
         return;

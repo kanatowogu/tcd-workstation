@@ -1,5 +1,5 @@
-﻿export type MintStage = 0 | 1 | 2 | 3
-export type PixelSprite = 'dossier' | 'reference' | 'mint_full' | 'mint_empty'
+export type MintStage = 0 | 1 | 2 | 3
+export type PixelSprite = 'photo' | 'note' | 'dossier' | 'reference' | 'mint_full' | 'mint_empty'
   | 'biscuit_full' | 'biscuit_empty' | 'tag_card' | 'capsule_slot_doc' | 'capsule_slot_tag'
 export interface SpriteOptions { stage?: MintStage; redacted?: boolean; clipped?: boolean }
 
@@ -30,7 +30,21 @@ export function pixelSprite(kind: PixelSprite, options: SpriteOptions = {}): str
       r(16 - x, 15 + dy + y, 2*x + 1, 1, color)
     }
   }
-  if (paper) {
+  if(kind==='photo'||kind==='note'){
+    r(2,2,28,29,ink)
+    r(3,3,26,27,cream)
+    if(kind==='photo'){
+      r(5,5,22,20,'#897453')
+      for(const x of [7,14,21]){
+        const y=x===14?12:8
+        r(x,y,5,7,ink); r(x+1,y+2,4,4,fold)
+        r(x-1,y+7,7,18-y,dark)
+      }
+    }else{
+      for(let y=8;y<23;y+=4)r(6,y,17-y%3*3,1,iron)
+      r(17,24,8,2,red)
+    }
+  }else if (paper) {
     r(2, 6, 27, 32, ink)
     r(3, 7, 25, 30, fold)
     for (let y = 0; y < 34; y++) {
@@ -115,11 +129,10 @@ export function pixelSprite(kind: PixelSprite, options: SpriteOptions = {}): str
       r(x+2,y+3,1,2,'#774328')
     }
   } else if (kind === 'tag_card') {
-    r(6,2,20,29,ink)
-    r(7,3,18,27,cream)
-    r(9,5,10,2,red)
-    for (const x of [9,13,22]) r(x,10,1,17,red)
-    for (let y=10; y<=26; y+=4) r(9,y,14,1,red)
+    r(1,1,30,30,ink)
+    r(2,3,28,26,cream)
+    for(const x of [4,10,16,22,27])r(x,8,1,17,red)
+    for(const y of [8,16,24])r(4,y,24,2,red)
   } else {
     const doc = kind === 'capsule_slot_doc'
     const x = doc ? 3 : 6, w = 32-2*x, h = doc ? 35 : 27
