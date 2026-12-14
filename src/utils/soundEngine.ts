@@ -3,9 +3,10 @@ import { withBase } from './withBase';
 type Ambience = 'routine' | 'irregular' | 'penance' | 'grace' | 'silent';
 const effects = {
   paper_rustle: .095, page_flip: .14, marker_stroke: .065, stamp: .31,
+  elevator_door: .22, elevator_ding: .14,
   pneumatic_send: .25, pneumatic_return: .26, drawer_open: .16, drawer_close: .2,
-  lock_tick: .13, lock_unlock: .21, paperclip_snap: .11, biscuit_crunch: .15,
-  mint_tin: .11, coffee_sip: .12, key_click: .085, tape_clunk: .17,
+  lock_tick: .13, lock_unlock: .21, paperclip_snap: .11, biscuit_crunch: .23,
+  mint_tin: .11, coffee_sip: .19, key_click: .085, tape_clunk: .17,
 };
 type Effect = keyof typeof effects;
 type RainSpace = 'window' | 'muffled' | 'off';
@@ -1280,11 +1281,28 @@ class SoundEngine {
     }
   }
 
+  private rideTicks = 0;
+  private lastRideTick = -Infinity;
+  private doorStarted = -Infinity;
+
   public playPrologueBeat(beat: 'elevator_tick' | 'steel_door' | 'footstep' | 'chair_hiss' | 'lamp_click') {
     const ctx = this.getContext();
     if (!ctx) return;
     try {
       const now = ctx.currentTime;
+      // PrologueSequence schedules three floor ticks and three beats of one slide.
+      if (beat === 'elevator_tick') {
+        if (now - this.lastRideTick > 2) this.rideTicks = 0;
+        this.lastRideTick = now;
+        if (this.sample(++this.rideTicks === 3 ? 'elevator_ding' : 'key_click')) return;
+      } else if (beat === 'steel_door') {
+        this.rideTicks = 0;
+        if (now - this.doorStarted < 1.85) return;
+        if (this.sample('elevator_door')) {
+          this.doorStarted = now;
+          return;
+        }
+      }
       if (beat === 'elevator_tick') {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();

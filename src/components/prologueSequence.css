@@ -2,3 +2,4 @@
 .prologue-root::after { content:""; position:absolute; inset:0; pointer-events:none; background:radial-gradient(ellipse,transparent 40%,#010303a6) }
 .prologue-root .prologue-skip-btn { position:absolute; bottom:3%; right:4%; z-index:1; color:#dbd4c5; font:11px Arial,sans-serif; letter-spacing:.1em }
 .prologue-root .prologue-skip-btn:hover { opacity:1 }
+.prologue-root .prologue-skip-btn { border:0; background:#120f0a66; padding:8px 12px; opacity:.76; cursor:pointer }

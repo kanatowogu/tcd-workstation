@@ -1,4 +1,4 @@
-"""Run with the extracted raw_audio directory as the only argument."""
+"""Pass raw_audio for legacy assets or --v2 raw_audio_v2 for eight isolated cues."""
 from pathlib import Path
 import subprocess
 import sys
@@ -105,5 +105,56 @@ def main(raw):
         encode("sfx_reward_" + variant, reward(variant), .64)
 
 
+def cut(x, start, end, highpass=75, brightness=0, fade=.015):
+    y = x[round(start*RATE):round(end*RATE)]
+    y = sosfilt(butter(2, highpass, "highpass", fs=RATE, output="sos"), y)
+    if brightness:
+        y += brightness * sosfilt(butter(1, 2600, "highpass", fs=RATE, output="sos"), y)
+    y[:88] *= np.linspace(0, 1, 88)
+    n = round(fade*RATE)
+    y[-n:] *= np.linspace(1, 0, n)
+    return y / np.max(abs(y))
+
+
+def pneumatic(air, latch, returning):
+    duration = 1.12 if returning else 1.28
+    t = np.arange(round(duration*RATE)) / RATE
+    start = .78 if returning else .96
+    offset = .65 if returning else .1
+    hiss = cut(air, offset, offset+duration)
+    shape = ([0, .015, .63, .79, .86, duration], [0, .09, .48, .77, .23, 0]) if returning else (
+        [0, .08, .15, .35, .95, duration], [0, 0, .81, .52, .05, 0])
+    mix = hiss * np.interp(t, *shape)
+    i = round((start if returning else 0)*RATE)
+    mix[i:i+len(latch)] += .86*latch
+    # Pitch down the catch and filter it as heard through the tube.
+    thump = sosfilt(butter(3, 230, fs=RATE, output="sos"), np.repeat(latch, 2))
+    j = round(start*RATE)
+    n = min(len(t)-j, len(thump))
+    mix[j:j+n] += (.68 if returning else .38)*thump[:n]/max(abs(thump))*np.exp(-14*t[:n])
+    mix[-882:] *= np.linspace(1, 0, 882)
+    return mix
+
+
+def mix_v2(raw):
+    toast = read(raw / "crunch-sounds-burnt-toast.ogg")
+    drink = read(raw / "liquid-bottle-drink-set.mp3")
+    clicks = read(raw / "equipment-clicks-ii.wav")
+    air = read(raw / "compressed-gas-leak-sfx.ogg")
+    door = read(raw / "old-elevator-door.mp3")
+    bell = read(raw / "elevator-ding.ogg")
+    encode("sfx_biscuit_crunch", np.tanh(1.7*cut(toast, .245, .866, 125, .55)), .83)
+    encode("sfx_coffee_sip", np.tanh(1.6*cut(drink, 15.64, 16.49, 95, .18)), .81)
+    encode("sfx_key_click", cut(clicks, 2.052, 2.22))
+    encode("sfx_mint_tin", cut(clicks, 3.745, 4.15, 130, .4))
+    encode("sfx_pneumatic_send", pneumatic(air, cut(clicks, 2.37, 2.55), False))
+    encode("sfx_pneumatic_return", pneumatic(air, cut(clicks, .093, .365), True))
+    encode("sfx_elevator_door", cut(door, .74, 2.73, 48, fade=.16))
+    encode("sfx_elevator_ding", cut(bell, 0, .835, fade=.04))
+
+
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    if len(sys.argv) == 3 and sys.argv[1] == "--v2":
+        mix_v2(Path(sys.argv[2]))
+    else:
+        main(Path(sys.argv[1]))

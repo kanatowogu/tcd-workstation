@@ -11,165 +11,278 @@ export interface PrologueSequenceProps {
   onComplete: () => void;
 }
 
-type Point = [number,number,number];
-const brass='#cf9958', steel='#828b88', ink='#191915';
-const sides=[-1,1], floors=['G','B1','B2'];
-const {PI,sin,cos}=Math;
-function slab(at:Point,size:Point,color:string,map?:THREE.Texture,metal=.45){
-  return <mesh position={at}>
-    <boxGeometry args={size}/>
-    <meshStandardMaterial color={color} metalness={metal} roughness={.44} map={map}
-      bumpMap={map} bumpScale={.002}/>
-  </mesh>;
-}
+const ease=(a:number,b:number,t:number)=>{
+  const u=THREE.MathUtils.clamp((t-a)/(b-a),0,1);
+  return u*u*(3-2*u);
+};
 
-function texture(kind:string){
-  const canvas=document.createElement('canvas');
-  canvas.width=canvas.height=512;
-  const c=canvas.getContext('2d')!;
-  if(kind==='wood'||kind==='steel'){
-    const wood=kind==='wood';
-    const pixels=c.createImageData(512,512);
-    for(let y=0;y<512;y++)for(let x=0;x<512;x++){
-      const grain=x+5*sin(y*.013+x*.02)+3*sin(x*.11+y*.025);
-      const value=wood?160+24*sin(grain*.21)+13*sin(grain*1.81)+16*sin(grain*.046):
-        182+14*sin(y*32)+22*cos(x*.018)+6*sin(y*7);
-      const shade=value+Math.random()*33;
-      pixels.data.set([shade,shade,shade,255],(y*512+x)*4);
+function buildRide(){
+  const scene=new THREE.Group();
+  const iron='#343937', edge='#858579', brass='#ce9953', dark='#171b19', paint='#737961';
+  const cube=new THREE.BoxGeometry(), round=new THREE.CylinderGeometry(.5,.5,1,12);
+  const materials=new Map<string,THREE.Material>();
+  const maps:THREE.Texture[]=[];
+  function surface(name:string,base:string,draw?:(c:CanvasRenderingContext2D)=>void,lit=false){
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=256;
+    const c=canvas.getContext('2d')!;
+    c.fillStyle=base;c.fillRect(0,0,256,256);
+    let seed=42;
+    const random=()=> (seed=seed*16807%2147483647)/2147483647;
+    for(let i=0;i<14000;i++){
+      c.fillStyle=random()<.5?'#10090024':'#fffedf15';
+      c.fillRect(random()*256,random()*256,2,name==='wood'?23:2);
     }
-    c.putImageData(pixels,0,0);
-  }else{
-    c.fillStyle=kind==='dial'?'#e3cd99':'#251d16';
-    c.fillRect(0,0,512,512);
-    c.fillStyle=kind==='dial'?'#241b11':'#ffdf9e';
-    c.textAlign='center'; c.textBaseline='middle';
-    if(kind==='dial'){
-      c.font='bold 57px Georgia';
-      floors.forEach((label,i)=>c.fillText(label,256+180*sin(i-1),290-180*cos(i-1)));
-      for(let i=-10;i<=10;i++){
-        c.save(); c.translate(256,290); c.rotate(i*.1);
-        c.fillRect(-3,-134,6,i%5?13:29); c.restore();
-      }
-    }else{
-      c.font='bold 207px Georgia';
-      c.fillText(kind,256,256);
+    draw?.(c);
+    const map=new THREE.CanvasTexture(canvas);
+    map.colorSpace=THREE.SRGBColorSpace;
+    map.magFilter=map.minFilter=THREE.NearestFilter;map.generateMipmaps=false;
+    maps.push(map);
+    const mat=lit?new THREE.MeshBasicMaterial({map}):new THREE.MeshPhongMaterial({map,shininess:9});
+    materials.set(name,mat);
+  }
+  surface('wood','#583623');
+  surface('wall','#b1ae94');
+  surface('steel','#535b57');
+  surface('enamel',paint);
+  surface('tile','#716e61',c=>{
+    c.strokeStyle='#36352f';c.lineWidth=5;c.strokeRect(0,0,256,256);
+  });
+  surface('mesh','#ffd38b',c=>{
+    c.strokeStyle='#634728';c.lineWidth=3;
+    for(let i=-256;i<512;i+=42)for(const d of [-1,1]){
+      c.beginPath();c.moveTo(i,0);c.lineTo(i+d*252,256);c.stroke();
+    }
+  },true);
+  surface('opal','#ffcc7a',c=>{
+    c.fillStyle='#fff2ba55';
+    for(let i=0;i<256;i+=4)c.fillRect(i,0,2,256);
+  },true);
+  function label(value:string){
+    if(!materials.has(value))surface(value,'#c89c58',c=>{
+      c.fillStyle='#221e16';c.textAlign='center';c.textBaseline='middle';
+      c.font='bold '+Math.min(152,370/value.length)+'px Georgia';
+      c.fillText(value,128,134);
+    });
+    return value;
+  }
+  function group(parent:THREE.Object3D,x=0,y=0,z=0){
+    const g=new THREE.Group();g.position.set(x,y,z);parent.add(g);return g;
+  }
+  const batches=new Map<THREE.Group,Map<string,THREE.Matrix4[]>>();
+  const temp=new THREE.Object3D();
+  function part(parent:THREE.Group,key:string,x:number,y:number,z:number,w:number,h:number,d:number,rz=0,rx=0,cylinder=false){
+    if(!materials.has(key))materials.set(key,key.startsWith('!')?new THREE.MeshBasicMaterial({color:key.slice(1)}):
+      new THREE.MeshPhongMaterial({color:key,flatShading:true,shininess:key===brass?45:14}));
+    if(!batches.has(parent))batches.set(parent,new Map());
+    const batch=batches.get(parent)!,id=(cylinder?'o':'b')+key;
+    if(!batch.has(id))batch.set(id,[]);
+    temp.position.set(x,y,z);temp.scale.set(w,h,d);temp.rotation.set(rx,0,rz);temp.updateMatrix();
+    batch.get(id)!.push(temp.matrix.clone());
+  }
+  function disc(p:THREE.Group,k:string,x:number,y:number,z:number,r:number,h=.014){
+    part(p,k,x,y,z,r,h,r,0,Math.PI/2,true);
+  }
+  function pull(p:THREE.Group,x:number,y:number,z:number){
+    part(p,brass,x,y,z+.07,.032,.28,.032,0,0,true);
+    for(const s of [-1,1]){
+      disc(p,brass,x,y+s*.18,z,.063);
+      part(p,brass,x,y+s*.16,z+.035,.032,.088,.032,0,-s*1.05,true);
     }
   }
-  const map=new THREE.CanvasTexture(canvas);
-  map.colorSpace=THREE.SRGBColorSpace;
-  return map;
-}
-
-function disc(at:Point,r:number,color:string,map?:THREE.Texture,lit=false){
-  return <mesh position={at} rotation-x={PI/2}>
-    <cylinderGeometry args={[r,r,.026,48]}/>
-    <meshStandardMaterial color={color} map={map} metalness={map?0:.48}
-      roughness={.34} emissive={lit?'#ec801b':'#000'} emissiveIntensity={.54} emissiveMap={map}/>
-  </mesh>;
-}
-
-function smooth(t:number){
-  const x=THREE.MathUtils.clamp(t,0,1);
-  return x*x*(3-2*x);
+  function light(p:THREE.Group,color:string,power:number,x:number,y:number,z:number,range:number){
+    const l=new THREE.PointLight(color,power,range);l.position.set(x,y,z);p.add(l);return l;
+  }
+  scene.add(new THREE.HemisphereLight('#fff3dc','#b9a893',.86));
+  const cab=group(scene);
+  const signs=[-1,1];
+  part(cab,'steel',0,2.76,1.4,2.84,.1,3);
+  part(cab,iron,0,-.06,1.5,2.84,.12,3);
+  for(const s of signs){
+    const side=group(cab,s*1.4,0,0);side.rotation.y=-s*Math.PI/2;
+    for(let i=0;i<5;i++){
+      part(side,'steel',i*.6+.3,1.84,0,.595,1.83,.06);
+      for(let j=0;j<7;j++)disc(side,edge,i*.6+.025,1+j*.26,.034,.021);
+    }
+    for(let i=0;i<38;i++)part(side,'wood',i*.08,.49,0,.076,.98,.09);
+    part(side,brass,1.5,.99,.05,3,.038,.04);
+    part(side,brass,1.5,.88,.14,.047,3,.047,Math.PI/2,0,true);
+    for(const x of [.22,1.45,2.7])disc(side,brass,x,.88,.09,.035,.13);
+    part(cab,'steel',s*1.1,1.36,0,.6,2.72,.15);
+    part(cab,iron,s*.795,1.13,.07,.085,2.26,.13);
+    for(let i=0;i<9;i++)disc(cab,edge,s*.795,.12+i*.25,.14,.024);
+    for(let i=0;i<7;i++)part(cab,'wood',s*(.87+i*.08),.47,.091,.075,.94,.04);
+  }
+  part(cab,iron,0,2.46,0,1.62,.52,.16);
+  for(const y of [.018,2.18]){
+    part(cab,dark,0,y,0,1.65,.045,.35);
+    for(const z of [-.14,-.065,.062,.14])part(cab,edge,0,y,z,1.65,.056,.021);
+  }
+  part(cab,'steel',0,2.244,.07,1.64,.08,.12);
+  const dial=group(cab,0,2.315,.112);
+  for(let i=0;i<=36;i++){
+    const a=(i-18)*Math.PI/36;
+    part(dial,brass,.322*Math.sin(a),.322*Math.cos(a),0,.032,.027,.042,-a);
+    part(dial,edge,.29*Math.sin(a),.29*Math.cos(a),.024,.006,i%3?.014:.032,.01,-a);
+  }
+  ['G','B1','B2'].forEach((v,i)=>{
+    const a=(i-1)*1.09;
+    part(dial,label(v),.217*Math.sin(a),.217*Math.cos(a),.025,.085,.066,.012);
+  });
+  const needle=group(dial);
+  part(needle,'!#ff7034',0,.139,.048,.014,.278,.012);
+  disc(dial,brass,0,0,.065,.055);
+  const panel=group(cab,1.067,1.38,.102);
+  part(panel,dark,0,0,0,.28,.76,.06);
+  part(panel,brass,0,0,.029,.246,.72,.015);
+  for(const s of signs)for(const d of signs)disc(panel,iron,s*.104,d*.339,.04,.013);
+  ['G','B1','B2','ALARM'].forEach((v,i)=>{
+    const y=.24-i*.16;
+    part(panel,label(v),-.052,y,.042,.112,.074,.009);
+    disc(panel,iron,.057,y,.047,.1);
+    disc(panel,i===2?'!#ffad32':i===3?'#ad2116':dark,.057,y,.072,.073,.043);
+  });
+  part(cab,iron,0,2.68,.72,.75,.07,.34);
+  part(cab,'opal',0,2.61,.72,.64,.093,.24);
+  for(let i=-4;i<=4;i++)part(cab,iron,i*.071,2.61,.72,.012,.122,.26);
+  for(const s of signs)part(cab,iron,0,2.55,.72+s*.085,.69,.012,.012);
+  light(cab,'#ffcf88',5,0,2.39,.85,4);
+  const pickets=Array.from({length:10},(_,i)=>{
+    const p=group(cab);
+    part(p,iron,0,1.075,0,i===9?.056:.029,2.08,.043);
+    part(p,edge,-.01,1.075,.023,.005,2.08,.004);
+    disc(p,brass,0,2.119,.025,.055);
+    disc(p,dark,0,2.119,.037,.017);
+    if(i===9)pull(p,0,1.19,.034);
+    return p;
+  });
+  // Equal-length links run between adjacent posts. End pins travel in vertical slots.
+  const length=.355;
+  const links=pickets.slice(1).flatMap((_,i)=>signs.map(s=>{
+    const g=group(cab);
+    for(const y of [.48,1.06,1.64]){
+      const bar=group(g,0,y,s*.014+.04);
+      part(bar,iron,0,0,0,.026,length,.012);
+      part(bar,edge,-.011,0,.007,.004,length,.003);
+      for(const j of [-1,0,1])disc(bar,brass,0,j*length/2,.012,.022);
+    }
+    return {g,i,s};
+  }));
+  const leaf=group(scene,0,0,-.22);
+  // Build around a real opening so the sight glass stays recessed.
+  for(const s of signs){
+    part(leaf,'enamel',s*.465,1.1,0,.71,2.2,.085);
+    part(leaf,iron,s*.121,1.47,.046,.025,.78,.037);
+    part(leaf,iron,0,1.47+s*.384,.046,.266,.026,.037);
+    part(leaf,iron,s*.743,1.1,.05,.052,2.2,.025);
+    for(let i=0;i<10;i++)disc(leaf,edge,s*.743,.1+i*.22,.068,.021);
+  }
+  part(leaf,'enamel',0,.54,0,.22,1.08,.085);
+  part(leaf,'enamel',0,2.03,0,.22,.34,.085);
+  for(let i=0;i<4;i++)part(leaf,'mesh',0,1.185+i*.19,.017,.22,.19,.012);
+  pull(leaf,-.59,1.15,.046);
+  const hall=group(scene);
+  for(let i=-2;i<=2;i++)for(let j=0;j<15;j++)
+    part(hall,'tile',i*.6,-.055,-.45-j*.6,.6,.11,.6);
+  part(hall,'wall',0,2.78,-4,3,.14,8);
+  for(const s of signs){
+    const wall=group(hall,s*1.5,0,0);wall.rotation.y=-s*Math.PI/2;
+    for(let i=0;i<8;i++){
+      const x=-.5-i;
+      part(wall,'wall',x,1.9,0,1,1.8,.11);
+      part(wall,'enamel',x,.56,.01,1,1.12,.12);
+    }
+    for(const y of [.08,1.12])part(wall,iron,-4,y,.08,8,y===.08?.16:.04,.04);
+    for(const x of [-1,-3.45]){
+      part(wall,'wall',x,1.36,.12,.24,2.72,.18);
+      part(wall,paint,x,.56,.13,.25,1.12,.19);
+    }
+    for(const x of [.93,1.12]){
+      part(hall,iron,s*x,2.49,-2.4,.093,4.8,.093,0,Math.PI/2,true);
+      for(let i=0;i<5;i++)disc(hall,edge,s*x,2.49,-.45-i,.12,.064);
+    }
+    part(hall,'wall',s*1.1,1.36,-4.58,.8,2.72,.16);
+    part(hall,paint,s*1.1,.56,-4.485,.8,1.12,.034);
+    part(hall,iron,s*.69,1.32,-4.46,.104,2.64,.23);
+    part(hall,edge,s*.625,1.07,-4.42,.026,2.14,.06);
+  }
+  for(const z of [-1.28,-3.58]){
+    part(hall,iron,0,2.64,z,1.36,.12,.34);
+    for(const s of signs)part(hall,'!#faffc6',0,2.54,z+s*.07,.055,1.23,.055,Math.PI/2,0,true);
+    for(let i=-6;i<=6;i++)part(hall,iron,i*.1,2.53,z,.014,.018,.36);
+    for(const s of signs)part(hall,iron,0,2.52,z+s*.16,1.31,.025,.022);
+    light(hall,z<-2?'#ffdc99':'#d6efba',4,0,2.34,z,3.45);
+  }
+  for(const y of [2.16,2.59])part(hall,iron,0,y,-4.46,1.4,.09,.22);
+  part(hall,'wall',0,2.69,-4.58,1.42,.12,.16);
+  part(hall,'opal',0,2.37,-4.49,1.28,.37,.05);
+  for(const s of signs)part(hall,iron,s*.31,2.37,-4.45,.026,.39,.04);
+  const door=group(hall,-.616,0,-4.54);
+  part(door,'steel',.616,1.055,0,1.232,2.11,.085);
+  for(const x of [.055,1.177])part(door,iron,x,1.06,.05,.053,2.1,.02);
+  part(door,iron,.616,1.54,.058,.42,.207,.035);
+  part(door,label('302'),.616,1.54,.08,.382,.178,.017);
+  part(door,brass,1.073,1.02,.057,.099,.28,.02);
+  disc(door,brass,1.073,1.06,.107,.074,.084);
+  part(door,brass,.997,1.06,.148,.18,.033,.035);
+  part(door,edge,.616,.16,.047,1.05,.223,.012);
+  part(hall,'wood',0,1.38,-8,3,2.76,.13);
+  part(hall,'wood',0,.77,-6.96,2.26,.105,1);
+  for(const s of signs)part(hall,'wood',s*.87,.37,-6.96,.43,.74,.91);
+  part(hall,iron,.28,1.16,-7,.85,.67,.64);
+  part(hall,'!#36493c',.28,1.16,-6.67,.68,.49,.03);
+  part(hall,brass,-.57,1.12,-6.78,.038,.61,.038);
+  part(hall,paint,-.57,1.44,-6.78,.51,.17,.31);
+  part(hall,'opal',-.57,1.34,-6.78,.44,.035,.26);
+  light(hall,'#ff992e',7,-.53,1.23,-6.52,3.7);
+  const instances:THREE.InstancedMesh[]=[];
+  for(const [parent,batch] of batches)for(const [id,matrices] of batch){
+    const mesh=new THREE.InstancedMesh(id[0]==='o'?round:cube,materials.get(id.slice(1)),matrices.length);
+    matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));
+    parent.add(mesh);instances.push(mesh);
+  }
+  const glass=materials.get('mesh') as THREE.MeshBasicMaterial;
+  const fog=new THREE.FogExp2('#ffbd65',.024);
+  function update(t:number,camera:THREE.Camera){
+    const gate=ease(3,3.99,t),pitch=(1.49-1.11*gate)/9;
+    pickets.forEach((p,i)=>p.position.x=-.745+i*pitch);
+    for(const {g,i,s} of links){
+      g.position.x=-.745+(i+.5)*pitch;
+      for(const bar of g.children)bar.rotation.z=s*Math.asin(pitch/length);
+    }
+    leaf.position.x=1.69*ease(4,4.82,t);
+    door.rotation.y=1.53*ease(6.65,7.83,t);
+    needle.rotation.z=1.09*(1-ease(.16,1.38,t)-ease(1.47,2.91,t));
+    glass.color.setScalar(.91+.045*Math.sin(t*38)-.78*(ease(.45,.55,t)-ease(1.26,1.36,t)+ease(1.61,1.72,t)-ease(2.52,2.66,t)));
+    const settle=Math.max(0,t-2.78);
+    const shake=.003*Math.sin(53*t)*(1-ease(2.4,3,t))+.036*Math.sin(22*settle)*Math.exp(-7*settle);
+    const walk=ease(4.78,8.5,t),stride=Math.PI*2*walk*4;
+    const bob=Math.sin(walk*Math.PI);
+    const z=2.32-7.98*walk;
+    camera.position.set(.034*Math.sin(stride)*bob,1.53+shake+.024*Math.cos(2*stride)*bob,z);
+    camera.lookAt(.13*(1-ease(2,3,t))-.17*ease(7.6,8.5,t),1.85-.54*ease(2.23,3.82,t)+.21*ease(5,6.45,t)-.31*ease(6.93,8.5,t),z-2.4);
+    fog.density=.024+1.6*ease(8.03,8.5,t);
+  }
+  return {scene,fog,update,dispose(){
+    instances.forEach(m=>m.dispose());cube.dispose();round.dispose();
+    maps.forEach(m=>m.dispose());materials.forEach(m=>m.dispose());
+  }};
 }
 
 function Cabin({finish}:{finish:()=>void}){
-  const [wood,brush,dial,room,...labels]=useMemo(()=>['wood','steel','dial','302',...floors].map(texture),[]);
-  useEffect(()=>()=>[wood,brush,dial,room,...labels].forEach(m=>m.dispose()),[wood]);
-  const needle=useRef<THREE.Group>(null!);
-  const doors=useRef<THREE.Group[]>([]);
-  const lamp=useRef<THREE.Group>(null!);
+  const ride=useMemo(buildRide,[]);
   const elapsed=useRef(0);
-  useFrame(({camera,size,gl},dt)=>{
-    const prev=elapsed.current;
-    const t=elapsed.current+=Math.min(dt,.15);
-    for(const cue of [.14,1.55,3.05,3.55,5.36,6.27]){
-      if(prev<cue&&cue<=t) soundEngine.playPrologueBeat(cue<3.5?'elevator_tick':cue<5?'steel_door':'footstep');
+  useEffect(()=>()=>ride.dispose(),[ride]);
+  useFrame(({camera,scene},dt)=>{
+    const prev=elapsed.current,t=elapsed.current=prev+Math.min(dt,.1);
+    ride.update(t,camera);
+    scene.fog=ride.fog;
+    for(const cue of [.2,1.4,2.86,3.05,3.94,4.74,5.32,5.91,6.28,6.61,6.93,7.29,7.72,8.15]){
+      if(prev<cue&&t>=cue)soundEngine.playPrologueBeat(cue<3?'elevator_tick':cue<5?'steel_door':'footstep');
     }
-    const stop=Math.max(0,t-3.05);
-    const vibration=1-smooth(stop/.48);
-    needle.current.rotation.z=1-smooth((t-.18)/1.37)-smooth((t-1.66)/1.39)
-      -.068*sin(stop*24)*Math.exp(-stop*6);
-    lamp.current.rotation.z=.026*sin(t*4)*vibration;
-    doors.current.forEach((door,i)=>door.position.x=sides[i]*(.433+.93*smooth((t-3.55)/1.62)));
-    const walk=smooth((t-4.65)/2.95);
-    const distance=Math.max(3.25,3.17*size.height/size.width);
-    camera.position.set(.026*sin(t*2)*vibration,
-      1.52+.004*sin(t*41)*vibration+.046*sin(stop*14)*Math.exp(-stop*4)-.06*walk,
-      distance-(distance+2.48)*walk);
-    camera.rotation.x=-.045*walk;
-    gl.domElement.style.opacity=String(smooth(t/.32)*(1-smooth((t-6.92)/.65)));
-    if(t>=7.58)finish();
+    if(t>=8.5)finish();
   });
-  return <>
-    <color attach="background" args={['#0a0c0d']}/>
-    <hemisphereLight color="#b8d3eb" groundColor="#897257" intensity={.65}/>
-    <pointLight position={[0,2.69,1.15]} color="#ffcf90" intensity={8} distance={5}/>
-    <pointLight position={[-1.5,1.25,2]} color="#a6d7ff" intensity={2}/>
-    <group ref={lamp} position={[0,2.94,.43]}>
-      {slab([0,0,0],[1.21,.07,.38],ink)}
-      <mesh position-y={-.09}><boxGeometry args={[1.1,.13,.27]}/><meshBasicMaterial color="#ffe2ac"/></mesh>
-      {Array.from({length:11},(_,i)=><group key={i}>
-        {slab([(i-5)*.11,-.085,0],[.012,.18,.3],ink)}
-      </group>)}
-      {slab([0,-.108,.16],[1.19,.014,.02],brass)}
-    </group>
-    {slab([0,3.03,2],[4.3,.12,4.6],'#736954',brush)}
-    {slab([0,-.06,0],[5,.12,10],'#504b43',brush)}
-    {slab([0,.01,0],[2,.025,.34],steel,brush)}
-    {slab([0,2.66,-.04],[4.2,.75,.1],'#764124',wood,.08)}
-    {slab([0,2.29,.11],[2.05,.115,.29],steel,brush)}
-    {sides.map((s,i)=><group key={s}>
-      {slab([s*1.54,1.14,.07],[1.18,2.32,.16],'#804224',wood,.06)}
-      {[1.02,1.67,2].map(x=><group key={x}>{slab([s*x,1.48,.17],[.024,2.96,.033],brass)}</group>)}
-      {slab([s*.935,1.12,.095],[.122,2.26,.32],steel,brush)}
-      {slab([s*2.1,1.5,2],[.15,3,4],'#71391f',wood,.09)}
-      {slab([s*1.99,.76,2],[.08,.24,4],ink)}
-      <mesh position={[s*1.88,.83,2]} rotation-x={PI/2}>
-        <cylinderGeometry args={[.043,.043,3.7,24]}/><meshStandardMaterial color="#c2c6be" metalness={.6} roughness={.25}/>
-      </mesh>
-      {[.38,1.6,2.83].map(z=><group key={z}>{slab([s*1.96,.81,z],[.18,.05,.05],brass)}</group>)}
-      <group ref={g=>{if(g)doors.current[i]=g}} position-x={s*.433}>
-        {slab([0,1.13,-.085],[.864,2.26,.11],steel,brush)}
-        {slab([-s*.41,1.13,-.023],[.032,2.26,.018],ink)}
-        {Array.from({length:9},(_,j)=><group key={j}>
-          {slab([(j-4)*.084,1.13,-.026],[.019,2.24,.027],'#727978',brush)}
-        </group>)}
-      </group>
-      {slab([s*1.37,1.53,-2.55],[.16,3.12,4.75],'#495852',brush,.03)}
-      {slab([s*1.25,.89,-2.55],[.13,.065,4.75],ink)}
-      {slab([s*1.03,1.5,-4.61],[.96,3,.2],'#53605a',brush,.08)}
-      {slab([s*.555,1.08,-4.47],[.09,2.16,.16],'#623c24',wood)}
-    </group>)}
-    <group position={[0,2.59,.09]}>
-      {disc([0,0,0],.319,brass)}
-      {disc([0,0,.027],.285,'white',dial)}
-      {slab([0,-.147,.056],[.548,.194,.036],ink)}
-      <group ref={needle} position={[0,-.038,.087]}>
-        {slab([0,.078,0],[.022,.217,.018],'#a56325')}
-      </group>
-      {disc([0,-.038,.11],.033,brass)}
-    </group>
-    <group position={[1.32,1.33,.2]}>
-      {slab([0,0,0],[.33,.89,.065],brass,brush)}
-      {labels.map((label,i)=><group key={i} position-y={(1-i)*.244}>
-        {disc([0,0,.047],.099,i===2?'#ffac3b':ink,undefined,i===2)}
-        {disc([0,0,.077],.078,'white',label,i===2)}
-      </group>)}
-      {sides.flatMap(x=>sides.map(y=><group key={x+','+y}>{disc([x*.127,y*.404,.038],.013,steel)}</group>))}
-    </group>
-    {slab([0,2.96,-2.7],[3,.13,5.2],'#4b5555')}
-    {slab([0,2.59,-4.6],[1.18,.96,.2],'#525c54')}
-    {slab([0,2.13,-4.43],[1.21,.09,.19],'#533622',wood)}
-    <mesh position={[0,2.37,-4.47]}><planeGeometry args={[.63,.34]}/><meshBasicMaterial map={room}/></mesh>
-    <group position={[-.52,0,-4.6]} rotation-y={.58}>
-      {slab([.514,1.04,0],[1.028,2.08,.068],'#825131',wood,.09)}
-      {disc([.91,1,.061],.045,brass)}
-    </group>
-    <mesh position={[0,1,-5.55]}><planeGeometry args={[3,3]}/><meshBasicMaterial color="#ffce87"/></mesh>
-    <pointLight position={[.54,1.67,-4.12]} intensity={5} color="#ffaf50" distance={4}/>
-    <pointLight position={[-.8,2.3,-1.9]} intensity={2.3} color="#8ec7da" distance={4}/>
-  </>;
+  return <primitive object={ride.scene}/>;
 }
 
 export const PrologueSequence: React.FC<PrologueSequenceProps> = ({lang,reducedMotion=false,onComplete})=>{
@@ -206,12 +319,12 @@ export const PrologueSequence: React.FC<PrologueSequenceProps> = ({lang,reducedM
       if(!e.repeat&&['Space','Escape','Enter'].includes(e.code)){e.preventDefault();finish()}
     };
     window.addEventListener('keydown',key);
-    const fallback=window.setTimeout(finish,8700);
+    const fallback=window.setTimeout(finish,10500);
     return ()=>{window.removeEventListener('keydown',key);window.clearTimeout(fallback);void motor?.close()};
   },[finish,reducedMotion]);
   if(reducedMotion)return null;
   return <div className="prologue-root" data-testid="prologue-sequence" onClick={finish}>
-    <Canvas dpr={[1, 1.5]} camera={{position:[0,1.52,3.25],fov:54}}>
+    <Canvas dpr={[1, 1.5]} camera={{position:[0,1.52,3.25],fov:62}}>
       <Cabin finish={finish}/>
     </Canvas>
     <button className="prologue-skip-btn" data-testid="prologue-skip-btn" onClick={finish}>
