@@ -1,3 +1,4 @@
+import { GraphicCueBar, type ActionCue } from './GraphicCueBar';
 import type {Kind} from '../utils/spatialGrid';
 import { ContainerGrid, type Storage } from './ContainerGrid';
 import { horrorEventEngine } from '../utils/horrorEventEngine';
@@ -896,7 +897,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   onInspectCalendar,
   onToggleMarkerMode,
   onMarkTargetRedacted,
-  onHoverPropChange,
+  onHoverPropChange: reportLabel,
   // New Track B Props
   redactionHistory,
   tagCards,
@@ -1002,10 +1003,16 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   const effectiveTapeTransport: TapeDeckTransportState =
     tapeTransport ?? (isTapePlaying ? 'playing' : 'stopped');
 
+  const [cue, setCue] = useState<ActionCue | null>(null);
+  function onHoverPropChange(label: string | null, action: ActionCue = 'inspect') {
+    reportLabel(label);
+    setCue(label ? action : null);
+  }
   const [stack,setStack]=useState<Kind[]>([])
   const container=stack[stack.length-1]??null
   const [grid,publish]=useState<Storage|null>(null)
   const open=(kind:Kind|null)=>setStack(old=>kind?[...old.filter(k=>k!==kind),kind]:[])
+  useEffect(() => { if (container) setCue(null); }, [container]);
   const close=(kind:Kind)=>setStack(old=>old.filter(k=>k!==kind))
   useEffect(()=>{
     function esc(e:KeyboardEvent){
@@ -1017,7 +1024,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   const [mintSlots, takeMint] = useTray(mintStock);
   const [biscuitSlots, takeBiscuit] = useTray(deskBiscuitsCount);
   const blocked = internalManualOpen || !!manualOpen;
-  useEffect(() => { open(null); }, [blocked, focusTarget, actStage]);
+  useEffect(() => { setCue(null); open(null); }, [blocked, focusTarget, actStage]);
   const handleOpenManual = () => {
     if (onOpenManual) {
       onOpenManual();
@@ -1537,8 +1544,9 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
 
         {(actStage >= 2 || mintStock > 0) && (
           <InteractableProp
-            restPosition={[0.97, DESK_TOP_Y, 0.25]}
-            restRotation={[0, -0.18, 0]}
+            restPosition={[.621, DESK_TOP_Y, .505]}
+            restRotation={[0, Math.PI / 2, 0]}
+            hoverOffset={[0, .003, 0]}
             isFocused={false}
             interactionEnabled={isDeskIdle || isOverheadDocs}
             onHoverChange={(h) =>
@@ -1551,18 +1559,20 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
                     : lang === 'zh'
                     ? '空薄荷铁盒'
                     : 'Empty Mint Tin'
-                  : null
+                  : null, 'grid'
               )
             }
             onSelect={() => open('mints')}
           >
-            <SeaBreezeTinMesh
-              actStage={actStage}
-              route={effectiveRoute}
-              mintUseCount={mintUseCount}
-              remaining={mintStock}
-              empty={mintStock === 0}
-            />
+            <group scale={.79}>
+              <SeaBreezeTinMesh
+                actStage={actStage}
+                route={effectiveRoute}
+                mintUseCount={mintUseCount}
+                remaining={mintStock}
+                empty={mintStock === 0}
+              />
+            </group>
           </InteractableProp>
         )}
 
@@ -1615,6 +1625,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           onToggleMarkerMode={onToggleMarkerMode}
           onMarkTargetRedacted={onMarkTargetRedacted}
           onHoverLabel={onHoverPropChange}
+          onCue={setCue}
           onAddRedactionStroke={onAddRedactionStroke}
           onUndoRedaction={onUndoRedaction}
           onDispenseTagCard={onDispenseTagCard}
@@ -1630,6 +1641,10 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           onOpenManual={handleOpenManual}
         />
       </Canvas>
+      <GraphicCueBar hover={cue} focus={focusTarget}
+        marker={markerMode} grid={!!container} hidden={blocked}
+        inked={Object.values(redactionHistory ?? {}).some(strokes => strokes.length > 0)}
+        sent={activeChuteOp?.kind === 'submission'} />
       {!blocked && <div className="cg-host">
         {(['rack','capsule','mints','biscuits'] as const).map(kind=>stack.includes(kind)&&
           <div key={kind} style={{position:'absolute',zIndex:stack.indexOf(kind)}}>

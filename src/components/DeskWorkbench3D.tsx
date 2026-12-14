@@ -1,3 +1,4 @@
+import type { ActionCue } from './GraphicCueBar';
 import { ReedBiscuitPackMesh } from './InteractableProp';
 import {clearPreview,previewGrid,type Storage,type Drop} from './ContainerGrid';
 import {place,type Placement,type Item,type Kind} from '../utils/spatialGrid';
@@ -69,7 +70,8 @@ export interface DeskWorkbench3DProps {
   onFocusMagnifier: () => void;
   onToggleMarkerMode: () => void;
   onMarkTargetRedacted: (targetId: string) => void;
-  onHoverLabel: (label: string | null) => void;
+  onCue: (cue: ActionCue | null) => void;
+  onHoverLabel: (label: string | null, action?: ActionCue) => void;
   onAddRedactionStroke?: (docId: Ch01DocId, stroke: RedactionStroke) => void;
   onUndoRedaction?: () => void;
   onDispenseTagCard?: () => void;
@@ -265,7 +267,8 @@ function Bail({wire=false}) {
     <meshStandardMaterial color="#c3c1b6" metalness={.68} roughness={.24}/></mesh>;
 }
 
-function Station({phase, loaded, tagged, ready, hot, incoming, dispense, dispatch, grab, complete}:{
+function Station({onPart, phase, loaded, tagged, ready, hot, incoming, dispense, dispatch, grab, complete}:{
+  onPart: (part: string | null) => void;
   phase:Phase; loaded:boolean; tagged:boolean; ready:boolean; hot:boolean; incoming:boolean;
   dispense:()=>void; dispatch:()=>void; grab:(e:ThreeEvent<PointerEvent>)=>void;
   complete:()=>void;
@@ -279,10 +282,12 @@ function Station({phase, loaded, tagged, ready, hot, incoming, dispense, dispatc
     onPointerOver:(e:ThreeEvent<PointerEvent>)=>{
       e.stopPropagation();
       hovered.current=part;
+      onPart(part);
       document.body.style.cursor=part==='carrier'?'grab':'pointer';
     },
     onPointerOut:()=>{
       hovered.current='';
+      onPart(null);
       document.body.style.cursor='default';
     }
   });
@@ -611,6 +616,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   onEnterDocsFocus,
   onFocusMagnifier,
   onToggleMarkerMode,
+  onCue,
   onHoverLabel,
   onAddRedactionStroke,
   onUndoRedaction,
@@ -1875,7 +1881,8 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
                 onHoverLabel(
                   lang === 'zh'
                     ? `${docSpec.code} · ${docSpec.titleZh}`
-                    : `${docSpec.code} · ${docSpec.titleEn}`
+                    : `${docSpec.code} · ${docSpec.titleEn}`,
+                  isOverheadDocs ? 'drag' : 'inspect'
                 );
                 document.body.style.cursor =
                   isOverheadDocs &&
@@ -1947,7 +1954,9 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
           <Block at={[0,0,-j*.009]} size={[.0012,.0002,.019]} color="#797454"/>
         </group>))}
       </group>)}
-      <group position={[-.48,DESK_TOP_Y,.13]} scale={[.84,1,1]} onPointerDown={e=>{
+      <group position={[-.48,DESK_TOP_Y,.13]} scale={[.84,1,1]}
+        onPointerOver={e=>{e.stopPropagation(); onCue(isDeskIdle ? 'inspect' : isOverheadDocs ? 'grid' : null)}}
+        onPointerOut={()=>onCue(null)} onPointerDown={e=>{
         e.stopPropagation();
         if (e.button!==0 || dragSessionRef.current) return;
         if (isDeskIdle) onEnterDocsFocus();
@@ -1963,7 +1972,14 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
         <Block at={[0,.016,.049]} size={[.22,.029,.007]} color={hot==='rack'?'#edbd67':olive}/>
         <Block at={[0,.032,.049]} size={[.086,.004,.009]} color={hot==='rack'?'#ffe299':brass}/>
       </group>
-      <Station phase={phase} loaded={!!cargo && phase!=='waiting'} tagged={!!(clip||tag) && phase!=='waiting'} hot={hot==='carrier'}
+      <Station phase={phase}
+        onPart={part=>{
+          if (!part || activeChuteOp || (!isDeskIdle && !isOverheadDocs)) return onCue(null);
+          if (isDeskIdle) return onCue('inspect');
+          if (part==='tray') return onCue(phase==='idle' ? 'capsule' : null);
+          if (part==='mouth') return onCue(phase==='latched' && cargo ? 'capsule' : null);
+          onCue(phase==='open' ? 'grid' : phase==='latched' ? 'drag' : null);
+        }} loaded={!!cargo && phase!=='waiting'} tagged={!!(clip||tag) && phase!=='waiting'} hot={hot==='carrier'}
         ready={pending.some(k=>redactionHistory[k].length>0)}
         incoming={!!activeChuteOp && (phase==='idle'||phase==='waiting')}
         dispense={()=>{
@@ -2078,7 +2094,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
                 : 'Return Marker'
               : lang === 'zh'
               ? '斜头记号笔'
-              : 'Chisel-Tip Marker'
+              : 'Chisel-Tip Marker', 'ink'
           );
         }}
         onPointerOut={(e: ThreeEvent<PointerEvent>) => {
@@ -2203,7 +2219,8 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
                 : `Reed Wafer Pack (${deskBiscuitsCount} left)`
               : lang === 'zh'
               ? '空饼干锡纸包装'
-              : 'Empty Wafer Wrapper'
+              : 'Empty Wafer Wrapper',
+            'grid'
           );
           document.body.style.cursor = deskBiscuitsCount > 0 ? 'pointer' : 'default';
         }}
