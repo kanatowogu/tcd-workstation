@@ -25,9 +25,12 @@ export function previewGrid(item:Item,x:number,y:number,check:(kind:Kind,at:{x:n
   const grid=win.querySelector<HTMLElement>('.cg-grid')!
   const rect=grid.getBoundingClientRect()
   if(x<rect.left||x>=rect.right||y<rect.top||y>=rect.bottom){clearPreview();return false}
-  const col=Math.floor((x-rect.left)/30),row=Math.floor((y-rect.top)/30)
-  const action=check(win.dataset.kind as Kind,{x:col,y:row})
+  const kind=win.dataset.kind as Kind
+  const [cols,rows]=dimensions[kind]
   const [w,h]=size(item)
+  const col=Math.max(0,Math.min(cols-w,Math.round((x-rect.left)/30-w/2)))
+  const row=Math.max(0,Math.min(rows-h,Math.round((y-rect.top)/30-h/2)))
+  const action=check(kind,{x:col,y:row})
   const mark=footprint??=document.createElement('div')
   mark.className='cg-mark'
   mark.style.cssText=`left:${col*30}px;top:${row*30}px;width:${w*30}px;height:${h*30}px;background:${action?'#4e7a58':'#8c3b36'}`
