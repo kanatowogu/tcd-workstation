@@ -1,6 +1,7 @@
 import { PerceptualAlienationLayer } from './components/PerceptualAlienationLayer';
 import { horrorEventEngine } from './utils/horrorEventEngine';
 import type { HorrorEvent } from './utils/horrorEventEngine';
+import { CommissaryContext } from './components/os/apps/CommissaryApp';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ConsumeOverlay } from './components/ConsumeOverlay';
 import { PinnedRefDock } from './components/PinnedRefDock';
@@ -63,6 +64,7 @@ const isPocketItem = (id: TransferableItemId): id is PocketItemId =>
   id === 'item_mints' ||
   id === 'item_coffee';
 
+const APPROVAL_CREDITS = 12;
 const INITIAL_GAME_STATE: GameState = {
   actStage: 1,
   isPhase2Doubt: false,
@@ -132,7 +134,7 @@ const INITIAL_GAME_STATE: GameState = {
     d102: { status: 'pending', attempts: 0, feedbackSlip: null },
     d103: { status: 'pending', attempts: 0, feedbackSlip: null },
   },
-  workCredits: 0,
+  workCredits: 20,
   cumulativeErrors: 0,
   discretionaryArthurRemark: 'undecided',
   activeChuteOp: null,
@@ -209,6 +211,7 @@ export const App: React.FC = () => {
   const [seating, setSeating] = useState(skipIntroOnBoot);
   const [evidenceId, setEvidenceId] = useState<DrawerEvidenceId | null>(null);
   const [photoPeelAt, setPhotoPeelAt] = useState<number | null>(null);
+  const [saddleOccupied, setSaddleOccupied] = useState(false);
   const [shiftRevision, setShiftRevision] = useState(0);
   const devModeEnabled = true; // F9 / DEV toggle always accessible for v4.0+ testing
   const [devMenuOpen, setDevMenuOpen] = useState(
@@ -462,6 +465,7 @@ export const App: React.FC = () => {
     setEndingAJump(null);
     setEndingBJump(null);
     soundEngine.stopCassetteAudio();
+    setSaddleOccupied(false);
     setShiftRevision((revision) => revision + 1);
     setSeating(false);
     setEvidenceId(null);
@@ -999,7 +1003,7 @@ export const App: React.FC = () => {
               : itemId === 'item_biscuits'
               ? { deskBiscuitsCount: prev.deskBiscuitsCount + 1 }
               : itemId === 'item_mints'
-              ? { deskMintsCount: Math.min(6, prev.deskMintsCount + 3) }
+              ? { deskMintsCount: prev.deskMintsCount + 3 }
               : itemId === 'item_coffee'
               ? { deskCoffeeCans: prev.deskCoffeeCans + 1 }
               : {}),
@@ -1541,12 +1545,13 @@ export const App: React.FC = () => {
     setIsDeskLampOn(branch === 'A');
     setGameState((prev) => ({
       ...prev, actStage: 4, endingChoice: branch, activeChuteOp: null,
+      workCredits: prev.workCredits + APPROVAL_CREDITS,
       openDrawers: [false, false, false],
       tagCards: prev.tagCards.filter((card) => card.attachedDocId !== docId),
       dossiers: { ...prev.dossiers, [docId]: {
         status: 'approved', attempts: prev.dossiers[docId].attempts + 1, feedbackSlip: null,
       } },
-      ...(branch === 'A' ? { deskMintsCount: Math.min(6, prev.deskMintsCount + 3) } : {}),
+      ...(branch === 'A' ? { deskMintsCount: prev.deskMintsCount + 3 } : {}),
     }));
     setVoiceState({ kind: 'direct', source: '', text: branch === 'A'
       ? campaign.stage3ForkFeedback.onRedactBranchATransition
@@ -1583,13 +1588,19 @@ export const App: React.FC = () => {
       if (chuteTimerRef.current) window.clearTimeout(chuteTimerRef.current);
       chuteTimerRef.current = window.setTimeout(() => {
         chuteTimerRef.current = null;
-        soundEngine.playPneumaticReturn();
-        if (finalFork && (!strokes.length || res.outcome === 'approved')) {
+
+        const accepted = res.outcome === 'approved' || (actStage === 2 && strokes.length === 0);
+        const ending = finalFork && (!strokes.length || res.outcome === 'approved');
+        if (accepted || ending) {
+          (soundEngine.playCreditChime as (stage?: ActStage, route?: 'A' | 'B' | null) => void)(
+            actStage, gameState.lockedRoute
+          );
+        }
+        if (ending) {
           enterEnding(gameState.lockedRoute ?? (strokes.length ? 'A' : 'B'), docId);
           return;
         }
-        if (res.outcome === 'approved' || (actStage === 2 && strokes.length === 0)) {
-          soundEngine.playCreditChime();
+        if (accepted) {
           if (actStage === 3 && docId === 'd101' && guiltMonologue.length) setGuiltLineIndex(0);
           else if (actStage === 2 && strokes.length === 0 && res.outcome !== 'approved') {
             setVoiceState({
@@ -1642,7 +1653,7 @@ export const App: React.FC = () => {
             return {
               ...prev,
               activeChuteOp: null,
-              workCredits: prev.workCredits + (doc?.creditReward ?? 2),
+              workCredits: prev.workCredits + APPROVAL_CREDITS,
               complianceScore: prev.complianceScore + (isS2Retention ? 0 : 1),
               awarenessScore: prev.awarenessScore + (isS2Retention ? 1 : 0),
               routeScoreA: nextScoreA,
@@ -1700,38 +1711,33 @@ export const App: React.FC = () => {
     (itemId: ConsumableItemId, cost: number) => {
       bumpInteraction();
       if (chuteTimerRef.current !== null || gameState.activeChuteOp !== null || gameState.actStage === 4) return;
-      if (gameState.workCredits < cost) return;
-
-      const qty =
-        itemId === 'item_biscuits' ? 10 : itemId === 'item_mints' ? 3 : 1;
-
+      if (saddleOccupied || gameState.workCredits < cost) return;
       handleSelectFocus('desk_docs');
-      soundEngine.playPneumaticSuction();
-      setGameState((prev) => ({
+      setGameState(prev => prev.activeChuteOp || prev.workCredits < cost ? prev : ({
         ...prev,
         workCredits: prev.workCredits - cost,
         activeChuteOp: { kind: 'delivery', itemId },
       }));
-
-      if (chuteTimerRef.current) window.clearTimeout(chuteTimerRef.current);
-      chuteTimerRef.current = window.setTimeout(() => {
-        chuteTimerRef.current = null;
-        setGameState((prev) => ({
-          ...prev,
-          activeChuteOp: null,
-          ...(itemId === 'item_biscuits'
-            ? { deskBiscuitsCount: prev.deskBiscuitsCount + qty }
-            : itemId === 'item_mints'
-            ? { deskMintsCount: Math.min(6, prev.deskMintsCount + qty) }
-            : { deskCoffeeCans: prev.deskCoffeeCans + qty }),
-        }));
-        if (gameState.actStage === 2 && itemId === 'item_coffee') {
-          setVoiceState({ kind: 'direct', source: 'desk-campaign', text: campaign.stage2SyncAnomalies.spoiledDeliverySubtitle });
-        }
-      }, 2000);
     },
-    [bumpInteraction, campaign, gameState.actStage, gameState.activeChuteOp, gameState.workCredits, handleSelectFocus]
+    [bumpInteraction, gameState.actStage, gameState.activeChuteOp, gameState.workCredits, handleSelectFocus, saddleOccupied]
   );
+
+  const unpackDelivery = useCallback(() => {
+    const order = gameState.activeChuteOp;
+    if (order?.kind !== 'delivery') return;
+    setGameState(prev => prev.activeChuteOp !== order ? prev : ({
+      ...prev,
+      activeChuteOp: null,
+      ...(order.itemId === 'item_biscuits'
+        ? { deskBiscuitsCount: prev.deskBiscuitsCount + 10 }
+        : order.itemId === 'item_mints'
+        ? { deskMintsCount: prev.deskMintsCount + 3 }
+        : { deskCoffeeCans: prev.deskCoffeeCans + 1 }),
+    }));
+    if (gameState.actStage === 2 && order.itemId === 'item_coffee') {
+      setVoiceState({ kind: 'direct', source: 'desk-campaign', text: campaign.stage2SyncAnomalies.spoiledDeliverySubtitle });
+    }
+  }, [campaign, gameState.actStage, gameState.activeChuteOp]);
 
   // Intranet Shift Handover Acknowledgement
   const handleAcknowledgeShift = () => {
@@ -2360,6 +2366,8 @@ export const App: React.FC = () => {
         onMoveTagCard={handleMoveTagCard}
         onDetachTagCard={handleDetachTagCard}
         onSubmitDossier={handleSubmitDossier}
+          onUnpackDelivery={unpackDelivery}
+          onSaddleChange={setSaddleOccupied}
         onInspectDossier={handleInspectDossier}
         sealedDossierHeld={guiltLineIndex !== null}
         onMagnifierEvade={handleMagnifierEvade}
@@ -2389,6 +2397,7 @@ export const App: React.FC = () => {
         className="crt-overlay-portal"
         style={{ opacity: 0, pointerEvents: 'none', visibility: 'hidden' }}
       >
+        <CommissaryContext.Provider value={{ route: gameState.lockedRoute, saddleOccupied }}>
         <TcdOsDesktop
           personalTape={gameState.loadedCassetteId === 'tape_personal' && gameState.cassettePlayed}
           key={`os-${shiftRevision}`}
@@ -2437,6 +2446,7 @@ export const App: React.FC = () => {
             setGameState((prev) => ({ ...prev, workCredits: prev.workCredits + delta }))
           }
         />
+        </CommissaryContext.Provider>
       </div>
 
       {/* Keep PC reference windows with the monitor, clear of the physical desk. */}

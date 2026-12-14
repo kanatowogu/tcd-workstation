@@ -13,7 +13,7 @@ import {
 } from '../data/chapter01Dossiers';
 import { VINTAGE_PHOTOS } from '../data/photoMaskConfig';
 import {
-  ActiveChuteOp,
+  ActiveChuteOp, ConsumableItemId,
   ActStage,
   Ch01DocId,
   Ch01RefId,
@@ -83,6 +83,8 @@ export interface DeskWorkbench3DProps {
     attachedDocId: Ch01DocId | null
   ) => void;
   onDetachTagCard?: (cardId: string) => void;
+  onUnpackDelivery?: () => void;
+  onSaddleChange?: (occupied: boolean) => void;
   onSubmitDossier?: (docId: Ch01DocId) => void;
   onInspectDossier?: (docId: Ch01DocId) => void;
   sealedDossierHeld?: boolean;
@@ -208,7 +210,7 @@ function tagCategoryAt(uv: THREE.Vector2 | undefined): CorrectionTagCategory | n
 /* ============================================================================
    RECESSED METALLIC / BRASS PNEUMATIC TUBE STATION (Right Desk Edge)
    ============================================================================ */
-type Phase = 'idle'|'open'|'latched'|'sending'|'waiting';
+type Phase = 'incoming'|'arrived'|'idle'|'open'|'latched'|'sending'|'waiting';
 const brass = '#bd9554', olive = '#495347';
 function Block({at,size,color=olive}:{
   at:[number,number,number]; size:[number,number,number]; color?:string
@@ -267,9 +269,9 @@ function Bail({wire=false}) {
     <meshStandardMaterial color="#c3c1b6" metalness={.68} roughness={.24}/></mesh>;
 }
 
-function Station({onPart, phase, loaded, tagged, ready, hot, incoming, dispense, dispatch, grab, complete}:{
+function Station({onPart, phase, loaded, tagged, ready, hot, parcel, dispense, dispatch, grab, complete}:{
   onPart: (part: string | null) => void;
-  phase:Phase; loaded:boolean; tagged:boolean; ready:boolean; hot:boolean; incoming:boolean;
+  phase:Phase; loaded:boolean; tagged:boolean; ready:boolean; hot:boolean; parcel?:ConsumableItemId;
   dispense:()=>void; dispatch:()=>void; grab:(e:ThreeEvent<PointerEvent>)=>void;
   complete:()=>void;
 }) {
@@ -295,8 +297,12 @@ function Station({onPart, phase, loaded, tagged, ready, hot, incoming, dispense,
   const elapsed = useRef(0);
   const origin = useRef(new THREE.Vector3());
   const settled = useRef(false);
-  const motion = incoming ? 'incoming' : phase;
+  const motion = phase;
+  const button = useRef<THREE.Group>(null);
+  const press = useRef(0);
   useFrame((_,dt)=>{
+    press.current = Math.max(0, press.current - dt);
+    button.current!.position.y = -.009 * Math.min(1, press.current / .14);
     const carrier = body.current!;
     if (previous.current !== motion) {
       previous.current = motion;
@@ -312,25 +318,29 @@ function Station({onPart, phase, loaded, tagged, ready, hot, incoming, dispense,
     const swivel = ramp(.46,.82);
     const drop = Math.min(1,Math.max(0,(t-.84)/.47));
     flap.current!.rotation.x = -1.75 * (send ? ramp(0,.2)-ramp(1.31,1.54)
-      : receive ? ramp(0,.17)-ramp(.79,1.04) : hovered.current==='mouth' ? .64 : .31);
+      : receive ? ramp(0,.17)-ramp(.86,1.12) : hovered.current==='mouth' ? .64 : .31);
     lever.current!.rotation.x = send ? .72*(ramp(0,.12)-ramp(.34,.67)) : 0;
     cap.current!.rotation.x = motion === 'open' ? 1.68*ramp(.18,.44)
       : motion === 'latched' ? 1.68*(1-ramp(0,.17)) : 0;
-    carrier.visible = send ? drop<1 : receive ? t<1.04 : phase==='open'||phase==='latched';
+    carrier.visible = send ? drop<1 : receive ? t>.16 : phase==='arrived'||phase==='open'||phase==='latched';
     if (send) {
       carrier.rotation.set(.42*swivel,0,-Math.PI/2*(1-swivel));
       carrier.position.set(THREE.MathUtils.lerp(origin.current.x,.52,swivel),
         THREE.MathUtils.lerp(origin.current.y,.31,lift)-.36*drop*drop,
-        THREE.MathUtils.lerp(origin.current.z,.256,swivel)-.161*drop*drop);
+        THREE.MathUtils.lerp(origin.current.z,.16+(.31-.094)*Math.tan(.42),swivel)-.36*Math.tan(.42)*drop*drop);
       if (t>=1.54 && !settled.current) { settled.current=true; complete(); }
     } else if (receive) {
-      const travel=.34*(ramp(.17,.44)-ramp(.51,.79));
-      carrier.rotation.set(.42,0,0);
-      carrier.position.set(.52,-.044+travel,.098+travel*.447);
+      const rise = ramp(.17,.65);
+      const turn = ramp(.65,1.03);
+      const land = ramp(.99,1.38);
+      const y = -.05 + .36 * rise;
+      carrier.rotation.set(.42*(1-turn),0,-Math.PI/2*turn);
+      carrier.position.set(.52-.01*turn, y-.251*land,
+        THREE.MathUtils.lerp(.16+(y-.094)*Math.tan(.42),.34,turn));
+      if (t>=1.38 && !settled.current) { settled.current=true; complete(); }
     } else if (!carrier.userData.held) {
       carrier.rotation.set(0,0,-Math.PI/2);
-      const eject = motion==='open' ? 1-ramp(0,.24) : 0;
-      carrier.position.set(.51,.059+.076*eject+(hovered.current==='carrier'?.006:0),.34);
+      carrier.position.set(.51,.059+(hovered.current==='carrier'?.006:0),.34);
     }
   });
   const click = (fn:()=>void)=>(e:ThreeEvent<PointerEvent>)=>{
@@ -377,13 +387,27 @@ function Station({onPart, phase, loaded, tagged, ready, hot, incoming, dispense,
           </group>
         </group>
       </group>
+      <group position={[-.067,.038,.044]} {...hover('tray')}
+        onPointerDown={click(()=>{
+          if (phase !== 'idle') return;
+          press.current=.22;
+          dispense();
+        })}>
+        <Turning r={.026} h={.05} y={0} color={steel}/>
+        <Turning r={.027} h={.009} y={.026} inner={.018} color={brass}/>
+        <group ref={button}>
+          <Turning r={.016} h={.02} y={.034} color="#48201a"/>
+          <Turning r={.014} h={.003} y={.045} color="#962f21"/>
+          <Turning r={.008} h={.001} y={.047} inner={.006} color="#f2d297"/>
+        </group>
+      </group>
       <group ref={lever} position={[.063,.024,.026]}>
         <Turning r={.01} h={.024} y={.012} color={brass}/>
         <Turning r={.004} h={.081} y={.056} color={steel}/>
         <mesh position={[0,.098,0]}><sphereGeometry args={[.013,24,16]}/><meshStandardMaterial color="#851e16" roughness={.23}/></mesh>
       </group>
     </group>
-    <group ref={body} {...hover('carrier')} onPointerDown={phase==='open'||phase==='latched'?grab:undefined}>
+    <group ref={body} {...hover('carrier')} onPointerDown={phase==='arrived'||phase==='open'||phase==='latched'?grab:undefined}>
       <mesh><cylinderGeometry args={[.029,.029,.178,48,1,true]}/>
         <meshPhysicalMaterial color="#cceae5" transparent opacity={.21} clearcoat={1} depthWrite={false} roughness={.12} side={THREE.DoubleSide}/></mesh>
       {[-1,1].map(i=><group key={i} position={[0,i*.081,0]}>
@@ -392,6 +416,12 @@ function Station({onPart, phase, loaded, tagged, ready, hot, incoming, dispense,
           <meshStandardMaterial color="#ddcba5" roughness={1}/></mesh>
       </group>)}
       <Turning r={.031} h={.006} y={-.092} color={brass}/>
+      {parcel && <group>
+        <Turning r={.024} h={.126} y={0} color={parcel==='item_mints'?'#27998c':parcel==='item_coffee'?'#873d31':'#e4a33a'}/>
+        {[-1,1].map(i=><Turning key={i} r={.025} h={.006} y={i*.055} color="#f5dfad"/>)}
+        <Turning r={.025} h={.036} y={0} color="#f4e6c9"/>
+        <Turning r={.0255} h={.006} y={0} color="#473c30"/>
+      </group>}
       {loaded && <group scale={[.93,.51,.93]}><RolledSheet/></group>}
       {tagged && <Block at={[-.026,0,0]} size={[.001,.094,.02]} color="#da994e"/>}
       <group ref={cap} position={[0,.093,.029]}>
@@ -623,6 +653,8 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   onDispenseTagCard,
   onToggleTagCategory,
   onReturnTagCard, onMoveTagCard,
+  onUnpackDelivery,
+  onSaddleChange,
   onSubmitDossier,
   onInspectDossier,
   sealedDossierHeld,
@@ -692,9 +724,10 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   // The frame callback only reports clearance. Wait for the shared tube
   // before handing the immutable cargo ID back to campaign adjudication.
   useEffect(()=>{
-    if (!cleared || activeChuteOp || !dispatchLock.current || !cargo) return;
+    if (!cleared || activeChuteOp || !dispatchLock.current) return;
     dispatchLock.current=false;
     setCleared(false);
+    if (!cargo) { setPhase('idle'); return; }
     setPhase('waiting');
     onSubmitDossier?.(cargo);
   },[cleared,activeChuteOp,cargo,onSubmitDossier]);
@@ -706,15 +739,27 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   const stored=visibleRack.map(p=>p.id)
   const attached = (id:Ch01DocId)=>tagCards.find(c=>c.attachedDocId===id);
   const clip = cargo ? attached(cargo) : undefined;
-  const resetCarrier = () => {
-    setCapsule([]); setPhase('idle'); dispatchLock.current=false;
-  };
+  React.useLayoutEffect(()=>{
+    onSaddleChange?.(phase !== 'idle');
+  },[phase,onSaddleChange]);
   useEffect(()=>{
-    if (phase==='waiting' && !activeChuteOp) {
-      if (cargo) bringSheetForward(cargo);
-      resetCarrier();
+    if (phase==='idle' && activeChuteOp?.kind==='delivery') {
+      setPhase('incoming');
+    } else if (phase==='waiting' && !activeChuteOp && cargo) {
+      if (dossiers[cargo].status==='pending') {
+        // A latched tag is now attached to the sheet, not a second loose item.
+        setCapsule(old=>old.filter(p=>p.id===cargo).map(p=>({...p,clipped:!!clip})));
+        setPhase('incoming');
+      } else {
+        bringSheetForward(cargo);
+        setCapsule([]);
+        setPhase('idle');
+      }
     }
-  },[phase,activeChuteOp]);
+  },[phase,activeChuteOp,cargo,dossiers,clip]);
+  useEffect(()=>{
+    if (phase==='incoming') soundEngine.playPneumaticReturn();
+  },[phase]);
   const surfaceKeys = useMemo(() => {
     const keys: SurfaceItemKey[] = [
       'arthur_note','family_photo',...available
@@ -1168,8 +1213,9 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
 
   const dispatch = () => {
     if (isDeskIdle) return onEnterDocsFocus();
-    if (dragSessionRef.current || !isOverheadDocs || activeChuteOp || phase!=='latched' || !cargo || dispatchLock.current) return;
+    if (dragSessionRef.current || !isOverheadDocs || activeChuteOp || phase!=='latched' || dispatchLock.current) return;
     dispatchLock.current=true;
+    if (!cargo) soundEngine.playPneumaticSuction();
     soundEngine.playKeyClick();
     setPhase('sending');
   };
@@ -1248,7 +1294,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   useEffect(()=>{
     publish({contents:{rack:visibleRack.map(p=>({...p,...identify(p.id)})),capsule},describe,hover,release,original:actStage>=2,
       latch:()=>{
-        if(!cargo||activeChuteOp||phase!=='open')return
+        if((!cargo && capsule.length>0)||activeChuteOp||phase!=='open')return
         if(tag)onMoveTagCard?.(tag,0,0,cargo)
         setPhase('latched');close('capsule');soundEngine.playKeyClick()
       }})
@@ -1974,24 +2020,36 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       </group>
       <Station phase={phase}
         onPart={part=>{
-          if (!part || activeChuteOp || (!isDeskIdle && !isOverheadDocs)) return onCue(null);
+          if (!part || (activeChuteOp && phase!=='arrived') || (!isDeskIdle && !isOverheadDocs)) return onCue(null);
           if (isDeskIdle) return onCue('inspect');
           if (part==='tray') return onCue(phase==='idle' ? 'capsule' : null);
-          if (part==='mouth') return onCue(phase==='latched' && cargo ? 'capsule' : null);
-          onCue(phase==='open' ? 'grid' : phase==='latched' ? 'drag' : null);
+          if (part==='mouth') return onCue(phase==='latched' ? 'capsule' : null);
+          onCue(phase==='open'||phase==='arrived' ? 'grid' : phase==='latched' ? 'drag' : null);
         }} loaded={!!cargo && phase!=='waiting'} tagged={!!(clip||tag) && phase!=='waiting'} hot={hot==='carrier'}
         ready={pending.some(k=>redactionHistory[k].length>0)}
-        incoming={!!activeChuteOp && (phase==='idle'||phase==='waiting')}
+        parcel={activeChuteOp?.kind==='delivery'?activeChuteOp.itemId:undefined}
         dispense={()=>{
-          if (isDeskIdle) return onEnterDocsFocus();
-          if (dragSessionRef.current || !isOverheadDocs || phase!=='idle'||activeChuteOp) return;
-          setPhase('open'); soundEngine.playKeyClick();
+          if (dragSessionRef.current || (!isOverheadDocs && !isDeskIdle) || phase!=='idle'||activeChuteOp) return;
+          if (isDeskIdle) onEnterDocsFocus();
+          setPhase('incoming'); soundEngine.playKeyClick();
         }}
         dispatch={dispatch}
-        complete={()=>setCleared(true)}
+        complete={()=>{
+          if (phase==='sending') setCleared(true);
+          else if (phase==='incoming') setPhase(cargo||activeChuteOp ? 'arrived' : 'open');
+        }}
         grab={e=>{
           e.stopPropagation();
-          if (e.button!==0 || activeChuteOp || dragSessionRef.current) return;
+          if (e.button!==0 || dragSessionRef.current) return;
+          if (phase==='arrived' && (isDeskIdle || isOverheadDocs)) {
+            if (isDeskIdle) onEnterDocsFocus();
+            if (activeChuteOp?.kind==='delivery') onUnpackDelivery?.();
+            if (cargo) open('capsule');
+            setPhase('open');
+            soundEngine.playKeyClick();
+            return;
+          }
+          if (activeChuteOp) return;
           if (isDeskIdle) return onEnterDocsFocus();
           if (!isOverheadDocs) return;
           if (phase==='open') return open('capsule');

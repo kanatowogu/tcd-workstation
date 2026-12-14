@@ -1,8 +1,42 @@
-﻿# TCD audio design and credits
+# TCD audio design and credits
+
+## 1. External real CC0 and public domain recordings
+
+Source names below refer to the extracted packs. Output names are relative to `public/audio/`.
+
+| Author and source | License | Original recording | Output |
+|---|---|---|---|
+| Cori Samuel (cori), [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Rain_against_the_window.ogg) | Public domain | Rain_against_the_window.ogg (local rain_against_window.ogg) | amb_rain_window.mp3, amb_rain_muffled.mp3 |
+| StarNinjas, [10 Book Page Flips](https://opengameart.org/content/10-book-page-flips) | CC0 | book_flip.6.ogg, book_flip.8.ogg | sfx_page_flip.mp3, sfx_paper_rustle.mp3 respectively |
+| rubberduck, [100 CC0 Metal and Wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | CC0 | lock_open_01.ogg | sfx_lock_unlock.mp3 |
+| rubberduck, same pack | CC0 | metal_hit_01.ogg | sfx_lock_tick.mp3 |
+| rubberduck, same pack | CC0 | door_open_01.ogg | sfx_drawer_open.mp3 |
+| rubberduck, same pack | CC0 | wood_close_01.ogg | sfx_drawer_close.mp3 |
+| rubberduck, same pack | CC0 | metal_close_01.ogg | sfx_tape_clunk.mp3 |
+| rubberduck, same pack | CC0 | wood_slam_01.ogg | sfx_stamp.mp3 |
+| rubberduck, same pack | CC0 | keys_04.ogg | sfx_paperclip_snap.mp3 |
+
+Run `python scripts/mix_real_cc0_audio.py <raw_audio>` with NumPy, SciPy and FFmpeg/libmp3lame. This writes only these eleven assets and the four reward cues at 44.1 kHz, 96 kbps. Foley receives a 65 Hz rumble cut, silence trimming, edge fades and peak normalization. Rain uses seconds 35-56 with a two-second equal-power overlap for a 19-second loop. The basement version uses a fourth-order 450 Hz low-pass. Preserve MP3 gapless metadata.
+
+S1 and S2 default to basement rain (0.078), S3 to glass (0.105). S4 follows the music's ending gate. Scene owners can call `soundEngine.setRainSpace('window')` on startup or partition focus and restore `'muffled'` at the early desk or `'window'` in S3. Use `'off'` to fade out rain independently. Setting ambience resets the space.
+
+## 2. Offline procedural / hybrid Foley and reward cues
+
+The remaining procedural effects from `scripts/render_tcd_audio.py` are biscuit_crunch, coffee_sip, key_click, marker_stroke, mint_tin, pneumatic_send and pneumatic_return (all `sfx_*.mp3`). Send retains its synthesized brass catch, suction and distant impact. Return combines tube rumble, pressure pop and cradle impact. No additional recorded latch is layered into these files. The legacy renderer also writes music and superseded effects. Use the mixer above for an effects-only refresh.
+
+The inherited PC plays G4, C5, E5, G5 at fixed playback speed. Under `sfx_reward_*.mp3`, s1 overlaps warm octave tones, s2 adds gentle vibrato and bends the last note down 18 cents, penance breaks the rhythm with detuned tritones and short decays, and grace spreads a Cmaj9 bloom across stereo. Grace is the only stereo effect.
+
+## 3. Real-time Web Audio fallback
+
+The first trusted gesture unlocks audio and preloads effects and rewards. Music and rain decode on demand. Missing effects use procedural voices, including a triangle-wave version of the four-note reward. The 52 Hz room voice covers music loading. Missing rain stays quiet. Ordinary Foley varies by +/-4% in rate and +/-8% in gain. Calling `playCreditChime()` inherits the active stage and route. Explicit arguments override them for one cue.
+
+## 4. Lothric VCV modular adaptation
+
+Original patch concept and musical direction © Lothric. Confirm permission before external distribution. The patch and its recording are not redistributed. The four stereo files `bgm_routine.mp3`, `bgm_irregular.mp3`, `bgm_penance.mp3` and `bgm_grace.mp3` use native pitch and gains of 0.12, 0.15, 0.18 and 0.18 respectively. The original renderer uses seed 3173.
 
 Lothric designed **THE UNFILED — 03 DISTORTION** (GCAP3173 / A4). The TCD renderer adapts his instrument design to four playable states. The source is a 3:36 one-shot. The four 20-second loops use new note timing and synthesis, with two alternative late-game paths.
 
-## Patch inspection
+### Patch inspection
 
 The Zstandard archive of `final patch.vcv` contains a Rack 2.4.1 patch with 36 modules. Its three TextEditor panels document the timeline, INSTITUTION and ANOMALIES. The Quantizer enables pitch classes 0, 1, 3, 6 and 7 (C, C♯, D♯, F♯, G). The patch lists master, sub, chance and drift as the four control lanes.
 
@@ -14,40 +48,3 @@ The Zstandard archive of `final patch.vcv` contains a Rack 2.4.1 patch with 36 m
 | 02:52 UNRESOLVED | S3–4 B, Grace | C, D♯ and G open into longer attacks and octave shimmer. The institutional bed persists underneath. |
 
 The patch uses Branches, Marbles, Quantizer, Slew and ADSR for chance, pitch, glide and envelope-controlled FM. The adaptation fixes the main pitch contours, jitters the clock and uses seeded Bernoulli gates for secondary strikes. An 18 ms glide and a shared attack/decay envelope shape pitch transitions, amplitude and FM depth. Two Plateau modules inspired the spatial treatment. Independent synthetic stereo impulse responses wrap the reverb tail into the loop head. The sub bypasses the reverb. At 20 seconds the two sub voices complete 654 and 1,308 cycles. The upper field overlaps for two seconds with complementary squared-sine fades before a shared near-zero cut.
-
-## Playback and reproduction
-
-Run `python scripts/render_tcd_audio.py` with NumPy, SciPy and FFmpeg with libmp3lame. Seed 3173 fixes the performance. A different encoder build may change byte counts. All files are 44.1 kHz MP3 under `public/audio/`. Preserve gapless metadata when deploying.
-
-The first trusted gesture unlocks Web Audio. Effects preload then, while music loads by active mode. Music stays at native pitch with gains of 0.12, 0.15 and 0.18. One-shots vary by ±4% in rate and ±8% in gain. The existing procedural voices cover missing effects. The 52 Hz room oscillator covers music loading and stays independently controllable. Ending room cues also gate the music.
-
-Foley combines filtered friction, clustered fractures, damped inharmonic modes and a short synthetic room response. Send sequences a brass catch, suction and distant impact. Return brings the tube rumble forward before the pressure pop and cradle impact.
-
-## Provenance and rights
-
-Original patch concept and musical direction © Lothric. TCD synthesis, arrangement and Foley are generated locally from equations and seeded noise. No patch recording, sample pack, external impulse response, third-party music or plugin audio is embedded. The reference patch is not redistributed. No additional sample licences are required. This inventory does not grant rights to the underlying work or establish a legal guarantee. Confirm the project's permission from Lothric before external distribution.
-
-## Manifest
-
-| File | Bytes | kbps | Channels |
-|---|---:|---:|---|
-| bgm_grace.mp3 | 240789 | 96 | Stereo |
-| bgm_irregular.mp3 | 240789 | 96 | Stereo |
-| bgm_penance.mp3 | 240789 | 96 | Stereo |
-| bgm_routine.mp3 | 240789 | 96 | Stereo |
-| sfx_biscuit_crunch.mp3 | 9135 | 96 | Mono |
-| sfx_coffee_sip.mp3 | 11016 | 96 | Mono |
-| sfx_drawer_close.mp3 | 10703 | 96 | Mono |
-| sfx_drawer_open.mp3 | 10703 | 96 | Mono |
-| sfx_key_click.mp3 | 4120 | 96 | Mono |
-| sfx_lock_tick.mp3 | 4433 | 96 | Mono |
-| sfx_lock_unlock.mp3 | 7568 | 96 | Mono |
-| sfx_marker_stroke.mp3 | 4433 | 96 | Mono |
-| sfx_mint_tin.mp3 | 8822 | 96 | Mono |
-| sfx_page_flip.mp3 | 8508 | 96 | Mono |
-| sfx_paper_rustle.mp3 | 6941 | 96 | Mono |
-| sfx_paperclip_snap.mp3 | 5374 | 96 | Mono |
-| sfx_pneumatic_return.mp3 | 16972 | 96 | Mono |
-| sfx_pneumatic_send.mp3 | 19166 | 96 | Mono |
-| sfx_stamp.mp3 | 7568 | 96 | Mono |
-| sfx_tape_clunk.mp3 | 7568 | 96 | Mono |

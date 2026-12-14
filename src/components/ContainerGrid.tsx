@@ -111,7 +111,9 @@ export function ContainerGrid({kind,lang,storage,close,raise,slots,consume,stage
    </div>
    {kind==='capsule'&&storage&&<>
     {doc&&storage.original&&<small>{zh?'状态：':'STATUS: '}{storage.describe(doc.id).redacted?(zh?'已涂黑':'REDACTED'):(zh?'未涂黑':'UNREDACTED')}</small>}
-    <button disabled={!doc} onClick={storage.latch}>{zh?'合盖锁定':'LATCH CAP'}</button>
+    <button disabled={!doc && items.length > 0} onClick={storage.latch}>
+      {items.length === 0 ? (zh?'空筒合盖回收':'LATCH EMPTY TO RECYCLE') : (zh?'合盖锁定':'LATCH CAP')}
+    </button>
    </>}
  </div>
 }
