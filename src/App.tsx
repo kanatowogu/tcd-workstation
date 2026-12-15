@@ -15,7 +15,7 @@ import { StartupDiorama3D } from './components/StartupDiorama3D';
 import { TcdOsDesktop } from './components/os/TcdOsDesktop';
 import { SubtitleHUD } from './components/SubtitleHUD';
 import { TRANSFERABLE_ITEMS_CATALOG } from './data/bureaucraticDocs';
-import { CASSETTE_TAPES } from './data/cassettes';
+import { CASSETTE_TAPES, CASSETTE_LINE_MS, playbackTape } from './data/cassettes';
 import { getCampaignScript } from './data/campaignScript';
 import type { FableId } from './data/v6NestedGames';
 import { evaluateDossierSubmission } from './data/chapter01Dossiers';
@@ -50,7 +50,7 @@ import { campaignDossierAt, campaignReceipt, evaluateCampaignInk, evaluateCampai
 
 const DRAWER_PASSCODES: Record<1 | 2, number[]> = {
   1: [2, 8, 4, 7],
-  2: [8, 0, 1, 4],
+  2: Array.from(getCampaignScript('en').v4.cabinets.cabinet3Password, Number),
 };
 
 const isDeskPropItem = (id: TransferableItemId): id is DeskPropItemId =>
@@ -209,6 +209,13 @@ export const App: React.FC = () => {
   }>({ active: false, variant: 'mixed' });
   const glassEngulfmentDoneRef = useRef<(() => void) | null>(null);
   const [seating, setSeating] = useState(skipIntroOnBoot);
+  const [showBriefing, setShowBriefing] = useState(skipIntroOnBoot);
+  const briefing = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (showBriefing && !seating && introPhase === 'gameplay') {
+      briefing.current?.showModal();
+    }
+  }, [showBriefing, seating, introPhase]);
   const [evidenceId, setEvidenceId] = useState<DrawerEvidenceId | null>(null);
   const [photoPeelAt, setPhotoPeelAt] = useState<number | null>(null);
   const [saddleOccupied, setSaddleOccupied] = useState(false);
@@ -316,6 +323,10 @@ export const App: React.FC = () => {
 
   const bundle = getNarrativeBundle(lang);
   const campaign = getCampaignScript(lang);
+  const manualNotice = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (gameState.actStage === 2) manualNotice.current?.showModal();
+  }, [gameState.actStage, shiftRevision]);
   const guiltMonologue = campaign.stage3ForkFeedback.guiltShieldMonologue;
   const guiltLine = guiltLineIndex === null ? null : guiltMonologue[guiltLineIndex] ?? null;
   useEffect(() => {
@@ -445,6 +456,7 @@ export const App: React.FC = () => {
   }), []);
 
   const resetShiftView = useCallback((stage: ActStage) => {
+    setShowBriefing(false);
     setIntroPhase('gameplay');
     setStartupInteractivePreview(false);
     setGlassEngulfment((prev) => (prev.active ? { ...prev, active: false } : prev));
@@ -495,7 +507,7 @@ export const App: React.FC = () => {
         deskMintsCount: 6,
         deskCoffeeSips: 3,
       } : {}),
-      ...(stage >= 3 ? {
+      ...(stage === 4 ? {
         dossiers: { ...INITIAL_GAME_STATE.dossiers, d101: { status: 'approved', attempts: 1, feedbackSlip: null } },
       } : {}),
     });
@@ -700,7 +712,7 @@ export const App: React.FC = () => {
         return { text: doc?.onInspectSubtitle ?? '', source: 'desk-campaign' };
       }
       case 'cassette_line': {
-        const tape = CASSETTE_TAPES[voiceState.id];
+        const tape = playbackTape(voiceState.id, gameState.actStage);
         const lines = lang === 'zh' ? tape.linesZh : tape.linesEn;
         return { text: lines[voiceState.index] ?? '', source: lang === 'zh' ? tape.titleZh : tape.titleEn };
       }
@@ -854,8 +866,8 @@ export const App: React.FC = () => {
       if (index === 2) {
         setVoiceState({
           kind: 'custom',
-          textZh: '底层抽屉已封存，不在今晚值守范围内。',
-          textEn: "The bottom drawer is sealed off — outside tonight's shift scope.",
+          textZh: gameState.actStage === 2 ? getCampaignScript('zh').v4.cabinets.cabinet3LockedHint : '底层抽屉已封存，不在今晚值守范围内。',
+          textEn: gameState.actStage === 2 ? getCampaignScript('en').v4.cabinets.cabinet3LockedHint : "The bottom drawer is sealed off — outside tonight's shift scope.",
           sourceZh: '档案柜',
           sourceEn: 'CABINET',
         });
@@ -863,7 +875,7 @@ export const App: React.FC = () => {
         setVoiceState({ kind: 'direct', text: campaign.stage1.arthurStickyNote.onReadSubtitle, source: 'Arthur' });
       }
     },
-    [bumpInteraction, campaign, gameState.unlockedDrawers]
+    [bumpInteraction, campaign, gameState.unlockedDrawers, gameState.actStage]
   );
 
   const handleCommitDialDigit = useCallback(
@@ -957,6 +969,7 @@ export const App: React.FC = () => {
     cassetteTimersRef.current.forEach((t) => window.clearTimeout(t));
     cassetteTimersRef.current = [];
     soundEngine.stopCassetteAudio();
+    setVoiceState(prev => prev.kind === 'cassette_line' ? { kind: 'direct', text: '', source: '' } : prev);
   }, []);
 
   const handleTakeOutFromDrawer = useCallback(
@@ -966,13 +979,6 @@ export const App: React.FC = () => {
         if (drawerIdx !== 1 || gameState.drawerLocks[1] || !gameState.drawerContents[1].includes(itemId)) return;
         soundEngine.playPaperRustle();
         setEvidenceId(itemId);
-        setGameState((prev) => {
-          const remaining = prev.drawerContents[1].filter((id) => id !== itemId);
-          return {
-            ...prev,
-            drawerContents: [prev.drawerContents[0], remaining, prev.drawerContents[2]],
-          };
-        });
         return;
       }
       if (!gameState.drawerContents[drawerIdx].includes(itemId) || gameState.drawerLocks[drawerIdx]) return;
@@ -1068,25 +1074,27 @@ export const App: React.FC = () => {
       soundEngine.startCassetteAudio();
       if (horrorEventEngine.trigger('tape', gameState.actStage)) soundEngine.playCassetteWow();
 
-      const tape = CASSETTE_TAPES[cassetteId];
+      const tape = playbackTape(cassetteId, gameState.actStage);
       const lineCount = Math.max(tape.linesEn.length, tape.linesZh.length);
+      const durationMs = cassetteId === 'tape_handover'
+        ? tape.durationSec * 1000 : lineCount * CASSETTE_LINE_MS + 800;
       setVoiceState({ kind: 'cassette_line', id: cassetteId, index: 0 });
 
       for (let index = 1; index < lineCount; index++) {
         const t = window.setTimeout(() => {
           setVoiceState({ kind: 'cassette_line', id: cassetteId, index });
-        }, index * 4300);
+        }, index * CASSETTE_LINE_MS + (index >= CASSETTE_TAPES[cassetteId].linesEn.length ? 800 : 0));
         cassetteTimersRef.current.push(t);
       }
 
       const endT = window.setTimeout(() => {
-        soundEngine.stopCassetteAudio();
+        stopCassettePlaybackInternal();
         setGameState((prev) => ({
           ...prev,
           isTapePlaying: false,
           tapeTransport: 'stopped',
         }));
-      }, lineCount * 4300 + 800);
+      }, durationMs);
       cassetteTimersRef.current.push(endT);
     },
     [stopCassettePlaybackInternal, gameState.actStage]
@@ -1616,7 +1624,7 @@ export const App: React.FC = () => {
           const nextErrCount = prev.cumulativeErrors + 1;
           const isS2Retention = actStage === 2 && strokes.length === 0 && res.outcome !== 'approved';
 
-          if (res.outcome === 'approved' || isS2Retention) {
+          if (accepted) {
             const nextDecisions = { ...prev.routeDecisions };
             let nextScoreA = prev.routeScoreA;
             let nextScoreB = prev.routeScoreB;
@@ -2165,6 +2173,7 @@ export const App: React.FC = () => {
   const handleResetGame = useCallback(() => {
     setPinnedPcRefs([]);
     resetShiftView(1);
+    setShowBriefing(true);
   }, [resetShiftView]);
 
   const handleDevEnding = (target: Omit<EndingBJumpTarget, 'nonce'> | null) => {
@@ -2182,33 +2191,7 @@ export const App: React.FC = () => {
 
   const handleDevUnlock = (drawer: 1 | 2) => {
     setDialDigits((prev) => ({ ...prev, [drawer]: DRAWER_PASSCODES[drawer] }));
-    if (drawer === 1 && gameState.actStage === 1 &&
-        gameState.activeChuteOp?.kind === 'submission' && chuteTimerRef.current !== null) {
-      window.clearTimeout(chuteTimerRef.current);
-      chuteTimerRef.current = null;
-    }
-    setGameState((prev) => {
-      const drawerLocks = [...prev.drawerLocks] as GameState['drawerLocks'];
-      drawerLocks[drawer] = false;
-      return {
-        ...prev,
-        ...(drawer === 1 && prev.actStage === 1 ? {
-          ...resetDeskDocuments,
-          drawerContents: [
-            prev.drawerContents[0].filter((item) => !dossierFiles.includes(item)),
-            [...prev.drawerContents[1], 'file01', 'file02'],
-            prev.drawerContents[2],
-          ] as GameState['drawerContents'],
-          actStage: 2 as const,
-          deskMintsCount: Math.max(prev.deskMintsCount, 6),
-          activeChuteOp: prev.activeChuteOp?.kind === 'submission' ? null : prev.activeChuteOp,
-        } : {}),
-        drawerLocks,
-        unlockedDrawers: prev.unlockedDrawers.includes(drawer)
-          ? prev.unlockedDrawers : [...prev.unlockedDrawers, drawer],
-      };
-    });
-    if (focusTarget === `lock_drawer_${drawer}`) setFocusTarget('none');
+    if (gameState.drawerLocks[drawer]) handleUnlockComplete(drawer);
   };
 
   const handleDevGrantMagnifier = () => setGameState((prev) => ({
@@ -2240,6 +2223,7 @@ export const App: React.FC = () => {
   }, [gameState.lockedRoute, setDevMenuVisibility, triggerGlassEngulfment]);
 
   const completePrologue = useCallback(() => {
+    setShowBriefing(true);
     setSeating(false);
     setIntroPhase('gameplay');
   }, []);
@@ -2396,7 +2380,18 @@ export const App: React.FC = () => {
       />
 
       {/* Slide-Out Hardcover Employee Manual (triggered by clicking the 3D manual book on the left edge) */}
+      {gameState.actStage === 2 && (
+        <dialog ref={manualNotice} key={`manual-update-${shiftRevision}`} className="shift-briefing"
+          aria-labelledby="manual-update-title" onKeyDown={event => event.stopPropagation()}>
+          <h2 id="manual-update-title">{lang === 'zh' ? '员工手册已更新' : 'EMPLOYEE MANUAL UPDATED'}</h2>
+          <p>{lang === 'zh' ? '档案提交协议已更新。' : 'The document submission protocol has been updated.'}</p>
+          <p>{lang === 'zh' ? '请在继续工作前查阅新版员工手册。'
+            : 'Please review the updated Employee Manual before continuing your shift.'}</p>
+          <form method="dialog"><button>{lang === 'zh' ? '知道了' : 'Dismiss'}</button></form>
+        </dialog>
+      )}
       <EmployeeManualDrawer
+        stage={gameState.actStage}
         lang={lang}
         isOpen={manualOpen}
         onSetOpen={setManualOpen}
@@ -2542,6 +2537,17 @@ export const App: React.FC = () => {
       {/* Fast ~0.15s Blink-Cut Transition Veil */}
       {blinkCut && <div className="blink-cut-veil" aria-hidden="true" />}
       {seating && introPhase === 'gameplay' && <div className="seating-blackout" aria-hidden="true" />}
+      {showBriefing && !seating && introPhase === 'gameplay' && (
+        <dialog ref={briefing} className="shift-briefing" aria-labelledby="briefing-title"
+          onClose={() => setShowBriefing(false)} onKeyDown={event => event.stopPropagation()}>
+          <h2 id="briefing-title">{lang === 'zh' ? '上岗须知' : 'Before your shift'}</h2>
+          <p>{lang === 'zh' ? '请先翻阅桌上的《员工手册》，了解更正规则和操作方法。'
+            : 'Read the Employee Manual on your desk for correction rules and procedures.'}</p>
+          <p>{lang === 'zh' ? '再打开电脑里的「内网通告」，查看本班次的最新要求。'
+            : 'Then open Intranet on the computer to check the latest instructions for this shift.'}</p>
+          <form method="dialog"><button>{lang === 'zh' ? '开始工作' : 'Begin shift'}</button></form>
+        </dialog>
+      )}
       {introPhase === 'startup' && (
         <StartupDiorama3D
           lang={lang}

@@ -1,5 +1,7 @@
 # Hydrogen (`hydrogen-critic` / 氢猫) — Primary-Source Literary Research, Anti-Slop Craft Methodology & Full-Corpus Audit of TCD
 
+> 2026-12-15 · Historical audit. The quoted margin, subtitle and old lock combination below document the reviewed draft. The current puzzle uses Martin’s note, apartment 304 and one missing person (3041). The closure date remains part of the story.
+
 > **Auditor:** Hydrogen (`hydrogen-critic` / 氢猫), Independent Literary Researcher & Fiction Editor  
 > **Scope:** Full-corpus audit of [AUTHOR_TRUTH_BIBLE.md](file:///s:/CFH/TCD/docs/story/AUTHOR_TRUTH_BIBLE.md), [TCD_MASTER_STORY.md](file:///s:/CFH/TCD/docs/story/TCD_MASTER_STORY.md), [TCD_MASTER_STORY_ZH.md](file:///s:/CFH/TCD/docs/story/TCD_MASTER_STORY_ZH.md), [tcd12.7.md](file:///s:/CFH/TCD/tcd12.7.md), and all active narrative data files under `src/data/` ([campaignScript.ts](file:///s:/CFH/TCD/src/data/campaignScript.ts), [chapter01Dossiers.ts](file:///s:/CFH/TCD/src/data/chapter01Dossiers.ts), [cassettes.ts](file:///s:/CFH/TCD/src/data/cassettes.ts), [archiveDbData.ts](file:///s:/CFH/TCD/src/data/archiveDbData.ts), [bureaucraticDocs.ts](file:///s:/CFH/TCD/src/data/bureaucraticDocs.ts), [v5EndingsAndSetpieces.ts](file:///s:/CFH/TCD/src/data/v5EndingsAndSetpieces.ts), [v6OptionalLore.ts](file:///s:/CFH/TCD/src/data/v6OptionalLore.ts), and both `HEAD` v6.0 and uncommitted working-tree v7.0 versions of [v6NestedGames.ts](file:///s:/CFH/TCD/src/data/v6NestedGames.ts)).  
 > **Constraint Status:** Read-only audit. Zero source or script files modified outside this report.

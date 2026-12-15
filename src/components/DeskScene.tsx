@@ -985,10 +985,11 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
     focusTarget === 'prop_stamp';
   const isLockFocused =
     focusTarget === 'lock_drawer_1' || focusTarget === 'lock_drawer_2';
-  const isDrawerInspecting =
-    focusTarget === 'drawer_0' ||
-    focusTarget === 'drawer_1' ||
-    focusTarget === 'drawer_2';
+  const inspectedDrawer =
+    focusTarget === 'drawer_0' ? 0 :
+    focusTarget === 'drawer_1' ? 1 :
+    focusTarget === 'drawer_2' ? 2 : null;
+  const isDrawerInspecting = inspectedDrawer !== null;
   const isOverheadDocs = focusTarget === 'desk_docs';
   const isTapeDeckFocused = focusTarget === 'tape_deck';
 
@@ -1014,6 +1015,11 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
     tapeTransport ?? (isTapePlaying ? 'playing' : 'stopped');
 
   const [cue, setCue] = useState<ActionCue | null>(null);
+  const [showDeskHints, setShowDeskHints] = useState(true);
+  const lockNote = useRef<HTMLDialogElement>(null);
+  const noteText = lang === 'zh'
+    ? '如果有一天我忘记了，就记住那个房间的号码，以及再也没有回来的人数。'
+    : 'If I ever forget, remember the room number and the number of people who never returned.';
   function onHoverPropChange(label: string | null, action: ActionCue = 'inspect') {
     reportLabel(label);
     setCue(label ? action : null);
@@ -1351,6 +1357,11 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         {/* INSTITUTIONAL GREEN 3-TIER METAL FILING CABINET (POPULATED DRAWER #1) */}
         <CabinetHorrorMotion focusTarget={focusTarget}>
           <FilingCabinetMesh
+            lockNote={noteText}
+            onReadLockNote={() => {
+              soundEngine.playPaperRustle();
+              lockNote.current?.showModal();
+            }}
             position={[-1.15, 0, -0.06]}
             rotation={[0, 0.08, 0]}
             lang={lang}
@@ -1360,6 +1371,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             isDeskIdle={isDeskIdle}
             drawerLocks={drawerLocks}
             openDrawers={openDrawers}
+            inspecting={inspectedDrawer}
             drawerContents={drawerContents}
             dialDigits={dialDigits}
             passcodes={passcodes}
@@ -1633,6 +1645,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           container={container} open={open} close={close} publish={publish} blocked={blocked}
           key={actStage}
           paperSurface={paperSurface}
+          route={lockedRoute}
           lang={lang}
           actStage={actStage}
           photoPeelAt={photoPeelAt}
@@ -1654,6 +1667,8 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           onMarkTargetRedacted={onMarkTargetRedacted}
           onHoverLabel={onHoverPropChange}
           onCue={setCue}
+          showDeskHints={showDeskHints && !blocked}
+          carrierWindowOpen={stack.includes('capsule')}
           onAddRedactionStroke={onAddRedactionStroke}
           onUndoRedaction={onUndoRedaction}
           onDispenseTagCard={onDispenseTagCard}
@@ -1671,6 +1686,32 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           onOpenManual={handleOpenManual}
         />
       </Canvas>
+      {actStage === 2 && drawerLocks[2] && (
+        <dialog ref={lockNote} className="lock-note" aria-label={lang === 'zh' ? '私人便签' : 'Personal note'}
+          onKeyDown={event => event.stopPropagation()}
+          onContextMenu={event => {
+            event.preventDefault();
+            event.stopPropagation();
+            event.currentTarget.close();
+          }}>
+          <form method="dialog"><button className="evidence-close" aria-label={lang === 'zh' ? '关闭' : 'Close'}>×</button></form>
+          <p>{noteText}</p>
+        </dialog>
+      )}
+      {activeChuteOp?.kind === 'submission' && (
+        <div role="status" className="dispatch-receipt">
+          {redactionHistory?.[activeChuteOp.docId]?.length
+            ? lang === 'zh' ? '已接收涂黑后的档案。' : 'Redacted record received.'
+            : lang === 'zh' ? '已接收原始档案。' : 'Original record received.'}
+        </div>
+      )}
+      {isOverheadDocs && !blocked && !prologueActive && (
+        <button className="desk-hints-toggle" aria-pressed={showDeskHints}
+          onClick={() => setShowDeskHints(visible => !visible)}>
+          {lang === 'zh' ? (showDeskHints ? '收起操作提示' : '显示操作提示')
+            : (showDeskHints ? 'Hide tips' : 'Show tips')}
+        </button>
+      )}
       <GraphicCueBar hover={cue} focus={focusTarget}
         marker={markerMode} grid={!!container} hidden={prologueActive || blocked}
         inked={Object.values(redactionHistory ?? {}).some(strokes => strokes.length > 0)}
@@ -1690,6 +1731,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
       {/* Fallback Slide-Out Hardcover Employee Manual (when parent doesn't supply onOpenManual) */}
       {!onOpenManual && (
         <EmployeeManualDrawer
+          stage={actStage}
           lang={lang}
           isOpen={internalManualOpen}
           onSetOpen={setInternalManualOpen}

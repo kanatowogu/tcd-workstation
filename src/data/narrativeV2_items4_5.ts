@@ -190,9 +190,9 @@ export const EXPANDED_SCRIPT_ITEMS_4_5: Record<Language, ExpandedItem4And5Assets
         phase3_disco: {
           corruptedSourceTag: '冲印核验 · LAB-2582',
           description:
-            '2582 年的原底片里只有诺拉和克拉拉。左边那名站立男性系依据 2580 年前的证件照后期合成。',
+            '冲印于 2582 年，拍摄日期不详。左边那名站立男性系依据 2580 年前的证件照后期合成。',
           subtitleLines: [
-            '2582 年的底片里本来只有她们母女俩。',
+            '底片上没有我。',
             '站在旁边的那个男人，早在 2580 年就留在蓄水池里了。',
           ],
         },
@@ -397,9 +397,9 @@ export const EXPANDED_SCRIPT_ITEMS_4_5: Record<Language, ExpandedItem4And5Assets
         phase3_disco: {
           corruptedSourceTag: 'LAB RECORD · LAB-2582',
           description:
-            'The original 2582 negative held only Nora and Clara. The standing man was spliced in from a pre-2580 archive plate.',
+            'Printed in 2582. Exposure date unknown. The standing man was spliced in from a pre-2580 archive plate.',
           subtitleLines: [
-            'The 2582 negative held only Nora and Clara.',
+            'I wasn’t on the negative.',
             'The man standing beside them ended in the Building 4 sub-tank in 2580.',
           ],
         },

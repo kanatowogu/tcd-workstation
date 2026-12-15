@@ -1,5 +1,7 @@
 # TCD — Chapter 01 Vertical Slice & V2 Refactor Implementation Notes
 
+> 2026-12-15 · This V2 snapshot ends at the middle lock. The current build continues after 2847 with a dismissible manual update and repeatable evidence. See PLAYTHROUGH_GUIDE.md for later stages.
+
 ## 1. Delivered Scope
 
 Complete playable **Chapter 01 Vertical Slice** for *The Correction Department (TCD)* (`s:/CFH/TCD`), spanning from the seated PS1-style 3D workstation through Overhead Desk archival correction, CRT OS investigation, Commissary redemption, `《天堂征服者》` / `Heaven Conqueror` Stage 1 bullet-hell STG anomaly, Drawer I magnifier & cassette inspection, and ending when the Brass Padlock (`2847`) unlocks and opens Drawer II.

@@ -62,3 +62,17 @@ Preserved untouched for human creative decision (from `docs/NARRATIVE_AUDIT_ASTR
 2. **What do the photos prove?** (Distinguishing "survived past 2580" vs. "lived happily afterward").
 3. **Explicit cost of Stage 2–3 choices**: Now clarified mechanically via the Carrier dispatch status strip (`REDACTED` vs. `UNREDACTED`); confirm whether any extra in-world dialogue cue is desired.
 4. **Bilingual audio evidence parity** (`cassettes.ts:101–102`): EN mentions breathing near the vent grille while ZH emphasizes inside a locked room.
+
+## 2026-12-15 — Evidence, agency and the third lock
+
+The instructor asked, “Does the player know that they have this choice?” S1 teaches redaction. To make the existing choice visible without predicting its consequences, S2 announces the manual revision once per shift or fresh DEV preset. The notice is dismissible. Underlined rules, carrier labels and delivery acknowledgements distinguish untouched records from marked ones. Review, classification, credits and route evaluation remain separate.
+
+The three middle-drawer exhibits stay in place for rereading. Martin’s inspectable note points to the conflict in ARC-80-404. Apartment 304 and one missing person in the original inquiry yield 3041. Nov 14, 2580 remains the closure date. DEV unlock uses the normal stage transition. Replay of SHIFT-01 from S2 adds five optional cues after the original five. Neither inspection, listening nor the code awards points.
+
+**Targeted checks** — Instrumented local Vite build in headless Chrome, using game handlers for state transitions and DOM checks for visible results. S1 manual, middle code 2847, normal and DEV S2 notices, revised English protocol, two inspections per exhibit, drawer reopening, old code rejection, 3041 into both routes without tape, original submission (+2 retention), Chinese delivery messages for both record states, English carrier labels and Chinese marked label were exercised. The marked sample was returned for review. Two physical mouse clicks opened the note in separate inspections. Playback reached all five S1 cues, ten S2 English cues and ten Chinese replay cues, then stopped. TypeScript and an in-memory production build passed.
+
+**Remaining regression checks** — Complete successful marked submissions using only mouse input, verify all special classifications and both final endings, listen for sound defects and inspect layout at additional resolutions. The checks above do not establish full campaign coverage.
+
+### 2026-12-15 · Follow-up on S2 disclosure
+
+This supersedes the combined archive record above. ARC-80-404 now gives only the official zero. Form 80-201 supplies the apartment, and the clipping cites one missing clerk from the initial inquiry. Photo processing dates do not establish when the image was taken. S2 leaves the family’s fate open to preserve Martin’s interpretation in S3-A. Route logic is unchanged.

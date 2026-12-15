@@ -23,6 +23,18 @@ You work through the stack.
 
 Between canisters, you open *Heaven Conqueror*—the goofy little retro arcade shooter Arthur tucked onto the terminal desktop. A pixel imp blasting cheerful clouds across a blue sky. Two minutes of noise to keep the 1 a.m. fog off your eyelids.
 
+Optional playback · SHIFT-01 · Night Shift Handover
+
+> (Steady tape hiss settles) ...Testing. November thirteenth, twenty-five — eighty-three, Workstation 302 handover. Arthur Vance speaking.
+>
+> Three forms on the desk tonight. Check the rations and the rota against the paper bulletins. The staff list’s in the terminal archives.
+>
+> Oh, clip a category card to each form. I missed one last time and they sent all three back.
+>
+> Those two packs of Little Reed biscuits by the monitor are still sealed… Well, the one on the right is.
+>
+> Switch the lamp off for me on your way out. See you in two days.
+
 Then you slip the unmarked `PERSONAL` cassette into the deck. Your own tired voice comes through the hiss: *"Reset the brass padlock on the middle drawer... First two digits are how old she is this year—count forward from the twenty-five candle photo using the desk calendar. Last two are the end of my clerk number."*
 
 `2580` to `2583` makes Nora twenty-eight. Clerk `302-47`.
@@ -34,26 +46,40 @@ Then you slip the unmarked `PERSONAL` cassette into the deck. Your own tired voi
 
 The brass shackle clicks open. Cabinet 2 smells faintly of damp newsprint and copper.
 
+A dismissible notice announces a manual revision. The underlined protocol permits original or redacted submissions. All three exhibits stay in the drawer after inspection. From here on, optional playback of SHIFT-01 continues past the handover with Arthur’s private message.
+
+> Martin, you don't have to black out everything they tell you to.
+>
+> The system accepts unaltered records, too. I've tried it before.
+>
+> Sometimes, a contradiction is worth keeping.
+>
+> They corrected the record. They did not correct what happened.
+>
+> The room number, and the number of missing persons in the original report.
+
 At the same moment, Pneumatic Line 3 clatters—not a form, but a small sea-blue metal **Mint Tin** (`"SEA BREEZE" MINTS · NET 18g`) rolling out onto the blotter. You do not remember ordering it, though the cool lozenge quiets the low hum behind your temples. Each time you slide the tin open later in the shift, however, the enamel seems more hairline-cracked, the printed label smudging into half-legible subterranean batch codes (`SEA BR—ZE · BATCH 80-11` → `S3A·BRZ // RESIN-L0Z` → unreadable wet botanical glyphs around soft pale pellets).
 
 Inside Cabinet 2 lie three items that do not fit your memory:
 1. **`RET-80-404`:** A carbon copy dated **Nov 09, 2580**—a water and ration alert for **West Sector Building 4, Floors 3–5**, struck out by Desk `302-47` for two shift credits. In pencil along the margin: *Why is that our old address?*
-2. **`CLIP-80-11` (The Contradictory News Clipping):** A yellowed local event clipping dated **Nov 15, 2580**: *"Sub-Tank Utility Collapse at West Sector Building 4 — One Archive Clerk Missing, Presumed Lost; Apt. 304 Household Cleared at West Clinic; Record Closed Nov 14, 2580."* Scrawled beside the date in dark ink: *Year and day the door shut — 80 / 14.*
+2. **`CLIP-80-11` (The Contradictory News Clipping):** A yellowed local event clipping dated **Nov 15, 2580**: *"Sub-Tank Utility Collapse at West Sector Building 4 — One Archive Clerk Missing, Presumed Lost According to Initial Inquiry."* In black ink: *Why is my name still on the duty roster?*
 3. **`LAB-2582`:** A West Photo Lab claim envelope dated **June 18, 2582**: *"Customer requested standing male figure composited into Frame 4 from archive ID plate. Original negative shows one woman and one young child only."*
 
 The room stops sitting still. Hair-thin crimson threads appear along the paper grain. A lone black fly circles the warm lamp shade. Behind the north bulkhead, the steady metallic tapping from Hall's `MAINT-B2` tape sounds wetter—closer. On the CRT, `ARC-83-104` smears your name into `████████████`.
 
-Two contradictory dossiers drop into the tray:
+Two contradictory dossiers go into the file rack when taken from the middle drawer:
 - **`FORM 80-201`** records the emergency evacuation of **Apt. 304** and its closure on **Nov 14, 2580**—while Supply Bulletin `419` insists Building 4 had *zero incidents*.
 - **`FORM 83-202`** records **1,095 consecutive nights** at Desk `302-47` and flags **Arthur Vance** as *No Record Found in Sector B*—while the clipping insists Martin Hale vanished in 2580.
 
 This time, the chute does not force your hand. You can drag the black marker across your own address and your own disappearance to restore "consistency"—or you can **refuse**, sliding the unredacted sheet straight into the pneumatic tube. The system does not jam. It stamps back a cold override slip (*RETENTION LOGGED — RECORD REMAINS UNSEALED IN LOCAL CUSTODY*) and moves on. On the CRT, Archive DB, Intranet Notice `83-11B`, and the 2582 photo layer ask the same quiet question: *Do you file this as your own guilty oversight, or do you leave the seam open and look inside?*
 
-Then you turn to the bottom drawer—Cabinet 3. The brass dials stop at **`8014`**.
+Your own note beside the bottom lock reads, “If I ever forget, remember the room number and the number of people who never returned.”
+
+Archive DB `ARC-80-404` officially lists zero missing. Form 80-201 gives your apartment number, 304. The clipping quotes the initial inquiry. One clerk never returned. There is no word of what became of Nora or Clara. You dial **`3041`**. Knowing what happened does not mean accepting it.
 
 ---
 
-## Stage 3 — Cabinet 3 (`8014`): Two Perceptions of One Reality
+## Stage 3 — Cabinet 3 (`3041`): Two Perceptions of One Reality
 
 The lock opens into the same room, the same body, and the same underlying truth—yet what your senses make of it has already divided.
 

@@ -6,6 +6,7 @@ import { W, H, slotZ, rack as rackCenter, saddle, mouth, zones, boundPaper, rack
 import { withBase } from '../utils/withBase';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ThreeEvent, useFrame, useThree } from '@react-three/fiber';
+import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import {
   DOSSIER_H,
@@ -52,6 +53,7 @@ export interface DeskWorkbench3DProps {
   paperSurface?: React.MutableRefObject<DeskPaperSampler | null>;
   lang: Language;
   actStage: ActStage;
+  route: 'A' | 'B' | null;
   photoPeelAt?: number | null;
   activeDeskFiles: DeskFileId[];
   hasMagnifierOnDesk: boolean;
@@ -71,6 +73,8 @@ export interface DeskWorkbench3DProps {
   onToggleMarkerMode: () => void;
   onMarkTargetRedacted: (targetId: string) => void;
   onCue: (cue: ActionCue | null) => void;
+  showDeskHints: boolean;
+  carrierWindowOpen: boolean;
   onHoverLabel: (label: string | null, action?: ActionCue) => void;
   onAddRedactionStroke?: (docId: Ch01DocId, stroke: RedactionStroke) => void;
   onUndoRedaction?: () => void;
@@ -211,6 +215,43 @@ function tagCategoryAt(uv: THREE.Vector2 | undefined): CorrectionTagCategory | n
    RECESSED METALLIC / BRASS PNEUMATIC TUBE STATION (Right Desk Edge)
    ============================================================================ */
 type Phase = 'incoming'|'arrived'|'idle'|'open'|'latched'|'sending'|'waiting';
+
+function carrierInstruction(phase: Phase, zh: boolean, loaded: boolean, tagged: boolean, delivery: boolean, windowOpen: boolean, returned: boolean) {
+  switch (phase) {
+    case 'idle':
+      return zh ? '① 点下方空托架或红按钮，叫来空筒。' : '① Click the empty cradle or red button to call a carrier.';
+    case 'incoming':
+      return zh ? '请等筒身落到托架上。' : 'Wait for the carrier to settle on the cradle.';
+    case 'arrived':
+      if (delivery) return zh ? '点击筒身取出补给。' : 'Click the carrier to unpack supplies.';
+      return zh ? '点击退回的筒身，取出档案复核。' : 'Click the returned carrier and remove the file for review.';
+    case 'open':
+      if (returned) {
+        if (windowOpen) return zh ? '点击气送筒窗口里的表格，将退件取回桌面复核。'
+          : 'Click the form in the carrier window to return it to your desk for review.';
+        return zh ? '点击筒身重新打开窗口，再点击表格取出退件。'
+          : 'Click the carrier to reopen it, then click the form to take it out.';
+      }
+      if (windowOpen && loaded) return zh ? '③ 核对筒内档案和分类卡，点击「合盖锁定」。'
+        : '③ Check the file and tag, then click LATCH CAP.';
+      if (!loaded && tagged) return zh ? '② 分类卡已装入。请把待送档案拖进筒内。'
+        : '② Tag loaded. Drag the file into the carrier.';
+      if (windowOpen) return zh ? '② 将档案拖入格子。要回收空筒，点「空筒合盖回收」。'
+        : '② Drag a file into the grid, or click LATCH EMPTY TO RECYCLE.';
+      if (!loaded) return zh ? '② 把待送档案拖到筒身上。需要分类时，先勾选分类卡并拖到档案上。'
+        : '② Drag a file onto the carrier. If required, tick a tag and drag it onto the file first.';
+      if (!tagged) return zh ? '③ 如需分类，将勾好的卡拖入筒内。点击筒身，选「合盖锁定」。'
+        : '③ Add a checked tag if needed. Click the carrier and select LATCH CAP.';
+      return zh ? '③ 点击筒身，在窗口里选「合盖锁定」。' : '③ Click the carrier and select LATCH CAP in the window.';
+    case 'latched':
+      if (!loaded) return zh ? '点击上方管口，送回空筒。' : 'Click the upper tube opening to return the empty carrier.';
+      return zh ? '④ 点击上方管口，或把锁好的筒拖到管口送出。' : '④ Click the upper tube opening or drag the sealed carrier into it.';
+    case 'sending':
+      return zh ? '正在发送…' : 'Sending…';
+    case 'waiting':
+      return zh ? '等待核查结果。如有退件，点击筒身查看。' : 'Awaiting review. Click the carrier if it comes back.';
+  }
+}
 const brass = '#bd9554', olive = '#495347';
 function Block({at,size,color=olive}:{
   at:[number,number,number]; size:[number,number,number]; color?:string
@@ -393,7 +434,7 @@ function Station({onPart, phase, loaded, tagged, ready, hot, parcel, dispense, d
           </group>
         </group>
       </group>
-      <group position={[-.067,.038,.044]} {...hover('tray')}
+      <group position={[-.067,.038,.044]} {...hover('button')}
         onPointerDown={click(()=>{
           if (phase !== 'idle') return;
           press.current=.22;
@@ -637,6 +678,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   paperSurface,
   lang,
   actStage,
+  route,
   photoPeelAt,
   hasMagnifierOnDesk,
   activeDeskFiles,
@@ -653,6 +695,8 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   onFocusMagnifier,
   onToggleMarkerMode,
   onCue,
+  showDeskHints,
+  carrierWindowOpen,
   onHoverLabel,
   onAddRedactionStroke,
   onUndoRedaction,
@@ -675,7 +719,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   const visibleRefs = actStage < 3 ? ALL_REFS : [];
   const visibleDossiers = ALL_DOSSIERS.filter((slot, index) =>
     activeDeskFiles.includes((['file01', 'file02', 'file03'] as const)[index]) &&
-    (actStage === 1 || campaignDossierAt(actStage, slot, lang)) &&
+    (actStage === 1 || campaignDossierAt(actStage, slot, lang, route)) &&
     (actStage < 3 || slot !== 'd102' || (dossiers.d101.status === 'approved' && !sealedDossierHeld))
   );
 
@@ -703,13 +747,13 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     return next
   }
   const [rack,setRack]=useState(()=>pack([], [...visibleRefs,...visibleDossiers].filter(k=>k!=='ref101'&&k!=='d101')))
-  const prevVisibleDossiersRef = useRef<Ch01DocId[]>([]);
+  const prevVisibleDossiersRef = useRef<Ch01DocId[]>(visibleDossiers);
   useEffect(() => {
     const prev = prevVisibleDossiersRef.current;
     const newlyAdded = visibleDossiers.filter((id) => !prev.includes(id));
     prevVisibleDossiersRef.current = visibleDossiers;
     if (newlyAdded.length) {
-      setRack(old=>pack(old,newlyAdded.filter(id=>id!=='d101')))
+      setRack(old => pack(old, newlyAdded));
       newlyAdded.forEach((id) => {
         layoutRef.current[id].order = ++topOrderRef.current;
       });
@@ -720,6 +764,8 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
 
   const [phase,setPhase] = useState<Phase>('idle');
   const [capsule,setCapsule]=useState<Placement[]>([])
+  const [returnedFile, setReturnedFile] = useState<Ch01DocId | null>(null);
+  const [hiddenTips, setHiddenTips] = useState({ marker: false, carrier: false, rack: false });
   const cargo=(capsule.find(p=>p.type==='document')?.id as Ch01DocId|undefined)??null
   const tag=capsule.find(p=>p.type==='tag')?.id
   const [hot,setHot] = useState<'rack'|'carrier'|null>(null);
@@ -743,6 +789,27 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       return !isFullSheetKey(key)||available.includes(key)
     })
   const stored=visibleRack.map(p=>p.id)
+  const zh = lang === 'zh';
+  const submissionLabel = actStage >= 2 && cargo && (returnedFile !== cargo || phase === 'latched')
+    ? redactionHistory[cargo].length
+      ? zh ? '提交涂黑后的档案' : 'Submit Redacted Record'
+      : zh ? '提交原始档案' : 'Submit Original Record'
+    : null;
+  let rackHint = zh ? '从抽屉取出的档案默认放在这里。点击文件架，再点击档案取到桌面。'
+    : 'Files from the drawer go here by default. Click the rack, then click a file to place it on your desk.';
+  if (actStage === 3 && dossiers.d101.status === 'approved') {
+    if (sealedDossierHeld) {
+      rackHint = zh ? '首份档案已核准。请稍候，最后一份档案即将解封。'
+        : 'First file approved. The final file will unlock shortly.';
+    } else if (stored.includes('d102')) {
+      const code = getDeskDossier(actStage, 'd102', lang, route).code;
+      rackHint = zh ? `最后一份档案已解封。点击文件架，取出 ${code}。`
+        : `Final file unlocked. Click the rack and take out ${code}.`;
+    } else if (!activeDeskFiles.includes('file02')) {
+      rackHint = zh ? '最后一份档案已解封。请从底层抽屉取出，再到文件架查看。'
+        : 'Final file unlocked. Take it from the bottom drawer, then open the rack.';
+    }
+  }
   const attached = (id:Ch01DocId)=>tagCards.find(c=>c.attachedDocId===id);
   const clip = cargo ? attached(cargo) : undefined;
   React.useLayoutEffect(()=>{
@@ -753,10 +820,12 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       setPhase('incoming');
     } else if (phase==='waiting' && !activeChuteOp && cargo) {
       if (dossiers[cargo].status==='pending') {
+        setReturnedFile(cargo);
         // A latched tag is now attached to the sheet, not a second loose item.
         setCapsule(old=>old.filter(p=>p.id===cargo).map(p=>({...p,clipped:!!clip})));
         setPhase('incoming');
       } else {
+        setReturnedFile(null);
         bringSheetForward(cargo);
         setCapsule([]);
         setPhase('idle');
@@ -1008,14 +1077,14 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     ALL_DOSSIERS.forEach((docId) => {
       const { status } = dossiers[docId];
       const asset = dossierTextures[docId];
-      const baseKey = `${actStage}:${lang}:${status}`;
+      const baseKey = `${actStage}:${route}:${lang}:${status}`;
       if (asset.baseKey !== baseKey) {
-        renderCh01DossierCanvas(asset.baseCanvas, getDeskDossier(actStage, docId, lang), lang, [], status);
+        renderCh01DossierCanvas(asset.baseCanvas, getDeskDossier(actStage, docId, lang, route), lang, [], status);
         asset.baseKey = baseKey;
       }
       paintDossierInk(docId);
     });
-  }, [actStage, lang, dossiers, dossierTextures, paintDossierInk]);
+  }, [actStage, route, lang, dossiers, dossierTextures, paintDossierInk]);
 
   // =================== UNIFIED 3D OPTICAL MAGNIFYING GLASS ===================
   const MAG_LENS_R = 0.074;
@@ -1233,7 +1302,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
   }
   function describe(id:string){
     const key=id as SurfaceItemKey
-    if(isDossierKey(key))return {title:getDeskDossier(actStage,key,lang).code,
+    if(isDossierKey(key))return {title:getDeskDossier(actStage,key,lang,route).code,
       redacted:!!redactionHistory[key]?.length,approved:dossiers[key].status==='approved'}
     if(key==='ref101'||key==='ref102'){
       const r=getDeskReference(actStage,key,lang)
@@ -1242,7 +1311,8 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     const zh=lang==='zh'
     return {title:key==='family_photo'?(zh?'全家福':'Family photo'):key==='arthur_note'?(zh?'亚瑟的便条':"Arthur’s note"):(zh?'更正分类卡':'Correction tag')}
   }
-  function removeStored(id:string){
+  function removeStored(id:string, destination?: Kind){
+    if (destination !== 'capsule') setReturnedFile(current => current === id ? null : current);
     setRack(old=>old.filter(p=>p.id!==id))
     setCapsule(old=>old.filter(p=>p.id!==id))
   }
@@ -1253,7 +1323,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     const p=place(kind,kind==='rack'?visibleRack:capsule,item,at)
     if(!p)return false
     return ()=>{
-      removeStored(id)
+      removeStored(id, kind)
       if(item.type==='tag'&&tagCards.some(c=>c.id===id&&c.attachedDocId))onMoveTagCard?.(id,0,0,null)
       if(kind==='rack')setRack([...visibleRack.filter(q=>q.id!==id),p])
       else setCapsule(old=>[...old,p])
@@ -1305,13 +1375,13 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     soundEngine.playPaperRustle()
   }
   useEffect(()=>{
-    publish({contents:{rack:visibleRack.map(p=>({...p,...identify(p.id)})),capsule},describe,hover,release,original:actStage>=2,
+    publish({contents:{rack:visibleRack.map(p=>({...p,...identify(p.id)})),capsule},describe,hover,release,submissionLabel,
       latch:()=>{
         if((!cargo && capsule.length>0)||activeChuteOp||phase!=='open')return
         if(tag)onMoveTagCard?.(tag,0,0,cargo)
         setPhase('latched');close('capsule');soundEngine.playKeyClick()
       }})
-  },[lang,actStage,phase,capsule,tagCards,dossiers,redactionHistory,rack,activeDeskFiles,sealedDossierHeld,activeChuteOp])
+  },[lang,actStage,route,phase,capsule,tagCards,dossiers,redactionHistory,rack,activeDeskFiles,sealedDossierHeld,activeChuteOp,submissionLabel])
 
   const ruler = (key:SurfaceItemKey) => rows[key]===undefined ? null :
     <group position={[0,.002,rows[key]!]} >
@@ -1742,8 +1812,54 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
     });
   };
 
+  function tipButton(key: keyof typeof hiddenTips, title: string) {
+    const hidden = hiddenTips[key];
+    const action = lang === 'zh' ? (hidden ? '展开' : '收起') : (hidden ? 'Show ' : 'Hide ');
+    return (
+      <button className="desk-tip-button" aria-label={action + title} title={action + title}
+        aria-expanded={!hidden}
+        onClick={() => setHiddenTips(old => ({ ...old, [key]: !old[key] }))}>
+        {hidden ? '?' : '×'}
+      </button>
+    );
+  }
+
   return (
     <group>
+      {isOverheadDocs && showDeskHints && <>
+        <Html position={[rackCenter.x + .128, DESK_TOP_Y, rackCenter.z]}
+          zIndexRange={[12, 10]} style={{ pointerEvents: 'none' }}>
+          <div className="desk-tip-anchor rack-tip">
+            {tipButton('rack', lang === 'zh' ? '文件架提示' : 'file rack tip')}
+            {!hiddenTips.rack && <div className="desk-instruction">
+              <strong>{lang === 'zh' ? '文件架' : 'File rack'}</strong>
+              {rackHint}
+            </div>}
+          </div>
+        </Html>
+        <Html position={[MARKER_PARK_POS[0] - .1, DESK_TOP_Y, MARKER_PARK_POS[2]]}
+          zIndexRange={[12, 10]} style={{ pointerEvents: 'none' }}>
+          <div className="desk-tip-anchor">
+          {tipButton('marker', lang === 'zh' ? '马克笔提示' : 'marker tip')}
+          {!hiddenTips.marker && <div className="desk-instruction">
+            <strong>{lang === 'zh' ? '马克笔' : 'Marker'}</strong>
+            {markerMode
+              ? lang === 'zh' ? '按住鼠标在文档上拖动涂黑，右键放回。' : 'Hold and drag on a document to redact. Right-click to put the marker down.'
+              : lang === 'zh' ? '点击拿起，按住鼠标在文档上拖动涂黑。' : 'Click to pick up. Hold and drag on a document to redact.'}
+          </div>}
+          </div>
+        </Html>
+        <Html position={[saddle.x - .135, DESK_TOP_Y, saddle.z]}
+          zIndexRange={[12, 10]} style={{ pointerEvents: 'none' }}>
+          <div className="desk-tip-anchor">
+          {tipButton('carrier', lang === 'zh' ? '气送筒提示' : 'carrier tip')}
+          {!hiddenTips.carrier && <div className="desk-instruction" aria-live="polite">
+            <strong>{phase === 'latched' && submissionLabel ? submissionLabel : zh ? '气送筒' : 'Pneumatic tube'}</strong>
+            {carrierInstruction(phase, lang === 'zh', !!cargo, !!(clip || tag), activeChuteOp?.kind === 'delivery', carrierWindowOpen, !!cargo && returnedFile === cargo)}
+          </div>}
+          </div>
+        </Html>
+      </>}
       {/* 1. ALL PHYSICAL 3D ARCHIVAL PAPERS, REFERENCE BULLETINS, ARTHUR NOTE & FAMILY PHOTO */}
       {surfaceKeys.map((key, stackIdx) => {
         const item = layoutRef.current[key];
@@ -1904,7 +2020,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
         }
 
         // Deliverable Official Filing Ledger Dossiers (d101, d102, d103)
-        const docSpec = getDeskDossier(actStage, key, lang);
+        const docSpec = getDeskDossier(actStage, key, lang, route);
         const dState = dossiers[key] ?? DEFAULT_DOSSIERS[key];
 
         return (
@@ -1986,7 +2102,7 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
           ? [liveGroup.position.x, HAND_HEIGHT, liveGroup.position.z]
           : getTagCard3DPos(card, looseIndex);
         const attachedCode = card.attachedDocId
-          ? getDeskDossier(actStage, card.attachedDocId, lang).code
+          ? getDeskDossier(actStage, card.attachedDocId, lang, route).code
           : null;
         return (
           <TagCard3DMesh
@@ -2014,8 +2130,17 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
         </group>))}
       </group>)}
       <group position={[rackCenter.x,DESK_TOP_Y,rackCenter.z]}
-        onPointerOver={e=>{e.stopPropagation(); onCue(isDeskIdle ? 'inspect' : isOverheadDocs ? 'grid' : null)}}
-        onPointerOut={()=>onCue(null)} onPointerDown={e=>{
+        onPointerOver={e => {
+          if (!isDeskIdle && !isOverheadDocs) return;
+          e.stopPropagation();
+          onHoverLabel(lang === 'zh' ? '文件架 · 点击查看档案' : 'File rack · Click to browse files',
+            isDeskIdle ? 'inspect' : 'grid');
+          document.body.style.cursor = 'pointer';
+        }}
+        onPointerOut={() => {
+          onHoverLabel(null);
+          document.body.style.cursor = 'default';
+        }} onPointerDown={e=>{
         e.stopPropagation();
         if (e.button!==0 || dragSessionRef.current) return;
         if (isDeskIdle) onEnterDocsFocus();
@@ -2049,9 +2174,17 @@ export const DeskWorkbench3D: React.FC<DeskWorkbench3DProps> = ({
       </group>
       <Station phase={phase}
         onPart={part=>{
-          if (!part || (activeChuteOp && phase!=='arrived') || (!isDeskIdle && !isOverheadDocs)) return onCue(null);
+          if (!part || (!isDeskIdle && !isOverheadDocs)) return onHoverLabel(null);
+          const zh = lang === 'zh';
+          const label = part === 'mouth' ? (zh ? '气送管口 · 发送已锁好的筒' : 'Tube opening · Send a sealed carrier')
+            : part === 'button' ? (zh ? '红色呼叫按钮 · 召来空筒' : 'Call button · Request an empty carrier')
+            : part === 'tray' ? (zh ? '气送筒托架 · 接收和装载筒身' : 'Carrier cradle · Receive and load carriers')
+            : (zh ? '气送筒筒身' : 'Carrier');
+          const canSend = phase === 'latched' && (part === 'mouth' || part === 'carrier');
+          onHoverLabel(canSend && submissionLabel ? submissionLabel : label);
+          if (activeChuteOp && phase !== 'arrived') return onCue(null);
           if (isDeskIdle) return onCue('inspect');
-          if (part==='tray') return onCue(phase==='idle' ? 'capsule' : null);
+          if (part==='tray' || part==='button') return onCue(phase==='idle' ? 'capsule' : null);
           if (part==='mouth') return onCue(phase==='latched' ? 'capsule' : null);
           onCue(phase==='open'||phase==='arrived' ? 'grid' : phase==='latched' ? 'drag' : null);
         }} loaded={!!cargo && phase!=='waiting'} tagged={!!(clip||tag) && phase!=='waiting'} hot={hot==='carrier'}

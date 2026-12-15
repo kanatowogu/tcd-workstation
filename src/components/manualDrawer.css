@@ -160,6 +160,10 @@
     repeating-linear-gradient(90deg,#675b390b 0 1px,transparent 1px 12px);
 }
 .hb-print p { margin: 1em 0; white-space: pre-line; }
+.hb-protocol {
+  text-decoration: underline 2px #84392d;
+  text-underline-offset: .18em;
+}
 .hb-print aside { color: #803b2b; border-left: 3px solid; padding-left: 10px; margin-bottom: 16px; }
 .hb-folio { display: flex; gap: 8px; margin-top: auto; padding-top: 8px; border-top: 1px solid; }
 .hb-folio span { white-space: nowrap; }

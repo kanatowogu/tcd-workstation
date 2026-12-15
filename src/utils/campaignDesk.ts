@@ -98,6 +98,7 @@ export function evaluateCampaignInk(spec: Ch01DossierSpec, strokes: RedactionStr
     return opaque / (w * h);
   };
   return {
+    untouched: strokes.length === 0,
     required: spec.requiredRegions.every((region) => coverage(region) >= 0.45),
     excessive: spec.safeRegions.some((region) => coverage(region) >= 0.48)
       || coverage({ x: 14, y: 100, w: 252, h: 240 }) >= 0.46,
@@ -108,7 +109,8 @@ export function evaluateCampaignInk(spec: Ch01DossierSpec, strokes: RedactionStr
 }
 
 export function evaluateCampaignSubmission(stage: ActStage, doc: CampaignDossier, ink: ReturnType<typeof evaluateCampaignInk>, tag: CorrectionTagCard | undefined): DossierEvalResult {
-  const outcome = !ink.required ? 'missing_redaction'
+  const retained = stage === 3 && doc.allowRetention && ink.untouched;
+  const outcome = !ink.required && !retained ? 'missing_redaction'
     : ink.excessive ? 'excessive_redaction'
     : !tag?.categories.length ? 'missing_tag'
     : !tag.categories.includes(doc.requiredCategory) ? 'wrong_category'
