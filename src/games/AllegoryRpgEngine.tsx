@@ -3,11 +3,13 @@ import type { KeyboardEvent, PointerEvent } from 'react';
 import { getFable, getFableTitle } from '../data/v6NestedGames';
 import type { FableHotspot, FableId, FableRoom, FableVisualStyle } from '../data/v6NestedGames';
 import type { Language } from '../types';
+import { soundEngine } from '../utils/soundEngine';
 import './allegoryRpg.css';
 
 interface AllegoryRpgProps {
   fableId: FableId;
   lang: Language;
+  isActive?: boolean;
   onComplete?: (fableId: FableId) => void;
   onExit?: () => void;
 }
@@ -124,6 +126,46 @@ function prop(ctx: Ctx, spot: FableHotspot, draw: (x: number, y: number) => void
   ctx.restore();
 }
 
+// Printed wallpaper and a wash across the linoleum. Let the same room
+// lose its colour before the last room replaces the floral repeat with a grid.
+function kitchenPrint(ctx: Ctx, morning: boolean) {
+  ctx.save();
+  ctx.globalAlpha=morning?.38:.23;
+  for(let row=0; row<5; row++){
+    for(let x=28+row%2*9;x<299;x+=18){
+      const y=18+row*14;
+      line(ctx,'#97755d',[x-2,y+2,x,y+4,x+2,y+2]);
+      oval(ctx,x,y,1.35,1.7,'#bd685e');
+    }
+  }
+  ctx.globalAlpha=1;
+  shape(ctx,'#81634d50',[12,12,307,11,308,15,15,17,26,91,23,92],INK);
+  shape(ctx,'#97614e55',[22,82,296,82,295,92,24,92]);
+  for(let row=0;row<4;row++){
+    const a=[91,105,123,147][row],b=[105,123,147,178][row];
+    const w=24+(a-91)*.126,h=24+(b-91)*.126;
+    for(let i=-5+row%2;i<5;i+=2){
+      shape(ctx,'#b274542c',[160+i*w,a,160+(i+1)*w,a,160+(i+1)*h,b,160+i*h,b]);
+    }
+  }
+  if(morning){
+    for(const x of [126,154])for(const y of [76,111]){
+      shape(ctx,'#fff6b456',[x-.54*(y-76),y,x+25-.54*(y-76),y,x+9-.54*(y-76),y+31,x-17-.54*(y-76),y+31]);
+    }
+    // Dishes sit against the back wall, behind the stove.
+    shape(ctx,'#8e5f5444',[36,39,95,37,91,48,38,47]);
+    for (let i=0;i<4;i++) {
+      const x=41+i*12;
+      oval(ctx,x+6,32,3,3,'#ebdec3','#845752');
+      shape(ctx,i%2?'#9bbaa8':'#e5ad90',[x-4,29,x+5,29,x+4,37,x-3,37],'#845752');
+      line(ctx,'#fff6da',[x-2,30,x-1,35]);
+    }
+    shape(ctx,'#b58b70',[34,37,93,37,92,40,35,41],'#86564e');
+    oval(ctx,201,116,43,5,'#88524a35');
+  }
+  ctx.restore();
+}
+
 function paperRoom(ctx: Ctx, scene: Scene, boil: number) {
   const { room, index } = scene;
   const desk = index === 2;
@@ -137,6 +179,7 @@ function paperRoom(ctx: Ctx, scene: Scene, boil: number) {
     line(ctx, desk ? '#666c62' : '#bb9f8a', [x, 92, x + i * 5 + boil, 137, x + i * 11, 180]);
   }
   for (const y of [105, 123, 147, 178]) line(ctx, desk ? '#666c62' : '#bb9f8a', [0, y, 160, y + boil, 320, y]);
+  if(!desk) kitchenPrint(ctx,index===0);
   line(ctx, INK, [9, 82, 63, 86, 254, 85, 305, 81]);
   if (desk) {
     for (let y = 18; y < 82; y += 12) line(ctx, '#8e9a88', [14, y, 304, y]);
@@ -147,7 +190,10 @@ function paperRoom(ctx: Ctx, scene: Scene, boil: number) {
     line(ctx, INK, [233, 118, 233, 126, 224, 128, 233, 126, 243, 128]);
   } else {
     ctx.save();
-    ctx.translate(153 + boil, 51);
+    ctx.translate(153, 51);
+    shape(ctx,'#62484038',[-31,22,32,22,38,28,-27,30]);
+    line(ctx,INK,[-39,-29,39,-29],1.6);
+    for(const side of [-1,1]) oval(ctx,side*40,-29,2.4,2.4,'#bc935f',INK);
     shape(ctx, '#b69a83', [-31, -28, 33, -26, 31, 24, -32, 24], INK);
     shape(ctx, '#a5d1df', [-27, -23, 28, -22, 27, 19, -28, 20], INK);
     oval(ctx, 13, -12, 7, 7, '#ffe4a0');
@@ -186,15 +232,26 @@ function paperRoom(ctx: Ctx, scene: Scene, boil: number) {
         break;
       case 'kettle':
         shape(ctx, '#b9a294', [-34, 1, 24, 0, 23, 22, -31, 24], INK);
+        shape(ctx,'#735459',[-26,11,17,10,17,19,-26,20],INK);
+        line(ctx,'#bd8871',[-23,13,13,12]);
+        for(const a of [-4,5,14]) oval(ctx,a,7,1.65,1.65,'#efdcab',INK);
+        oval(ctx,1,1,12,2,'#674650',INK);
         line(ctx, '#ebc5a6', [-30, 5, 20, 4, 20, 18, -28, 21, -30, 5]);
         line(ctx, INK, [-19, 9, -11, 9]);
         oval(ctx, 1, -9, 8, 8, '#f7e5be', INK);
         shape(ctx, '#df877c', [-14, -10, -4, -5, 5, -7, 9, -18, 17, -19, 11, -10, 10, 0, 1, 3, -7, 0], INK);
         oval(ctx, 1, -13, 2, 2, INK);
+        line(ctx,'#fff1c9',[-5,-4,-1,-3,1,-3],1.35);
+        line(ctx,'#904651',[-5,-1,6,-1]);
         line(ctx, '#a98b90', [2, -19, -2 + boil, -24, 4 + boil, -30, 1, -35]);
         oval(ctx, -22, -18, 7, 8, '#69474d', INK);
         oval(ctx, -20, -16, 5, 6, '#f5c4a3');
+        oval(ctx,-26,-24,4,4,'#754e4c',INK);
+        oval(ctx,-17,-17,.95,1.15,INK);
+        line(ctx,'#b1675a',[-19,-13,-17,-13]);
         shape(ctx, '#9cac85', [-26, -9, -19, -10, -13, -3, -15, 4, -30, 4, -30, -4], INK);
+        line(ctx,'#f9e1bc',[-26,-8,-21,-4,-18,-9]);
+        line(ctx,'#526351',[-26,-4,-25,0,-18,0]);
         break;
       case 'shoe':
         oval(ctx, 0, 5, 13, 3, '#b59980');
@@ -249,6 +306,16 @@ function cellarRoom(ctx: Ctx, { room, index }: Scene) {
       line(ctx, '#60646a', [x + 6, y + 2, x + 18 + chip, y + 2]);
     }
   }
+  // A rust tide mark continues across the brickwork. Mineral deposits
+  // follow mortar joints and leave a scale to compare against the gauge.
+  for (let x = 0; x < WIDTH; x += 2) {
+    const y = 44 + Math.round(noise(x >> 2, 14) * 3);
+    const length = Math.floor(noise(x, 32) ** 4 * 39 + 2);
+    ctx.fillStyle = '#2726337d';
+    ctx.fillRect(x, y, 2, length);
+    ctx.fillStyle = x % 6 ? '#b0704d' : '#c08e5f';
+    ctx.fillRect(x, y, 2, 1 + Math.round(noise(x, 21)*2));
+  }
   for (const [color, width] of [['#111923', 16], ['#4c4f53', 11], ['#747270', 2]] as const) {
     line(ctx, color, [3, 79, 27, 61, 27, 25, 35, 16, 233, 16, 245, 26, 245, 70], width);
     line(ctx, color, [45, 98, 64, 87, 203, 87, 218, 77, 218, 38, 227, 31, 307, 31], width);
@@ -258,6 +325,32 @@ function cellarRoom(ctx: Ctx, { room, index }: Scene) {
     line(ctx, '#272c34', [x, y - 7, x, y + 7], 5);
     line(ctx, '#ac7b63', [x - 1, y - 6, x - 1, y + 6]);
   }
+  // Emergency light and cage, cast iron retaining rings and a depth staff.
+  for (const x of [37, 197, 264]) {
+    const y = x === 264 ? 31 : 16;
+    ctx.fillStyle = '#222735';
+    ctx.fillRect(x - 4, y - 9, 8, 18);
+    ctx.fillStyle = '#8a6957';
+    ctx.fillRect(x - 3, y - 8, 2, 16);
+    for (const r of [-6, 6]) oval(ctx, x + 1, y + r, 1.5, 1.5, '#acc4bf');
+  }
+  ctx.fillStyle = '#262431';
+  ctx.fillRect(51, 35, 10, 64);
+  ctx.fillStyle = '#d7b781';
+  ctx.fillRect(52, 36, 7, 63);
+  for (let y = 37; y < 99; y+=3) {
+    ctx.fillStyle = y % 2 ? '#763d34' : '#352932';
+    ctx.fillRect(52, y, (y - 37) % 12 ? 3 : 6, 2);
+  }
+  ctx.fillStyle = '#161e2d';
+  ctx.fillRect(102, 27, 38, 19);
+  inscription(ctx, '79', 121, 42, '#e1c49b', 16);
+  line(ctx, '#c6b393', [103,45,103,28,139,28,139,45,103,45]);
+  for (const x of [113, 127]) line(ctx,'#1c2730',[x,0,x,14],3);
+  shape(ctx, '#212633', [96,18,104,10,135,10,143,18,141,21,98,21], '#121522');
+  line(ctx,'#8e9da2',[97,17,142,17]);
+  line(ctx,'#e4f6cc',[100,21,139,21],3);
+  for (let x=103;x<139;x+=9) line(ctx, '#27343a', [x,19,x,23]);
   shape(ctx, '#15232c', [0, 99, 56, 102, 116, 99, 181, 103, 240, 98, 320, 100, 320, 180, 0, 180]);
   line(ctx, '#5c686d', [0, 98, 54, 101, 113, 98, 184, 102, 239, 97, 320, 99]);
   speckle(ctx, 30, '#9b877c4a', 2600, 4, 98);
@@ -275,12 +368,42 @@ function cellarRoom(ctx: Ctx, { room, index }: Scene) {
         for (let j = -28; j < 19; j += 11) oval(ctx, side * 17, j, 1.5, 1.5, '#bec0a9', '#30363c');
       }
       line(ctx, '#787e7a', [-19, 22, 19, 22], 2);
-    } else if (spot.icon === 'meter' || spot.icon === 'valve') {
+      for (let i=0;i<4;i++) line(ctx, '#566368', [-12,-19+i*3,11,-19+i*3]);
+      line(ctx, '#93654d', [-14,0,14,0],4);
+      line(ctx, '#f2ce88', [-3,0,-3,-5,2,-6,4,-4,4,0],2);
+      shape(ctx,'#d99d57',[-5,0,6,0,5,9,-4,9],'#622e2a');
+      line(ctx,'#472e29',[0,3,0,6],2);
+    } else if (spot.id === 'mr_meter3') {
+      // The second room contains a silt ledge, not another meter.
+      shape(ctx, '#514f47', [-24, -2, 19, -6, 25, -1, 21, 8, 11, 9, 8, 14, -15, 11, -21, 8], '#16191e');
+      shape(ctx, '#938574', [-24,-2, 18,-7, 25,-1, 16,2, -15,4], '#2b3234');
+      line(ctx, '#c7bea8', [-20,-2, -14,-5, -8,-4, -4,-7, 0,-4, 9,-6]);
+      for (let i=0;i<3;i++) {
+        const px = -8 + i*6;
+        shape(ctx, '#f3e7c7', [px,-4, px+3,-5, px+4,-2, px+2,0, px,-1], '#4c4a43');
+      }
+      line(ctx, '#bebdb5', [15, 3, 16,-12, 19,-14, 23,-12], 2);
+    } else if (spot.icon === 'valve') {
+      line(ctx, '#28292c', [0,-32,0,28], 12);
+      line(ctx, '#817367', [-3,-31,-3,25], 2);
+      oval(ctx, 0, -4, 16, 15, '#382b2d', '#16151b');
+      oval(ctx, 0, -5, 15, 14, '#974b3f', '#db986d');
+      oval(ctx, 0, -5, 11, 10, '#192026', '#421d1c');
+      for (let i=0;i<5;i++) {
+        const a=i*Math.PI*2/5;
+        line(ctx, '#b4624c', [0,-5,Math.round(11*Math.cos(a)),Math.round(11*Math.sin(a))-5], 3);
+      }
+      oval(ctx, 0,-5, 6,5,'#86807a','#15141b');
+      for (let i=0;i<4;i++) line(ctx, '#15141b', [-6,-7+i, 4,-6+i, 6,0, 4+i,6+i]);
+      ctx.fillStyle='#ffcb59';
+      ctx.fillRect(4,2,3,2);
+      ctx.fillRect(6,7,3,2);
+    } else if (spot.icon === 'meter') {
       line(ctx, '#2b292e', [0, -31, 0, 23], 10);
       line(ctx, '#7c7771', [-2, -30, -2, 21], 3);
       oval(ctx, 0, -3, 14, 13, '#7b573c', '#1b1820');
       oval(ctx, 0, -4, 11, 10, '#c9aa66', '#594132');
-      oval(ctx, 0, -4, 8, 7, spot.icon === 'valve' ? '#713a34' : '#dfcf9d', '#6c5041');
+      oval(ctx, 0, -4, 8, 7, '#dfcf9d', '#6c5041');
       for (let j = 0; j < 8; j++) {
         const a = j * Math.PI / 4;
         line(ctx, '#674a3e', [Math.cos(a) * 6, Math.sin(a) * 5 - 4, Math.cos(a) * 8, Math.sin(a) * 7 - 4]);
@@ -290,6 +413,36 @@ function cellarRoom(ctx: Ctx, { room, index }: Scene) {
       shape(ctx, '#2f2a29', [-15, 7, 15, 7, 17, 15, -17, 15], '#9a7652');
     }
   });
+}
+
+// Static light shafts live in the room. Specular fragments on the water
+// stay aligned to their source while the player turns the torch.
+function pumpHouseLight(ctx: Ctx, time: number, reveal: number, grate: boolean) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.globalAlpha = (1 - reveal * .86) * (.93 + .07 * Math.cos(time * 2.3));
+  shape(ctx, '#72989822', [99,21,140,21,187,115,41,115]);
+  shape(ctx, '#b1dbb919', [105,21,115,21,102,115,69,115]);
+  const pool = ctx.createRadialGradient(120,22,2,120,22,78);
+  pool.addColorStop(0,'#e4ffba97');
+  pool.addColorStop(.32,'#89dacf35');
+  pool.addColorStop(1,'#538ca600');
+  ctx.fillStyle = pool;
+  ctx.fillRect(38,0,160,103);
+  line(ctx,'#ffffd3',[101,21,138,21],2);
+  for (const x of [120, grate ? 232 : 275]) {
+    for (let i=0;i<26;i++) {
+      const px = x + Math.round((noise(x,i)-.5)*(12+i*1.6)+Math.sin(i+time*2)*4);
+      const py = 104 + Math.round(i*2.7 + Math.sin(i*3+time)*1.3);
+      ctx.fillStyle = i%4===0 ? '#a4e2eb50' : '#6e9aaa2a';
+      ctx.fillRect(px-3,py,3+(i%7),1);
+    }
+  }
+  if (!grate) {
+    line(ctx, '#f7be6955', [261,103,289,103], 2);
+    line(ctx, '#7397986c', [261,99,261,64,266,56]);
+  }
+  ctx.restore();
 }
 
 function water(ctx: Ctx, time: number, player: Point, gait: number) {
@@ -325,8 +478,75 @@ function water(ctx: Ctx, time: number, player: Point, gait: number) {
   ctx.globalAlpha = 1;
 }
 
+// Cut to a front elevation at B-301. The delivery slot stays aligned to the
+// authored interaction point, including the tin and return slip animation.
+function bulkhead(ctx: Ctx, slot: FableHotspot) {
+  const [ink,shade,steel,glint] = OLIVE;
+  const {x,y} = center(slot);
+  ctx.fillStyle = '#465d51';
+  ctx.fillRect(0,0,WIDTH,HEIGHT);
+  for (let row=0; row<10; row++) {
+    for(let j=-(row%2)*19;j<320;j+=39) {
+      const top=row*12;
+      ctx.fillStyle=noise(row,j)>.7?'#59645e':'#425449';
+      ctx.fillRect(j,top,38,11);
+      line(ctx,shade,[j,top,j+37,top]);
+    }
+  }
+  speckle(ctx,52,'#061009bb',2750,0,119);
+  for(const w of [11,7,1]) {
+    line(ctx,w===11?ink:w===7?steel:glint,[0,14,78,14,89,25,89,114],w);
+    line(ctx,w===11?ink:w===7?steel:glint,[319,22,286,22,279,31,279,119],w);
+  }
+  ctx.fillStyle=shade;
+  ctx.fillRect(0,119,320,61);
+  for (let i=-3;i<=4;i++) line(ctx, '#486055',[x+i*41,120,x+i*68,180]);
+  for (const fy of [119,132,151,179]) line(ctx,'#52695b',[0,fy,320,fy]);
+  shape(ctx,ink,[144,119,252,119,284,133,156,135]);
+  ctx.fillStyle=ink;
+  ctx.fillRect(141,5,114,115);
+  ctx.fillStyle=steel;
+  ctx.fillRect(145,8,105,110);
+  ctx.fillStyle='#30413a';
+  ctx.fillRect(151,12,93,106);
+  line(ctx,glint,[145,119,145,8,249,8]);
+  line(ctx,ink,[151,118,151,13,243,13,243,118],2);
+  for(const nx of [148,247]) for(let py=16;py<117;py+=14) {
+    oval(ctx,nx,py,1.8,1.8,ink);
+    ctx.fillStyle=glint;ctx.fillRect(nx-1,py-1,1,1);
+  }
+  for(const hy of [26,93]) {
+    ctx.fillStyle=ink;ctx.fillRect(236,hy,18,10);
+    line(ctx,steel,[237,hy+2,253,hy+2]);
+    line(ctx,glint,[243,hy+1,243,hy+8],2);
+  }
+  ctx.fillStyle=ink;ctx.fillRect(x-25,24,50,21);
+  inscription(ctx,'B-301',x,39,glint,13);
+  for(const py of [25,44]) line(ctx,steel,[x-24,py,x+24,py]);
+  shape(ctx,ink,[139,53,211,53,217,58,217,65,139,65]);
+  line(ctx,steel,[140,54,213,54,216,57],2);
+  for (const nx of [157,209]) {
+    oval(ctx,nx,59,4,4,steel,ink);
+    line(ctx,glint,[nx-3,58,nx-1,56,nx+1,56],1.5);
+  }
+  for (const nx of [169,181]) line(ctx,steel,[nx,51,nx,67],4);
+  // Pencil tally on worn plaster.
+  for(let n=0;n<6;n++) for(let i=0;i<4;i++) {
+    const px=36+(n%3)*13+i*2.7, py=64+Math.floor(n/3)*12;
+    line(ctx,steel,[px,py,px-1,py+7+noise(i,n)*2]);
+  }
+  shape(ctx,steel,[x-29,y-4,x+28,y-4,x+30,y+10,x+26,y+12,x-26,y+12,x-30,y+9],ink);
+  line(ctx,glint,[x-28,y-3,x+27,y-3]);
+  ctx.fillStyle=ink;ctx.fillRect(x-20,y+2,40,6);
+  line(ctx,glint,[x-19,y+8,x+19,y+8]);
+  for(const side of [-1,1]) oval(ctx,x+25*side,y+4,2,2,glint,shade);
+  line(ctx,glint,[x-40,117,x+38,117]);
+  shape(ctx,'#cae5bb2a',[x-40,118,x+38,118,x+77,165,x-66,165]);
+}
+
 function corridor(ctx: Ctx, scene: Scene, camera: number) {
   const [black, dark, mid, pale] = OLIVE;
+  if (scene.index) return bulkhead(ctx, scene.room.hotspots[0]);
   const vanishing = 290 - camera * 0.25;
   ctx.fillStyle = black;
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
@@ -353,38 +573,46 @@ function corridor(ctx: Ctx, scene: Scene, camera: number) {
   }
   const doorNumbers = scene.room.nameEn.match(/B-\d+/g) ?? [];
   const firstDoor = Number(doorNumbers[0]?.slice(2));
-  if (scene.index === 0 && Number.isFinite(firstDoor)) {
-    [45, 127, 212].forEach((x, i) => inscription(ctx, `B-${firstDoor + i}`, x - camera, 49 + i * 4, pale, 7));
+  // Brass service tags sit on the jamb, below its diagonal top edge.
+  for (const [i,x] of [45,127].entries()) {
+    const px=x-camera;
+    ctx.fillStyle=mid;
+    ctx.fillRect(px-13,52+i*3,26,10);
+    inscription(ctx, 'B-'+(firstDoor+i), px, 60+i*3, black, 7);
+    line(ctx, mid, [px+10,84-i*5,px+10,91-i*5],2);
+    line(ctx, pale, [px+7,85-i*5,px+10,85-i*5]);
   }
   for (const spot of scene.room.hotspots) prop(ctx, spot, (_x, y) => {
     ctx.translate(-camera, 0);
-    if (spot.icon === 'slot' || spot.icon === 'door') {
+    if (spot.icon === 'door') {
       const foot = 111 - y;
-      const sealed = spot.icon === 'slot';
-      arch(ctx, 0, foot, sealed ? 76 : 39, sealed ? 85 : 65, mid, pale);
-      arch(ctx, 0, foot, sealed ? 67 : 31, sealed ? 78 : 58, black, dark);
-      line(ctx, dark, [-27, foot - 5, 27, foot - 5], 2);
-      if (sealed) {
-        inscription(ctx, doorNumbers[0] ?? '', 0, -21, pale, 10);
-        shape(ctx, mid, [-28, -9, 26, -9, 31, -6, 31, -2, -30, -2, -31, -5], pale);
-        for (const side of [-1, 1]) {
-          line(ctx, pale, [side * 25, -11, side * 28, -8, side * 26, -4, side * 30, 0]);
-          line(ctx, mid, [side * 27, -11, side * 31, -14]);
-        }
-        shape(ctx, mid, [-14, 1, 14, 1, 16, 4, 13, 10, -13, 10, -16, 5], pale);
-        line(ctx, black, [-11, 6, 11, 6], 2);
-        for (const x of [-12, 12]) oval(ctx, x, 3, 1, 1, black);
-      }
+      arch(ctx, 0, foot, 39, 65, mid, pale);
+      arch(ctx, 0, foot, 31, 58, black, dark);
+      inscription(ctx, doorNumbers[doorNumbers.length - 1] ?? '', 0, foot - 36, pale, 8);
+      line(ctx, pale, [-8, foot - 24, 8, foot - 24]);
+      line(ctx, mid, [-14,foot-1,15,foot-1],2);
     } else {
-      shape(ctx, mid, [-15, 10, 12, 8, 16, 12, 13, 16, -14, 17, -17, 14], black);
-      shape(ctx, pale, [-12, 5, 10, 3, 13, 7, 10, 11, -13, 12, -15, 9], black);
-      line(ctx, dark, [-10, 7, 8, 6]);
+      // Carbon copies and torn perforations instead of a second tin.
+      for (let i=0;i<5;i++) {
+        const j=(i%2)*2, h=16-i*3;
+        shape(ctx, mid, [-16+j,h, -11+j,h-5, 15+j,h-6, 12+j,h-1],black);
+        line(ctx,pale,[-15+j,h,12+j,h-1]);
+      }
+      shape(ctx,pale,[-14,4,-9,-2,15,-3,10,3],mid);
+      line(ctx,black,[-6,1,-1,0,2,1,7,-1]);
     }
   });
-  for (const x of [63, 148, 225]) {
-    const px = x - camera;
-    const y = 13 + x * 0.12;
-    shape(ctx, pale, [px - 23, y - 3, px + 18, y + 2, px + 13, y + 4, px - 25, y]);
+  // Only the lamp at the near end is still connected.
+  for (const x of [63,148,225]) {
+    const px = x - camera, y = 13 + x*.12;
+    shape(ctx, black, [px-24,y-5, px+18,y, px+14,y+3, px-25,y-1],mid);
+    if (x===63) {
+      line(ctx,pale,[px-22,y-1,px+13,y+3],2);
+      shape(ctx,'#b3ddbb26',[px-22,y,px+13,y+3,px+68,132,px-65,142]);
+    } else {
+      line(ctx,mid,[px+12,y+2,px-17,y+6]);
+      line(ctx,dark,[px-17,y+5,px-18,y+8],2);
+    }
   }
 }
 
@@ -550,7 +778,38 @@ function goldenSpores(ctx: Ctx, time: number) {
   ctx.globalAlpha = 1;
 }
 
-function character(ctx: Ctx, style: FableVisualStyle, x: number, y: number, facing: Point, gait: number, time: number) {
+// The tin is the sole red object in the courier's four-tone world. Keep its
+// silhouette intact between the walk cycle and the exchange at the hatch.
+function tin(ctx: Ctx, x: number, y: number) {
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y));
+  shape(ctx, '#c43238', [-3, -4, 4, -4, 5, -2, 4, 4, -3, 4, -4, 2, -4, -2]);
+  line(ctx, OLIVE[3], [-2, -1, -2, -2, -1, -1, 1, -1, 2, -2, 2, 0, 1, 1, -1, 1, -2, 0]);
+  ctx.restore();
+}
+
+function slotExchange(ctx: Ctx, player: Point, spot: FableHotspot, elapsed: number, facing: Point) {
+  const { x, y } = center(spot);
+  const lip = y + 7;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, lip, WIDTH, HEIGHT - lip);
+  ctx.clip();
+  if (elapsed < .66) {
+    const t = clamp(elapsed / .49, 0, 1);
+    const hand = player.x + (facing.x < 0 ? -7 : 7);
+    tin(ctx, hand + (x - hand) * t, (player.y - 12) * (1 - t) + lip * t - Math.max(0, elapsed - .49) * 32);
+  } else if (elapsed > .92) {
+    const fall = clamp((elapsed - .92) / .4, 0, 1);
+    ctx.translate(x, lip + Math.round(12 * fall) - 6);
+    shape(ctx, OLIVE[3], [-7, -5, 5, -5, 8, 2, 6, 5, -5, 5], OLIVE[0]);
+    line(ctx, OLIVE[2], [-6, -3, 5, -3, 7, 3]);
+    line(ctx, OLIVE[1], [-3, 0, 2, 0, 1, 2, 5, 1]);
+  }
+  ctx.restore();
+}
+
+function character(ctx: Ctx, style: FableVisualStyle, x: number, y: number, facing: Point, gait: number, time: number, carryingTin: boolean) {
   const step = Math.floor(gait / 5) % 4;
   const stride = [0, 2, 0, -2][step];
   const bob = step % 2;
@@ -590,10 +849,14 @@ function character(ctx: Ctx, style: FableVisualStyle, x: number, y: number, faci
     line(ctx, hair, [-4, -23, 0, -22, 4, -24], 2);
   }
   if (cellar) {
-    shape(ctx, '#a9a08b', [3, -14, 9, -15, 12, -17, 15, -17, 15, -13, 10, -12, 4, -11], ink);
-  } else if (faith) {
-    shape(ctx, '#c43238', [4, -16, 11, -16, 12, -14, 11, -8, 4, -8, 3, -10, 3, -14]);
-    line(ctx, OLIVE[3], [5, -13, 5, -14, 6, -13, 8, -13, 9, -14, 9, -12, 8, -11, 6, -11, 5, -12]);
+    line(ctx, '#e4c078', [-6,-10,-6,-6,-4,-6]);
+    oval(ctx,-6,-11,1.5,1.5,'#b77754','#ffdf81');
+    ctx.translate(3,-13);
+    ctx.rotate(Math.atan2(facing.y, Math.abs(facing.x)));
+    shape(ctx, '#a9a08b', [0,-1,6,-2,9,-4,12,-4,12,1,7,1,1,2], ink);
+    line(ctx, '#ffeec5', [12,-3,12,0],2);
+  } else if (faith && carryingTin) {
+    tin(ctx, 7, -12);
   }
   ctx.restore();
 }
@@ -622,7 +885,7 @@ function getLight(scene: Scene, player: Point, aim: Point, time: number, camera:
     case 'corpse_flashlight': {
       const contact = noise(Math.floor(time * 12), 82);
       return { origin: { x: player.x, y: player.y - 13 }, direction: aim, range: 150, cone: 0.79,
-        ambient: 0.075, strength: (1 - reveal) * (contact < .065 ? .59 : .84 + contact * .17),
+        ambient: .32 - reveal*.24, strength: (1 - reveal) * (contact < .065 ? .55 : .74 + contact * .13),
         tint: [1.0, 0.94, 0.79], walls: CELLAR_WALLS };
     }
     case 'omori_pastel': {
@@ -633,8 +896,8 @@ function getLight(scene: Scene, player: Point, aim: Point, time: number, camera:
     }
     case 'faith_corridor': {
       const flicker = Math.floor(time * 8);
-      return { origin: { x: 102 + (flicker % 32) * 4 - camera, y: 26 }, direction: { x: 0.16, y: 0.987 },
-        range: 158, cone: 0.77, ambient: 0.52, strength: noise(flicker, 2) < 0.15 ? 0.14 : 0.48,
+      return { origin: { x: scene.index ? 168 : 55 - camera, y: 19 }, direction: { x: 0.16, y: 0.987 },
+        range: 161, cone: 0.81, ambient: scene.index ? .65 : .49, strength: noise(flicker, 2) < 0.06 ? .26 : .48,
         tint: [0.94, 1, 0.96], walls: NO_WALLS };
     }
     case 'middens_bloom':
@@ -765,7 +1028,7 @@ function corridorAtmosphere(ctx: Ctx, game: Session, time: number, camera: numbe
     }
   }
   const beat = Math.floor(time * 10);
-  const phase = beat % 60;
+  const phase = (beat+23) % 87;
   if (phase < 9) {
     const y = 22 + phase * 8;
     for (let i = 0; i < 3; i++) {
@@ -793,6 +1056,7 @@ function cellarSignals(ctx: Ctx, scene: Scene, player: Point, aim: Point, time: 
       line(ctx, '#77817e', [10, 0, 18, -9], 2);
       const badge = spot.examineEn.match(/\d{3}-\d{2}/)?.[0] ?? '';
       ctx.globalAlpha = (0.33 + reveal * 0.67) * flicker;
+      if (!badge) return;
       const badgeY = Math.max(121, Math.min(158, player.y + 11)) - y;
       oval(ctx, 7, badgeY - 2, 20, 6, '#327b7488');
       inscription(ctx, badge, 7, badgeY, '#a9e6c4', 9);
@@ -800,8 +1064,20 @@ function cellarSignals(ctx: Ctx, scene: Scene, player: Point, aim: Point, time: 
       ctx.fillRect(-16 + Math.round(Math.sin(time * 4) * 5), badgeY - 4, 43, 1);
       ctx.globalAlpha = 1;
     } else if (spot.icon === 'meter' || spot.icon === 'valve') {
+      const dx = x - player.x;
+      const dy = y - player.y + 13;
+      const dot = (dx * aim.x + dy * aim.y) / (Math.hypot(dx, dy) || 1);
+      const glint = Math.max(0, Math.cos(time * 3.5 + x)) ** 9;
+      ctx.globalAlpha = (dot > 0.72 ? .85 : .22) * glint;
+      const gx = spot.icon === 'valve' ? -9 : 5;
+      const gy = spot.id === 'mr_meter3' ? -3 : -12;
+      ctx.fillStyle = '#ffe5ae';
+      ctx.fillRect(gx-2,gy,5,1);
+      ctx.fillRect(gx,gy-2,1,5);
+      ctx.globalAlpha = 1;
       const month = spot.examineZh.match(/(\d+) 月 (\d+) 日/);
       const value = month ? `${month[1]}-${month[2]}` : spot.examineEn.match(/\d+\s*\/\s*\d+|\d{4}/)?.[0].replace(/\s/g, '') ?? '';
+      if (!value) return;
       ctx.globalAlpha = flicker * (1 - reveal * 0.9);
       oval(ctx, 0, 10, 16, 3, '#79623b6b');
       inscription(ctx, value, 0, 14, '#ead191', 8);
@@ -818,6 +1094,7 @@ interface WalkTarget {
 function newSession() {
   return {
     roomIndex: 0,
+    elapsed: 0,
     player: { x: 40, y: 142 },
     facing: { x: 1, y: 0 } as Point,
     gait: 0,
@@ -830,6 +1107,11 @@ function newSession() {
     completed: false,
     transition: null as { started: number; switched: boolean } | null,
     revealedAt: 0,
+    lastStep: 0,
+    taps: 0,
+    tappedAt: 0,
+    slipPlayed: false,
+    nextTick: 0,
     trail: [] as Footprint[],
     lastPrint: 0,
   };
@@ -839,7 +1121,7 @@ type Session = ReturnType<typeof newSession>;
 
 function floorLine(scene: Scene) {
   if (scene.style === 'omori_pastel' && scene.index === 2) return 124;
-  if (scene.style === 'faith_corridor') return 110;
+  if (scene.style === 'faith_corridor') return scene.index ? 123 : 110;
   return 106;
 }
 
@@ -849,6 +1131,13 @@ function walkPoint(scene: Scene, point: Point): Point {
 
 function approach(scene: Scene, spot: FableHotspot) {
   const point = center(spot);
+  if (scene.style === 'corpse_flashlight' && !spot.advancesRoom) {
+    return walkPoint(scene, { x: point.x - 31, y: Math.max(119, point.y + 26) });
+  }
+  if (spot.icon === 'biscuits' || spot.icon === 'shoe' || spot.icon === 'frame' || spot.icon === 'coat') {
+    return walkPoint(scene, { x: point.x - 22, y: point.y + 22 });
+  }
+  if (spot.icon === 'slot') return walkPoint(scene, { x: point.x - 17, y: point.y + 42 });
   return walkPoint(scene, { x: point.x, y: point.y + spot.h * HEIGHT * 0.45 });
 }
 
@@ -859,6 +1148,9 @@ function cameraOffset(scene: Scene, player: Point) {
 function spotAt(scene: Scene, point: Point) {
   return scene.room.hotspots.find(spot => {
     const p = center(spot);
+    if (spot.icon === 'kettle' && Math.abs(p.x - point.x) <= 35 && Math.abs(p.y - point.y) < 27) return true;
+    if (spot.icon === 'slot' && Math.abs(p.x - point.x) < 50 && point.y > 9 && point.y < 120) return true;
+    if (spot.icon === 'door' && Math.abs(p.x - point.x) < 20 && point.y > 45 && point.y < 114) return true;
     return Math.abs(p.x - point.x) <= spot.w * WIDTH / 2 + 3 &&
       point.y >= p.y - spot.h * HEIGHT / 2 - 5 &&
       point.y <= p.y + spot.h * HEIGHT / 2 + 9;
@@ -889,6 +1181,17 @@ function drawMarkers(ctx: Ctx, scene: Scene, game: Session, time: number, camera
     shape(ctx, selected ? color : dark, [x, y - 4, x + 4, y, x, y + 4, x - 4, y],
       selected ? dark : color);
     if (selected) {
+      // A paired lintel is reserved for passageways. The lock drops once the gauges are checked.
+      if (locked) {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = dark;
+        ctx.fillRect(x - 4, y - 2, 9, 6);
+        line(ctx, color, [x - 2, y - 2, x - 2, y - 5, x + 2, y - 5, x + 2, y - 2]);
+        ctx.fillStyle = color;
+        ctx.fillRect(x - 3, y - 1, 7, 4);
+      } else if (spot.advancesRoom) {
+        line(ctx, color, [x - 5, y - 3, x, y - 8, x + 5, y - 3]);
+      }
       ctx.fillStyle = dark;
       ctx.fillRect(x, y, 1, 1);
     }
@@ -931,11 +1234,16 @@ function createRenderer(output: Ctx) {
     albedo.drawImage(background.canvas, 0, 0);
     if (cellar) water(albedo, time, player, game.gait);
     if (bloom) bloomProps(albedo, scene, time, reveal, game.trail);
-    const dx = pointer ? pointer.x - player.x : 0;
-    const dy = pointer ? pointer.y - (player.y - 13) : 0;
+    const subject = cellar && game.dialogue && game.dialogue !== 'entry' ? game.dialogue : null;
+    const target = subject ? center(subject) : pointer;
+    const dx = target ? target.x - player.x : 0;
+    const dy = target ? target.y - (player.y - 13) : 0;
     const length = Math.hypot(dx, dy);
     const aim = length > 3 ? { x: dx / length, y: dy / length } : facing;
-    character(albedo, scene.style, player.x - camera, player.y, cellar ? aim : facing, game.gait, time);
+    const exchange = faith && game.dialogue && game.dialogue !== 'entry' && game.dialogue.icon === 'slot'
+      ? game.dialogue : null;
+    character(albedo, scene.style, player.x - camera, player.y, cellar ? aim : facing, game.gait, time, !exchange);
+    if (exchange) slotExchange(albedo, player, exchange, time - game.revealedAt, facing);
 
     const light = getLight(scene, player, aim, time, camera, reveal);
     updateLightmap(lightmap, radiance, lightImage, light);
@@ -947,9 +1255,22 @@ function createRenderer(output: Ctx) {
     output.drawImage(albedo.canvas, 0, 0);
     output.filter = 'none';
     if (paper || cellar) dustInBeam(output, light, time, cellar);
-    if (faith) corridorAtmosphere(output, game, time, camera);
+    if (faith) {
+      corridorAtmosphere(output, game, time, camera);
+      if (game.taps && time - game.tappedAt < .14) {
+        const x = 275 - camera;
+        line(output, OLIVE[3], [x-8,86,x+8,86]);
+        const fall = Math.round((time-game.tappedAt)*76);
+        output.fillStyle=OLIVE[2];
+        output.fillRect(x-9+game.taps,91+fall,2,1);
+        output.fillRect(x+4,96+fall,1,1);
+      }
+    }
     if (bloom) goldenSpores(output, time);
-    if (cellar) cellarSignals(output, scene, player, aim, time, reveal);
+    if (cellar) {
+      pumpHouseLight(output, time, reveal, !!scene.index);
+      cellarSignals(output, scene, player, aim, time, reveal);
+    }
     if (paper && scene.index === 2 && reveal) {
       const y = Math.round(14 + reveal * 15);
       shape(output, '#ebe4c0', [80, 4, 240, 4, 235, y + 7, 85, y + 7], '#394638');
@@ -1002,7 +1323,7 @@ export function AllegoryRpgEngine(props: AllegoryRpgProps) {
   return <AllegoryRpgSession key={props.fableId} {...props} />;
 }
 
-function AllegoryRpgSession({ fableId, lang, onComplete, onExit }: AllegoryRpgProps) {
+function AllegoryRpgSession({ fableId, lang, onComplete, onExit, isActive = true }: AllegoryRpgProps) {
   const fable = getFable(fableId);
   const stamp = localized(lang, fable.finaleStampEn, fable.finaleStampZh);
   const [game] = useState(newSession);
@@ -1022,12 +1343,13 @@ function AllegoryRpgSession({ fableId, lang, onComplete, onExit }: AllegoryRpgPr
     if (dialogue !== 'entry' && dialogue.triggersFinale) {
       game.finale = true;
     } else if (dialogue !== 'entry' && dialogue.advancesRoom && game.roomIndex + 1 < fable.rooms.length) {
-      game.transition = { started: performance.now() / 1000, switched: false };
+      game.transition = { started: game.elapsed, switched: false };
     }
     setView(prev => ({ ...prev, dialogue: null, finale: game.finale }));
   }
 
   useEffect(() => {
+    if (!isActive) return;
     if (!document.activeElement?.closest(EDITABLE)) {
       rootRef.current?.focus({ preventScroll: true });
     }
@@ -1036,25 +1358,29 @@ function AllegoryRpgSession({ fableId, lang, onComplete, onExit }: AllegoryRpgPr
       pointerRef.current = null;
     };
     window.addEventListener('blur', clearKeys);
-    return () => window.removeEventListener('blur', clearKeys);
-  }, [game]);
+    return () => {
+      clearKeys();
+      window.removeEventListener('blur', clearKeys);
+    };
+  }, [game, isActive]);
 
   useEffect(() => {
-    if (view.finale) finishRef.current?.focus({ preventScroll: true });
-  }, [view.finale]);
+    if (isActive && view.finale) finishRef.current?.focus({ preventScroll: true });
+  }, [isActive, view.finale]);
 
   useEffect(() => {
     const context = canvasRef.current?.getContext('2d', { alpha: false });
-    if (!context || view.finale) return;
+    if (!context || view.finale || !isActive) return;
     context.imageSmoothingEnabled = false;
     const render = createRenderer(context);
     let previous: number | undefined;
     let frame = requestAnimationFrame(tick);
 
     function tick(now: number) {
-      const time = now / 1000;
-      const dt = previous === undefined ? 0 : Math.min(time - previous, 0.05);
-      previous = time;
+      const dt = previous === undefined ? 0 : Math.min((now - previous) / 1000, 0.05);
+      previous = now;
+      game.elapsed += dt;
+      const time = game.elapsed;
 
       if (game.transition) {
         const elapsed = time - game.transition.started;
@@ -1068,6 +1394,7 @@ function AllegoryRpgSession({ fableId, lang, onComplete, onExit }: AllegoryRpgPr
           game.revealedAt = 0;
           game.trail = [];
           game.lastPrint = 0;
+          game.taps = 0;
           game.dialogue = 'entry';
           setView(prev => ({ ...prev, roomIndex: game.roomIndex, dialogue: 'entry' }));
         }
@@ -1080,6 +1407,24 @@ function AllegoryRpgSession({ fableId, lang, onComplete, onExit }: AllegoryRpgPr
         if (spot) inspectHotspot(currentScene, spot, time);
       }
 
+      if (game.taps > 0 && game.taps < 4 && time - game.tappedAt > .195) {
+        game.taps++;
+        game.tappedAt = time;
+        soundEngine.playReelCue('tap');
+      }
+      if (!game.slipPlayed && game.dialogue && game.dialogue !== 'entry' &&
+          game.dialogue.icon === 'slot' && time - game.revealedAt >= .92) {
+        game.slipPlayed = true;
+        soundEngine.playReelCue('slip');
+      }
+      if (currentScene.room.id === 'morning_hallway' && time > game.nextTick) {
+        game.nextTick = time + 1.38;
+        soundEngine.playReelCue('tick');
+      }
+      if (game.gait && !game.dialogue && time - game.lastStep > .38) {
+        game.lastStep = time;
+        soundEngine.playReelCue('step');
+      }
       const pointer = pointerRef.current;
       game.pointer = pointer && { x: pointer.x + cameraOffset(currentScene, game.player), y: pointer.y };
       render(currentScene, game, time);
@@ -1087,7 +1432,7 @@ function AllegoryRpgSession({ fableId, lang, onComplete, onExit }: AllegoryRpgPr
     }
 
     return () => cancelAnimationFrame(frame);
-  }, [fable, game, stamp, view.finale]);
+  }, [fable, game, stamp, isActive, view.finale]);
 
   function inspectHotspot(currentScene: Scene, spot: FableHotspot, time: number) {
     const outstanding = (spot.advancesRoom || spot.triggersFinale) && meterOutstanding(currentScene, game);
@@ -1098,6 +1443,13 @@ function AllegoryRpgSession({ fableId, lang, onComplete, onExit }: AllegoryRpgPr
     game.keys.clear();
     game.target = null;
     game.gait = 0;
+    if (spot.id === 'art_next') {
+      game.taps = 1;
+      game.tappedAt = time;
+      soundEngine.playReelCue('tap');
+    } else if (spot.icon === 'door' || spot.icon === 'cistern') soundEngine.playReelCue('hatch');
+    else if (spot.id === 'art_biscuits') soundEngine.playReelCue('paper');
+    else if (spot.icon === 'meter' || spot.icon === 'valve') soundEngine.playReelCue('tin');
     game.inspected.add(spot.id);
     game.dialogue = spot;
     if (spot.triggersFinale) game.revealedAt = time;
@@ -1105,7 +1457,7 @@ function AllegoryRpgSession({ fableId, lang, onComplete, onExit }: AllegoryRpgPr
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing ||
+    if (!isActive || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing ||
         !rootRef.current?.contains(document.activeElement) ||
         (event.target instanceof Element && event.target.closest(EDITABLE))) return;
     const key = event.key.toLowerCase();
@@ -1143,7 +1495,17 @@ function AllegoryRpgSession({ fableId, lang, onComplete, onExit }: AllegoryRpgPr
         range = gap;
       }
     }
-    if (closest) inspectHotspot(scene, closest, performance.now() / 1000);
+    if (closest) inspectHotspot(scene, closest, game.elapsed);
+    else {
+      // The sprite is drawn from its shoes. Stand beside a clue or face it
+      // from one step away and the same interaction should still work.
+      const close = scene.room.hotspots.find(s => {
+        const p = center(s);
+        return Math.abs(p.x - game.player.x) <= Math.max(19, s.w * WIDTH / 2)
+          && Math.abs(p.y - game.player.y + 18) < Math.max(24, s.h * HEIGHT / 2);
+      });
+      if (close) inspectHotspot(scene, close, game.elapsed);
+    }
   }
 
   function canvasPoint(event: PointerEvent<HTMLCanvasElement>): Point {
@@ -1156,7 +1518,7 @@ function AllegoryRpgSession({ fableId, lang, onComplete, onExit }: AllegoryRpgPr
   }
 
   function handleCanvasPress(event: PointerEvent<HTMLCanvasElement>) {
-    if (!event.isPrimary || event.button !== 0 || game.transition || game.finale) return;
+    if (!isActive || !event.isPrimary || event.button !== 0 || game.transition || game.finale) return;
     rootRef.current?.focus({ preventScroll: true });
     if (game.dialogue) {
       const entry = game.dialogue === 'entry';
@@ -1176,7 +1538,8 @@ function AllegoryRpgSession({ fableId, lang, onComplete, onExit }: AllegoryRpgPr
     game.completed = true;
     rootRef.current?.focus({ preventScroll: true });
     setView(prev => ({ ...prev, completed: true }));
-    onComplete?.(fableId);
+    if (onComplete) onComplete(fableId);
+    else onExit?.();
   }
 
   const { room } = scene;
@@ -1187,8 +1550,10 @@ function AllegoryRpgSession({ fableId, lang, onComplete, onExit }: AllegoryRpgPr
   const dialogueText = dialogue === 'entry' ? localized(lang, room.entryLineEn, room.entryLineZh)
     : dialogue && localized(lang, dialogue.examineEn, dialogue.examineZh);
   const hint = view.notice
-    ? localized(lang, view.notice.labelEn, view.notice.labelZh)
-    : localized(lang, fable.controlsHintEn, fable.controlsHintZh);
+    ? localized(lang, 'Inspect first · ' + view.notice.labelEn, '先检查 · ' + view.notice.labelZh)
+    : localized(lang, fable.controlsHintEn, fable.controlsHintZh) +
+      (scene.style === 'faith_corridor' || scene.style === 'middens_bloom'
+        ? localized(lang, ' · Space / Click to inspect', ' · 空格 / 点击检查') : '');
   const next = localized(lang, 'Continue', '继续');
 
   return (
@@ -1229,7 +1594,11 @@ function AllegoryRpgSession({ fableId, lang, onComplete, onExit }: AllegoryRpgPr
                 aria-label={roomTitle}
                 onPointerDown={handleCanvasPress}
                 onPointerMove={event => {
-                  if (event.pointerType === 'mouse') pointerRef.current = canvasPoint(event);
+                  if (event.pointerType !== 'mouse') return;
+                  const pt = canvasPoint(event);
+                  pointerRef.current = pt;
+                  const hot = spotAt(scene, { x: pt.x + cameraOffset(scene, game.player), y: pt.y });
+                  event.currentTarget.style.cursor = hot || (game.dialogue && game.dialogue !== 'entry') ? 'pointer' : 'crosshair';
                 }}
                 onPointerLeave={() => { pointerRef.current = null; }}
               />

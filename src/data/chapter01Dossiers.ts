@@ -1,3 +1,4 @@
+import { drawChiselStrokePath } from '../utils/markerInk';
 import {
   Ch01DocId,
   Ch01RefId,
@@ -120,8 +121,8 @@ export const CH01_DOSSIERS: Record<Ch01DocId, Ch01DossierSpec> = {
         id: 'd102_l1',
         labelZh: '锅炉排气检修',
         labelEn: 'Boiler Exhaust Check',
-        valueZh: '2583年11月12日 02:00',
-        valueEn: 'Nov 12, 2583 02:00',
+        valueZh: '2583-11-12 02:00',
+        valueEn: '2583-11-12 02:00',
       },
       {
         id: 'd102_l2',
@@ -302,42 +303,42 @@ function measureRegionCoverage(
   return hits / Math.max(1, total);
 }
 
+// Keep short entries on one baseline. Use the same horizontal fit in the
+// printed version and the ink audit, even with a wider fallback font.
+export function singleLineEntry(ctx: CanvasRenderingContext2D, line: DocLineItem, lang: 'zh' | 'en') {
+  const value = lang === 'zh' ? line.valueZh : line.valueEn;
+  const font = lang === 'zh' && line.id !== 'd102_l1' ? 'bold 14px serif' : 'bold 12.5px monospace';
+  ctx.font = font;
+  const width = DOSSIER_W - 122;
+  return { value, x: 102, width, scale: Math.min(1, width / Math.max(1, ctx.measureText(value).width)) };
+}
+
 export function evaluateDossierSubmission(
   docId: Ch01DocId,
   strokes: RedactionStroke[],
   attachedTag: CorrectionTagCard | undefined,
-  cumulativeErrorsAfterFail: number
+  cumulativeErrorsAfterFail: number,
+  lang: 'zh' | 'en' = 'en'
 ): DossierEvalResult {
   const spec = CH01_DOSSIERS[docId];
   const canvas = document.createElement('canvas');
   canvas.width = DOSSIER_W;
   canvas.height = DOSSIER_H;
-  const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, DOSSIER_W, DOSSIER_H);
-  ctx.strokeStyle = '#000000';
-  ctx.lineCap = 'butt';
-  ctx.lineJoin = 'round';
+  const ctx = canvas.getContext('2d', { willReadFrequently:true })!;
+  drawChiselStrokePath(ctx, strokes);
 
-  for (const s of strokes) {
-    if (s.points.length === 0) continue;
-    ctx.lineWidth = Math.max(12, s.width);
-    ctx.beginPath();
-    ctx.moveTo(s.points[0].x, s.points[0].y);
-    if (s.points.length === 1) {
-      ctx.lineTo(s.points[0].x + 1, s.points[0].y);
-    } else {
-      for (let i = 1; i < s.points.length; i++) {
-        ctx.lineTo(s.points[i].x, s.points[i].y);
-      }
-    }
-    ctx.stroke();
-  }
-
-  const requiredMet =
-    spec.requiredRegions.length === 0 ||
-    spec.requiredRegions.every(
-      (r) => measureRegionCoverage(ctx, r.x, r.y, r.w, r.h) >= 0.36
-    );
+  // The office accepts a whole row or a precise strike over the discrepancy.
+  const row = spec.lines[docId === 'd101' ? 1 : 0];
+  const entry = singleLineEntry(ctx, row, lang);
+  const token = docId === 'd101' ? '240' : docId === 'd102' ? '12'
+    : lang === 'zh' ? '林德奎斯特' : 'H. Lindqvist';
+  const prefix = entry.value.slice(0, entry.value.indexOf(token));
+  const tokenX = entry.x + ctx.measureText(prefix).width * entry.scale;
+  const tokenWidth = ctx.measureText(token).width * entry.scale;
+  const requiredMet = spec.requiredRegions.every(r =>
+    measureRegionCoverage(ctx, r.x, r.y, r.w, r.h) >= .36 ||
+    measureRegionCoverage(ctx, tokenX, r.y + r.h / 2 - 7, tokenWidth, 14) >= .8
+  );
 
   const totalAreaCoverage = measureRegionCoverage(ctx, 14, 100, 252, 240);
   const excessiveSafe = spec.safeRegions.some(

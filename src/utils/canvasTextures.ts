@@ -1,6 +1,9 @@
+import { drawChiselStrokePath } from './markerInk';
+export { drawChiselStrokePath };
 import * as THREE from 'three';
 import {
   Ch01ReferenceSpec,
+  singleLineEntry,
   DOSSIER_H,
   DOSSIER_W,
   TAG_CATEGORY_LABELS,
@@ -366,7 +369,8 @@ export function createManualCoverTexture(lang: Language = 'zh'): THREE.CanvasTex
 
 export function createDossierFolderTexture(
   num: '#01' | '#02' | '#03' | '#04' | '#05',
-  status: 'normal' | 'locked' | 'decrypted' | 'complete'
+  status: 'normal' | 'locked' | 'decrypted' | 'complete',
+  code?: string
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -410,6 +414,28 @@ export function createDossierFolderTexture(
     ctx.moveTo(26, y);
     ctx.lineTo(226, y);
     ctx.stroke();
+  }
+
+  if (code) {
+    ctx.fillStyle = '#47372c';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText(code, 27, 159, 200);
+    ctx.fillStyle = '#6f2a24';
+    ctx.fillRect(23, 24, 9, 48);
+    ctx.fillRect(37, 24, 3, 48);
+    for(let i=0;i<5;i++) {
+      ctx.fillStyle = i % 2 ? '#c1ab84' : '#9a8159';
+      ctx.fillRect(18+i, 265+i, 44, 37);
+    }
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#3d3126';
+    ctx.strokeRect(22,269,44,37);
+    ctx.beginPath();
+    ctx.arc(44,287,8,0,Math.PI*2);
+    ctx.stroke();
+    ctx.fillStyle = '#684631';
+    ctx.fillRect(41,284,6,6);
+    ctx.fillRect(52,286,178,2);
   }
 
   // Stamp at bottom
@@ -1225,28 +1251,55 @@ export function createMemoSlipTexture(code: string, subtitle: string): THREE.Can
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#e7dfd0';
-  ctx.fillRect(0, 0, 192, 256);
-
-  ctx.fillStyle = '#2c3832';
-  ctx.fillRect(0, 0, 192, 36);
-
-  ctx.fillStyle = '#e8e2d5';
-  ctx.font = 'bold 16px monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText(`FORM ${code}`, 12, 24);
-
-  ctx.fillStyle = '#24201a';
-  ctx.font = 'bold 12px monospace';
-  ctx.fillText(subtitle, 12, 60);
-
-  ctx.strokeStyle = '#8b806d';
-  ctx.lineWidth = 1.5;
-  for (let y = 84; y <= 216; y += 22) {
-    ctx.beginPath();
-    ctx.moveTo(12, y);
-    ctx.lineTo(180, y);
-    ctx.stroke();
+  const film = code.startsWith('LAB');
+  const press = code.startsWith('CLIP');
+  const ink = film ? '#913e29' : press ? '#392e25' : '#294439';
+  ctx.fillStyle = film ? '#dcb264' : press ? '#d1c5a6' : '#cdd5bc';
+  ctx.fillRect(0,0,192,256);
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(7,7,178,242);
+  ctx.fillStyle = ink;
+  ctx.fillRect(13,13,166,32);
+  ctx.fillStyle = '#fcf2d5';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 19px monospace';
+  ctx.fillText(code,96,36,156);
+  ctx.fillStyle = ink;
+  ctx.font = press ? 'bold 16px serif' : 'bold 14px monospace';
+  const lines = wrapCanvasText(ctx, subtitle, 155, /[a-z]/i.test(subtitle));
+  lines.forEach((text,i) => ctx.fillText(text,96,66+i*17,158));
+  const top = 60+lines.length*17;
+  if (film) {
+    ctx.fillRect(14,145,164,58);
+    for(let i=0;i<4;i++) {
+      ctx.fillStyle = ['#d6a64f','#b4663f','#c58b4d','#e4bf79'][i];
+      ctx.fillRect(19+i*40,154,34,40);
+      ctx.fillStyle = '#e4c88b';
+      for(let j=0;j<4;j++) for(const y of [148,196]) ctx.fillRect(19+i*40+j*10,y,6,4);
+    }
+    ctx.font = 'bold 21px monospace';
+    ctx.fillStyle=ink;
+    ctx.fillText('35 mm',96,231);
+  } else if (press) {
+    ctx.fillRect(13,top,166,3);
+    for (let column=0;column<2;column++) {
+      for (let i=0;i<16 && top+10+i*7<231;i++) {
+        ctx.fillRect(16+column*84,top+10+i*7,74-(i%6===5?23:0),i===0?4:2);
+      }
+    }
+    ctx.fillRect(14,235,164,3);
+  } else {
+    for(let y=top; y<=226; y+=19) ctx.fillRect(16,y,159,1);
+    ctx.save();
+    ctx.translate(130,192);
+    ctx.rotate(-.27);
+    ctx.strokeStyle='#8c342b';
+    ctx.strokeRect(-35,-15,70,30);
+    ctx.fillStyle='#8c342b';
+    ctx.font='bold 18px monospace';
+    ctx.fillText('+2 CR',0,7);
+    ctx.restore();
   }
 
   addLowResGrain(ctx, 192, 256, 0.05);
@@ -1424,78 +1477,7 @@ export function createArthurNoteTexture(lang: Language): THREE.CanvasTexture {
   return tex;
 }
 
-export function drawChiselStrokePath(
-  ctx: CanvasRenderingContext2D,
-  strokes: RedactionStroke[],
-  livePoints?: RedactionStroke['points'] | null
-) {
-  const all = livePoints?.length
-    ? [...strokes, { id: '_live', points: livePoints, width: 20 }]
-    : strokes;
-  const angle = -Math.PI / 12;
-  const axisX = -Math.sin(angle);
-  const axisY = Math.cos(angle);
 
-  ctx.fillStyle = 'rgba(16, 14, 12, 0.95)';
-  for (const stroke of all) {
-    const points = stroke.points;
-    if (!points.length) continue;
-    const first = points[0];
-    const last = points[points.length - 1];
-    const half = points.length === 1 ? 7 : Math.max(1, stroke.width || 20) / 2;
-    const nx = axisX * half;
-    const ny = axisY * half;
-
-    ctx.beginPath();
-    const cap = ({ x, y }: RedactionStroke['points'][number]) => {
-      ctx.moveTo(x + nx, y + ny);
-      ctx.ellipse(x, y, half, 2.6, angle + Math.PI / 2, 0, 2 * Math.PI);
-    };
-    const connect = (from: typeof first, to: typeof first) => {
-      const dx = to.x - from.x;
-      const dy = to.y - from.y;
-      const distance = Math.hypot(dx, dy);
-      if (distance < 0.001) return;
-      const normalX = -dy / distance;
-      const normalY = dx / distance;
-      const major = half * (normalX * axisX + normalY * axisY);
-      const minor = 2.6 * (-normalX * axisY + normalY * axisX);
-      const support = Math.hypot(major, minor);
-      const offsetX = (axisX * half * major - axisY * 2.6 * minor) / support;
-      const offsetY = (axisY * half * major + axisX * 2.6 * minor) / support;
-      ctx.moveTo(from.x - offsetX, from.y - offsetY);
-      ctx.lineTo(to.x - offsetX, to.y - offsetY);
-      ctx.lineTo(to.x + offsetX, to.y + offsetY);
-      ctx.lineTo(from.x + offsetX, from.y + offsetY);
-      ctx.closePath();
-    };
-
-    cap(first);
-    let previous = first;
-    for (let i = 1; i < points.length - 1; i++) {
-      const point = points[i];
-      const next = points[i + 1];
-      const start = { x: (points[i - 1].x + point.x) / 2, y: (points[i - 1].y + point.y) / 2 };
-      const end = { x: (point.x + next.x) / 2, y: (point.y + next.y) / 2 };
-      connect(previous, start);
-      previous = start;
-      for (const t of [1 / 3, 2 / 3, 1]) {
-        const u = 1 - t;
-        const sample = {
-          x: u * u * start.x + 2 * u * t * point.x + t * t * end.x,
-          y: u * u * start.y + 2 * u * t * point.y + t * t * end.y,
-        };
-        connect(previous, sample);
-        previous = sample;
-      }
-    }
-    if (points.length > 1) {
-      connect(previous, last);
-      cap(last);
-    }
-    ctx.fill();
-  }
-}
 
 export function createFolderTabTexture(label: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -1688,6 +1670,13 @@ export function renderCh01DossierCanvas(
       labelLines.forEach((ln, li) => ctx.fillText(ln, 26, lStart + li * labelLineHeight, 66));
 
       ctx.fillStyle = '#12100e';
+      if (!spec.campaignRows) {
+        const entry = singleLineEntry(ctx, line, lang);
+        if (entry.scale >= 0.83 || spec.requiredRegions.some(r => r.y === geom.y)) {
+          ctx.fillText(entry.value, entry.x, geom.y + geom.h * .5, entry.width);
+          return;
+        }
+      }
       const value = lang === 'zh' ? line.valueZh : line.valueEn;
       const valueWidth = DOSSIER_W - 122;
       const fontFamily = lang === 'zh' ? 'serif' : 'monospace';
@@ -1746,8 +1735,11 @@ export function renderCh01DossierCanvas(
   // Official Green/Amber APPROVED Rubber Stamp if Approved
   if (status === 'approved') {
     ctx.save();
-    ctx.translate(192, 294);
-    ctx.rotate(-0.18);
+    // Keep later narrative rows and Arthur's discretionary note readable.
+    const shortForm = !spec.campaignRows && spec.lines.length === 3;
+    ctx.translate(shortForm ? 192 : 222, shortForm ? 294 : 28);
+    if (!shortForm) ctx.scale(.68,.68);
+    ctx.rotate(-0.13);
     ctx.fillStyle = 'rgba(242, 237, 224, 0.78)';
     ctx.fillRect(-52, -20, 104, 40);
     ctx.strokeStyle = '#24663c';
@@ -1990,7 +1982,7 @@ export function renderTagCardCanvas(
   ctx.fillStyle = '#f2ead8';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.font = lang === 'zh' ? 'bold 28px serif' : 'bold 24px monospace';
+  ctx.font = lang === 'zh' ? 'bold 34px serif' : 'bold 32px monospace';
   const headerTxt = attachedCode
     ? lang === 'zh'
       ? `更正卡 · ${attachedCode}`
@@ -1998,7 +1990,7 @@ export function renderTagCardCanvas(
     : lang === 'zh'
     ? '更正分类卡'
     : 'CORRECTION TAG';
-  ctx.fillText(headerTxt, 26, 44);
+  ctx.fillText(headerTxt, 26, 44, W - 104);
 
   // Brass eyelet punch circle on top-right
   ctx.fillStyle = '#1b1a18';
@@ -2018,10 +2010,10 @@ export function renderTagCardCanvas(
     const checked = categories.includes(cat);
     const hovered = cat === hoveredCategory;
 
-    ctx.fillStyle = hovered ? '#f7ebd2' : checked ? '#dfd2b4' : '#f5efe0';
+    ctx.fillStyle = hovered ? '#f3d9a1' : checked ? '#e5c4a4' : '#f5efe0';
     ctx.fillRect(x, y, bw, bh);
     ctx.strokeStyle = hovered ? '#9e2a2b' : checked ? '#7c2226' : '#736958';
-    ctx.lineWidth = checked || hovered ? 3.5 : 2;
+    ctx.lineWidth = checked || hovered ? 5 : 2;
     ctx.strokeRect(x, y, bw, bh);
 
     // Checkbox square
@@ -2050,8 +2042,8 @@ export function renderTagCardCanvas(
     ctx.fillStyle = '#181512';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.font = lang === 'zh' ? 'bold 28px serif' : 'bold 23px monospace';
-    ctx.fillText(TAG_CATEGORY_LABELS[cat][lang], bx + boxSize + 14, y + bh * 0.5 + 1);
+    ctx.font = lang === 'zh' ? 'bold 42px sans-serif' : 'bold 39px "Arial Narrow", sans-serif';
+    ctx.fillText(TAG_CATEGORY_LABELS[cat][lang], bx + boxSize + 9, y + bh * 0.5 + 1, bw - boxSize - 30);
   });
 
   addLowResGrain(ctx, W, H, 0.035);

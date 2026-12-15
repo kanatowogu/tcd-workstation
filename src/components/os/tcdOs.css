@@ -2935,8 +2935,7 @@
   cursor: pointer;
 }
 
-.hc-menu-btn.active,
-.hc-menu-btn:hover {
+.hc-menu-btn.active {
   background: linear-gradient(90deg, #68143e 0%, #9c1c56 50%, #68143e 100%);
   color: #fff8e2;
   border-color: #ff80ba;
@@ -3049,22 +3048,19 @@
   gap: 4px;
 }
 
-.hc-diff-card.diff-easy.active,
-.hc-diff-card.diff-easy:hover {
+.hc-diff-card.diff-easy.active {
   background: rgba(16, 48, 52, 0.92);
   border-color: #5ee6be;
   box-shadow: 0 0 12px rgba(72, 232, 184, 0.28);
 }
 
-.hc-diff-card.diff-normal.active,
-.hc-diff-card.diff-normal:hover {
+.hc-diff-card.diff-normal.active {
   background: rgba(52, 20, 56, 0.92);
   border-color: #ff7ab8;
   box-shadow: 0 0 12px rgba(255, 96, 174, 0.32);
 }
 
-.hc-diff-card.diff-hard.active,
-.hc-diff-card.diff-hard:hover {
+.hc-diff-card.diff-hard.active {
   background: rgba(68, 16, 30, 0.94);
   border-color: #ff5868;
   box-shadow: 0 0 14px rgba(255, 64, 92, 0.36);

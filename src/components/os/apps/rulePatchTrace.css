@@ -1,0 +1,272 @@
+/* A single service panel inside the 1995 desktop. Wires and row controls
+   share the same five pitches at normal, resized and maximized sizes. */
+.rp-console {
+  --rp-seal: #ff916b;
+  --rp-leak: #61edc9;
+  --rp-ink: #e4f2dc;
+  --rp-ink-dim: #aac3b6;
+  --macro: 34%;
+  --module: 23%;
+  container: patch-console / inline-size;
+  min-height: 352px;
+  min-width: 610px;
+  padding: 9px;
+  font: bold 15px/1.2 var(--font-mono, monospace);
+}
+.rpc-case, .rpc-footer, .rpc-controls, .rpc-mode, .rpc-instruction, .rpc-poly {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rpc-case {
+  min-height: 54px;
+  justify-content: space-between;
+  background: #11221e;
+  border: 2px solid #426054;
+  border-left: 6px solid var(--rp-brass);
+  padding: 5px 11px;
+}
+.rpc-case strong, .rpc-instruction strong { display: block; font-size: 16px; }
+.rpc-case span, .rpc-instruction small {
+  display: block;
+  font-size: 13px;
+  color: var(--rp-ink-dim);
+  margin-top: 3px;
+}
+.rpc-mode { color: var(--rp-brass); }
+.rpc-mode b {
+  display: grid;
+  place-content: center;
+  min-width: 32px;
+  height: 28px;
+  font-size: 16px;
+  background: #342d14;
+  border: 2px solid currentColor;
+}
+.rpc-mode strong { font-size: 14px; }
+
+.rpc-plate {
+  display: grid;
+  grid-template-rows: 32px minmax(0, 1fr);
+  border: 2px solid #587468;
+  background: #0a1613;
+  box-shadow: inset 0 0 22px #030c09;
+}
+.rpc-column-heads, .rpc-row {
+  display: grid;
+  grid-template-columns: var(--macro) minmax(0, 1fr) var(--module);
+  align-items: center;
+}
+.rpc-column-heads {
+  background: #1b3029;
+  color: #b1c8b7;
+  font-size: 13px;
+  box-shadow: inset 0 -2px #4f685b;
+}
+.rpc-column-heads > span:first-child { padding-left: 14px; }
+.rpc-column-heads > span:last-child, .rpc-rails { text-align: center; }
+.rpc-rails {
+  display: grid;
+  grid-template-columns: 40% 40%;
+  justify-content: space-between;
+}
+.rpc-rails span:first-child, .rpc-terminal[data-lit="A"], .rpc-out[data-lane="A"] { color: var(--rp-seal); }
+.rpc-rails span:last-child, .rpc-terminal[data-lit="B"], .rpc-out[data-lane="B"] { color: var(--rp-leak); }
+
+.rpc-rows {
+  position: relative;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: repeat(5, minmax(0, 1fr));
+}
+.rpc-row, .rp-console button.rpc-row {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  box-shadow: inset 0 -1px #30443b;
+  font: inherit;
+}
+.rpc-row:last-of-type { box-shadow: none; }
+.rpc-row[data-row="2"] { background-color: #3a311840; }
+.rp-console button.rpc-row:not(:disabled) { cursor: pointer; }
+.rp-console button.rpc-row:disabled { opacity: 1; cursor: default; }
+.rp-console button.rpc-row:not(:disabled):hover,
+.rp-console button.rpc-row:focus-visible { background: #214335; }
+.rp-console button.rpc-row:focus-visible { outline: 2px solid var(--rp-brass); outline-offset: -3px; }
+.rp-console .rpc-row.rpc-active { background: #21382b; box-shadow: inset 5px 0 var(--rp-brass); }
+.rp-console .rpc-row.rpc-fault { background: #43261c; box-shadow: inset 5px 0 var(--rp-seal); }
+.rpc-instruction {
+  min-width: 0;
+  padding-left: 13px;
+  font-weight: bold;
+}
+.rpc-line {
+  color: #8fac9e;
+  font-size: 16px;
+  border-right: 2px solid #3c5449;
+  padding-right: 10px;
+}
+.rpc-active .rpc-line, .rpc-fault .rpc-line { color: #ffce75; }
+.rpc-fixed { text-align: center; color: var(--rp-ink-dim); font-size: 13px; letter-spacing: 1px; }
+.rpc-module {
+  display: flex;
+  justify-content: space-evenly;
+  align-items: center;
+  margin: auto;
+  width: 84%;
+  max-width: 165px;
+  height: 41px;
+  border: 2px solid;
+  border-color: #8aa99e #192822 #192822 #8aa99e;
+  box-shadow: 2px 2px #050907;
+  background: #34493f;
+  color: #e6ecdc;
+  font-size: 15px;
+}
+.rpc-toggle {
+  position: relative;
+  height: 21px;
+  width: 46px;
+  background: #101c17;
+  border: 2px solid;
+  border-color: #08120e #667b6a #667b6a #08120e;
+}
+.rpc-toggle i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 20px;
+  height: 100%;
+  background: repeating-linear-gradient(90deg, #edc098 0 3px, #b8886e 3px 4px);
+  border: 2px solid;
+  border-color: #ffe4c6 #9d725b #9d725b #ffe4c6;
+  transition: left 120ms steps(5);
+}
+[aria-pressed="true"] .rpc-toggle i {
+  left: calc(100% - 20px);
+  background: repeating-linear-gradient(90deg, #7dedd5 0 3px, #4ca78c 3px 4px);
+  border-color: #c1fff2 #3f947e #3f947e #c1fff2;
+}
+[aria-pressed="true"] .rpc-module { background: #1b5346; color: #bcffeb; }
+.rpc-row:not(:disabled):hover .rpc-module, .rpc-row[data-guide] .rpc-module {
+  outline: 2px solid #ffdc7f;
+  outline-offset: 2px;
+}
+.rpc-row:not(:disabled):active .rpc-module { transform: translate(1px,1px); box-shadow: none; }
+.rpc-readout {
+  display: grid;
+  place-content: center;
+  height: 100%;
+  background: radial-gradient(circle, #84a29332 1px, transparent 1px) center / 12px 12px;
+  border-inline: 1px solid #344d41;
+}
+.rpc-out { font-size: 22px; }
+.rpc-intercept, .rpc-jumped {
+  background: #ffeec7;
+  color: #35161b;
+  font-size: 13px;
+  letter-spacing: .04em;
+  padding: 3px 6px;
+  border: 2px solid #231625;
+  box-shadow: 2px 2px #050908;
+  transform: rotate(-4deg);
+  animation: rpc-stamp .18s steps(3);
+}
+.rpc-jumped { transform: none; background: #175441; color: #acffe9; border-color: #67be9c; }
+@keyframes rpc-stamp {
+  from { transform: translateY(-9px) rotate(6deg) scale(1.2); }
+}
+
+.rpc-circuit {
+  pointer-events: none;
+  position: absolute;
+  inset: 0 var(--module) 0 var(--macro);
+}
+.rpc-circuit svg, .rpc-circuit i, .rpc-circuit span { position: absolute; }
+.rpc-circuit svg { width: 100%; height: 100%; inset: 0; }
+.rpc-terminal, .rpc-packet, .rpc-fuse { transform: translate(-50%, -50%); }
+.rpc-terminal {
+  height: 12px;
+  width: 12px;
+  border: 2px solid #769389;
+  background: #12211b;
+}
+.rpc-terminal[data-lit] {
+  border-color: #fffae4;
+  background: currentColor;
+  box-shadow: 0 0 7px currentColor;
+}
+.rpc-fuse {
+  left: 80%;
+  top: 41%;
+  font-size: 18px;
+  line-height: 16px;
+  width: 20px;
+  text-align: center;
+  color: #201918;
+  background: #ffc471;
+  border: 1px solid #a48d4d;
+}
+.rpc-fuse[data-open="true"] { display: none; }
+.rpc-packet {
+  left: 20%;
+  top: 2%;
+  width: 16px;
+  height: 16px;
+  border: 2px solid #181d16;
+  background: #fffce5;
+  box-shadow: 0 0 0 2px #ffc764, 0 0 12px 3px #ffd3559e;
+}
+.rpc-packet::before {
+  content: '';
+  display: block;
+  margin: 3px 1px;
+  height: 2px;
+  background: #60491c;
+  box-shadow: 0 4px #60491c;
+}
+
+.rpc-footer { min-height: 57px; }
+.rpc-poly {
+  flex: 1;
+  align-self: stretch;
+  padding: 5px 9px;
+  background: #f3e7c4;
+  color: #231626;
+  box-shadow: 2px 2px #060e0e;
+  border: 2px solid;
+  border-color: #ffeecf #ad947a #bfa78a #fff6db;
+  font-size: 14px;
+}
+.rpc-poly[data-warning="true"] { background: #ffd3ae; }
+.rpc-poly svg { width: 34px; flex: none; }
+.rpc-controls { gap: 7px; }
+.rp-console .rp-btn { min-height: 42px; min-width: 0; letter-spacing: 0; font-size: 14px; }
+.rp-console[data-mode="review"] .rp-btn--run:not(:hover) {
+  color: #d3ecdf;
+  background: #19372b;
+  border-color: #749d87;
+}
+.rp-console .rpc-commit[data-lane="A"] { background: #58251c; color: #ffe0be; border-color: var(--rp-seal); }
+.rp-console .rpc-commit[data-lane="B"] { background: #145144; color: #dcfff6; border-color: var(--rp-leak); }
+.rp-console .rpc-commit:hover:not(:disabled) { outline: 2px solid #fefce6; outline-offset: 1px; }
+
+@container patch-console (max-width: 810px) {
+  .rpc-case span, .rpc-column-heads, .rpc-instruction small { font-size: 12px; }
+  .rpc-instruction { gap: 6px; padding-left: 8px; }
+  .rpc-case strong, .rpc-instruction strong, .rpc-line { font-size: 14px; }
+  .rpc-mode strong, .rpc-fixed, .rpc-poly, .rpc-module { font-size: 13px; }
+  .rpc-mode b { display: none; }
+  .rpc-module { height: 35px; }
+  .rpc-footer, .rpc-controls { gap: 6px; }
+  .rpc-controls .rp-btn { padding: 0 8px; font-size: 13px; }
+  .rpc-poly svg { width: 25px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rpc-intercept, .rpc-jumped { animation: none; }
+  .rpc-toggle i { transition: none; }
+}

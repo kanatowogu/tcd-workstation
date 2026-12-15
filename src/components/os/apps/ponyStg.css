@@ -1,0 +1,29 @@
+/* A dusk panel for a suspended run, a dawn panel only for a clear. */
+.hc-stg-shell .hc-pause {
+  gap: 18px;
+  background: repeating-linear-gradient(to bottom, #080f24c9 0 2px, #141b38c9 2px 3px);
+}
+.hc-stg-shell .hc-gameover-overlay[data-result]:not([data-result="lost"]) {
+  background: radial-gradient(ellipse at 50% 22%, #574335cc, #0d1637ec 56%, #090b20fa);
+}
+.hc-stg-shell :is(.hc-pause, [data-result="clear"], [data-result="survived"]) .hc-gameover-title {
+  color: #ffeaab;
+  text-shadow: 0 2px #6c3455, 0 0 12px #fff1a855;
+}
+.hc-stg-shell .hc-gameover-overlay[data-result]:not([data-result="lost"])::before {
+  content: "✦    ◆    ✦";
+  color: #ffdc7e;
+  white-space: pre;
+  margin-bottom: 12px;
+}
+.hc-stg-shell .hc-gameover-overlay {
+  justify-content: safe center;
+  overflow: auto;
+  padding: 14px;
+}
+.hc-stg-shell .hc-left-ctrl-row,
+.hc-stg-shell .hc-left-ctrl-row kbd,
+.hc-stg-shell .hc-stage-tag {
+  font-size: 12px;
+}
+.hc-stg-shell .hc-left-ctrl-row { min-height: 22px; }

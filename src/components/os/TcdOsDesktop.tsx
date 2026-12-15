@@ -499,15 +499,20 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   const [windows, setWindows] = useState<Record<OsAppId, OsWindowState>>(
     createInitialWindows
   );
-  const [, setTopZ] = useState<number>(20);
-  const [activeApp, setActiveApp] = useState<OsAppId | null>('intranet');
+  const topZ = useRef(20);
   const [selectedIcon, setSelectedIcon] = useState<OsAppId | null>(null);
   const [startMenuOpen, setStartMenuOpen] = useState<boolean>(false);
   const [stgCrashPhase, setStgCrashPhase] = useState<'none' | 'bsod' | 'reboot'>('none');
   const stgTimers = useRef<number[]>([]);
   const launchSpoken = useRef(false);
   const stgLines = getCampaignScript(lang).stage1.stgReactions;
-  useEffect(() => () => stgTimers.current.forEach((timer) => window.clearTimeout(timer)), []);
+  useEffect(() => {
+    setStgCrashPhase('none');
+    return () => {
+      stgTimers.current.forEach(timer => window.clearTimeout(timer));
+      stgTimers.current=[];
+    };
+  },[actStage]);
   const [sessionSeconds, setSessionSeconds] = useState<number>(0);
   const [notice, setNotice] = useState<{ kind: keyof typeof ARCHIVE_NOTICES; stage: ActStage } | null>(null);
   const [clockDrift, setClockDrift] = useState<'23:00' | 'SHIFT 1095' | null>(null);
@@ -613,41 +618,46 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
       onEmitSubtitle(stgLines.onLaunch, '');
     }
     setStartMenuOpen(false);
-    setTopZ((prevZ) => {
-      const nextZ = prevZ + 1;
-      setWindows((prev) => {
-        const cur = prev[appId];
-        const openMaximized = appId === 'pony' && !cur.isOpen;
-        return {
-          ...prev,
-          [appId]: {
-            ...cur,
-            isOpen: true,
-            zIndex: nextZ,
-            ...(openMaximized
-              ? {
-                  isMaximized: true,
-                  restoreRect: cur.restoreRect ?? {
-                    x: 112,
-                    y: 12,
-                    width: 800,
-                    height: 540,
-                  },
-                  x: 0,
-                  y: 0,
-                  width: VIRTUAL_CRT_W,
-                  height: VIRTUAL_CRT_H - TASKBAR_H,
-                }
-              : {}),
-          },
-        };
-      });
-      return nextZ;
+    const nextZ = ++topZ.current;
+    setWindows((prev) => {
+      const cur = prev[appId];
+      const openMaximized = appId === 'pony' && !cur.isOpen;
+      return {
+        ...prev,
+        [appId]: {
+          ...cur,
+          isOpen: true,
+          zIndex: nextZ,
+          ...(openMaximized
+            ? {
+                isMaximized: true,
+                restoreRect: cur.restoreRect ?? {
+                  x: 112,
+                  y: 12,
+                  width: 800,
+                  height: 540,
+                },
+                x: 0,
+                y: 0,
+                width: VIRTUAL_CRT_W,
+                height: VIRTUAL_CRT_H - TASKBAR_H,
+              }
+            : {}),
+        },
+      };
     });
-    setActiveApp(appId);
+
   }, [onEmitSubtitle, stgLines]);
 
-  const [activeFableId, setActiveFableId] = useState<FableId>('fable_morning');
+  const route = lockedRoute ?? endingChoice;
+  const [selectedReel, setActiveFableId] = useState<FableId>('fable_morning');
+  // The finale has a dedicated CampaignEnding entry. Keep the explicit F9 preview usable.
+  const reels = getFableList().filter(f =>
+    (f.stageUnlock <= actStage && (f.id !== 'fable_going_home' || route === 'B')) ||
+    (launchAppRequest?.fableId === f.id && actStage >= 3 && route === 'B')
+  );
+  const activeFableId = reels.find(f => f.id === selectedReel)?.id ?? 'fable_morning';
+  const canPlay = isMonitorFocused && isScreenVisible && stgCrashPhase === 'none' && !startMenuOpen;
   const lastLaunchNonceRef = useRef<number>(0);
   useEffect(() => {
     if (!launchAppRequest || launchAppRequest.nonce === lastLaunchNonceRef.current) return;
@@ -662,7 +672,6 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
       ...prev,
       [appId]: { ...prev[appId], isOpen: false, isMaximized: false },
     }));
-    setActiveApp((cur) => (cur === appId ? null : cur));
     setNotice((cur) => cur?.kind === 'close' ? null : cur);
   }, []);
 
@@ -758,8 +767,10 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   const openWindowList = (Object.values(windows) as OsWindowState[]).filter(
     (w) => w.isOpen
   );
+  // The keyboard, pause state and title bar always agree with the visible stack.
+  const activeApp = openWindowList.reduce<OsWindowState | null>((front, win) =>
+    !front || win.zIndex > front.zIndex ? win : front, null)?.id;
   const isBranchB = endingChoice === 'B';
-  const route = lockedRoute ?? endingChoice;
   const isCheerfulAct3 = actStage === 3 && route === 'B';
   const isClinical = actStage === 3 && route === 'A';
   const isAct4DarkMode = isEffectiveLensBroken && actStage >= 4;
@@ -922,7 +933,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 : ''
             }
             containerRef={desktopRef}
-            onFocus={() => openOrFocusApp(win.id)}
+            onFocus={() => { if (win.id!==activeApp || startMenuOpen) openOrFocusApp(win.id); }}
             onClose={() => closeApp(win.id)}
             onToggleMaximize={() => toggleMaximizeApp(win.id)}
             onMove={(nx, ny) => moveApp(win.id, nx, ny)}
@@ -953,14 +964,14 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                 lang={lang}
                 actStage={actStage}
                 routeBias={route ?? 'neutral'}
-                isActive={activeApp === 'pony' && isMonitorFocused}
+                isActive={activeApp === 'pony' && canPlay}
                 onTriggerBossCrash={handleTriggerStgCrash}
               />
             )}
             {win.id === 'fable' && (
               <div className="os-fable-reel">
                 <nav className="os-fable-reel__reels" aria-label={lang === 'zh' ? '寓言卷' : 'Fable reels'}>
-                  {getFableList().map((f) => (
+                  {reels.map((f) => (
                     <button
                       key={f.id}
                       type="button"
@@ -979,6 +990,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
                   <AllegoryRpgEngine
                     key={activeFableId}
                     fableId={activeFableId}
+                    isActive={activeApp === 'fable' && canPlay}
                     lang={lang}
                     onExit={() => closeApp('fable')}
                   />
@@ -987,6 +999,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             )}
             {win.id === 'rulepatch' && (
               <RulePatchApp
+                isActive={activeApp === 'rulepatch' && canPlay}
                 lang={lang}
                 resolvedRoute={routeDecisions?.pc_choice_rulepatch_s2 ?? null}
                 onClose={() => closeApp('rulepatch')}

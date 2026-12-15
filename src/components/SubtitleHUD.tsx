@@ -73,7 +73,7 @@ export const SubtitleHUD: React.FC<SubtitleHUDProps> = ({
   const isTapeVoice = nameplate === '磁带录音' || nameplate === 'CASSETTE';
   const showDialogueFrame =
     Boolean(innerVoice && innerVoice.trim().length > 0) &&
-    (focusTarget !== 'desk_docs' || isTapeVoice || innerVoiceSource.trim().toLowerCase() === 'external');
+    (focusTarget !== 'desk_docs' || isTapeVoice || ['external', 'desk-campaign'].includes(innerVoiceSource.trim().toLowerCase()));
 
   return (
     <>

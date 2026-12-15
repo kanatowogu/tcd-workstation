@@ -1,3 +1,4 @@
+import { drawChiselStrokePath } from './markerInk';
 import { getCampaignScript } from '../data/campaignScript';
 import { CH01_DOSSIERS, CH01_REFS } from '../data/chapter01Dossiers';
 import type { CampaignDossier } from '../data/campaignScript';
@@ -80,17 +81,7 @@ export function evaluateCampaignInk(spec: Ch01DossierSpec, strokes: RedactionStr
   canvas.width = 280;
   canvas.height = 372;
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-  ctx.lineJoin = 'round';
-  for (const stroke of strokes) {
-    if (!stroke.points.length) continue;
-    ctx.lineWidth = stroke.width;
-    ctx.beginPath();
-    const [first, ...rest] = stroke.points;
-    ctx.moveTo(first.x, first.y);
-    if (!rest.length) ctx.lineTo(first.x + 1, first.y);
-    for (const point of rest) ctx.lineTo(point.x, point.y);
-    ctx.stroke();
-  }
+  drawChiselStrokePath(ctx, strokes);
   const coverage = ({ x, y, w, h }: Ch01DossierSpec['requiredRegions'][number]) => {
     const { data } = ctx.getImageData(x, y, w, h);
     let opaque = 0;

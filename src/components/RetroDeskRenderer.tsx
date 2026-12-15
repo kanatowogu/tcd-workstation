@@ -139,8 +139,9 @@ const fragmentShader = /* glsl */ `
   }
 `;
 
-export function RetroDeskRenderer({ mode, cacheIdleShadows, stage, routeTone }: {
+export function RetroDeskRenderer({ mode, cacheIdleShadows, stage, routeTone, monitor }: {
   mode: 'rest' | 'detail' | 'reading';
+  monitor?: boolean;
   cacheIdleShadows?: boolean;
   stage: ActStage;
   routeTone: 'neutral' | 'A' | 'B';
@@ -229,11 +230,23 @@ export function RetroDeskRenderer({ mode, cacheIdleShadows, stage, routeTone }: 
     return () => { gl.shadowMap.autoUpdate = true; };
   }, [gl, cacheIdleShadows]);
 
+  // The actual terminal is a separate live DOM surface. Once the camera
+  // settles, leave GPU headroom for its canvas games and the CRT compositor.
+  const behindMonitor = useRef({ since: -1, next: 0 });
   useFrame(({ camera, scene, clock }) => {
+    const backdrop = behindMonitor.current;
+    if (!monitor) backdrop.since = -1;
+    else {
+      if (backdrop.since < 0) backdrop.since = clock.elapsedTime;
+      if (clock.elapsedTime - backdrop.since > 1.25) {
+        if (clock.elapsedTime < backdrop.next) return;
+        backdrop.next = clock.elapsedTime + 1 / 18;
+      }
+    }
     // The overhead shadow light is fixed. Refresh idle shadows less often while the scene animates every frame.
     if (cacheIdleShadows && clock.elapsedTime >= nextShadowRefresh.current) {
       gl.shadowMap.needsUpdate = true;
-      nextShadowRefresh.current = clock.elapsedTime + .20;
+      nextShadowRefresh.current = clock.elapsedTime + (mode==='reading' && !monitor ? .083 : .20);
     }
     if (bypass || !(camera instanceof THREE.PerspectiveCamera)) {
       gl.render(scene, camera);

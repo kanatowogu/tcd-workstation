@@ -2,16 +2,19 @@ import { withBase } from './withBase';
 
 type Ambience = 'routine' | 'irregular' | 'penance' | 'grace' | 'silent';
 const effects = {
-  paper_rustle: .095, page_flip: .14, marker_stroke: .095, stamp: .31,
+  paper_rustle: .095, paper_draw: .078, paper_shift: .118, page_flip: .14,
+  wrapper_open: .16, wrapper_lift: .12, marker_stroke: .082, stamp: .31,
   elevator_door: .22, elevator_ding: .14,
   footstep: .15, lamp_switch: .19, organic_wet: .21, wall_knock: .24,
-  metal_latch: .16, paper_tear: .22,
-  pneumatic_send: .25, pneumatic_return: .26, drawer_open: .16, drawer_close: .2,
+  metal_latch: .16, paper_rip: .20,
+  carrier_out: .32, carrier_in: .32, drawer_open: .16, drawer_close: .2,
   lock_tick: .13, lock_unlock: .21, paperclip_snap: .11, biscuit_crunch: .23,
   mint_tin: .11, coffee_sip: .19, key_click: .085, tape_clunk: .17,
 };
 type Effect = keyof typeof effects;
 type RainSpace = 'window' | 'muffled' | 'off';
+const rainTrack = { window: 'amb_rain_window', muffled: 'amb_pipe_drips', off: '' };
+const paperTakes = ['paper_rustle', 'paper_draw', 'paper_shift'] as const;
 const rewards = ['reward_s1', 'reward_s2', 'reward_penance', 'reward_grace'] as const;
 type Reward = typeof rewards[number];
 
@@ -56,13 +59,13 @@ class SoundEngine {
       if (!response.ok) return;
       this.buffers.set(name, await ctx.decodeAudioData(await response.arrayBuffer()));
       if (name === 'bgm_' + this.mode) this.syncLoop();
-      if (name === 'amb_rain_' + this.rainSpace) this.syncRain(ctx);
+      if (name === rainTrack[this.rainSpace]) this.syncRain(ctx);
     } catch {
       // Keep the procedural path available offline.
     }
   }
 
-  private sample(name: Effect | Reward) {
+  private sample(name: Effect | Reward, pan = 0, nib?: 'line' | 'tick') {
     const ctx = this.ctx;
     const buffer = this.buffers.get('sfx_' + name);
     if (!ctx || ctx.state !== 'running' || !buffer) return false;
@@ -70,14 +73,42 @@ class SoundEngine {
       const source = ctx.createBufferSource();
       const gain = ctx.createGain();
       source.buffer = buffer;
+      if (name === 'elevator_door') {
+        this.liftDoor = {source,gain};
+        source.onended = () => {
+          if (this.liftDoor?.source === source) this.liftDoor = undefined;
+        };
+      }
       if (name in effects) {
         source.playbackRate.value = .96 + Math.random() * .08;
         gain.gain.value = effects[name as Effect] * (.92 + Math.random() * .16);
       } else {
         gain.gain.value = .15;
       }
-      source.connect(gain).connect(ctx.destination);
-      source.start();
+      source.connect(gain);
+      if (pan && ctx.createStereoPanner) {
+        const position = ctx.createStereoPanner();
+        position.pan.value = pan;
+        gain.connect(position).connect(ctx.destination);
+      } else {
+        gain.connect(ctx.destination);
+      }
+      if (nib) {
+        // The source is a burst of six pencil marks. Follow one gesture per real contact.
+        const now = ctx.currentTime;
+        const offset = nib === 'tick' ? .062 : Math.random() < .5 ? .002 : .14;
+        const length = nib === 'tick' ? .078 : .15;
+        const level = gain.gain.value;
+        source.playbackRate.value *= nib === 'tick' ? 1 : .79;
+        const end = now + length / source.playbackRate.value;
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(level, now + .004);
+        gain.gain.setValueAtTime(level, end - .02);
+        gain.gain.linearRampToValueAtTime(0, end);
+        source.start(now, offset, length);
+      } else {
+        source.start();
+      }
       return true;
     } catch {
       return false;
@@ -115,7 +146,7 @@ class SoundEngine {
     const now = ctx.currentTime;
     try {
       if (space !== 'off') {
-        const name = 'amb_rain_' + space;
+        const name = rainTrack[space];
         const buffer = this.buffers.get(name);
         if (!buffer) {
           void this.load(ctx, name);
@@ -128,7 +159,8 @@ class SoundEngine {
         gain.gain.value = 0;
         gain.gain.setTargetAtTime(space === 'window' ? .105 : .078, now, .45);
         source.connect(gain).connect(ctx.destination);
-        source.start();
+        // The two cuts share a 19s recording. Keep the same drops in time across camera changes.
+        source.start(now, now % buffer.duration);
         this.rain = { space, source, gain };
       } else {
         this.rain = undefined;
@@ -237,6 +269,38 @@ class SoundEngine {
     }
   }
 
+  // The reels play through the tiny terminal speaker. Use one-shot cuts
+  // with no independent timers, so hiding the app also pauses its cue sheet.
+  public playReelCue(cue: 'tap' | 'tick' | 'slip' | 'hatch' | 'step' | 'tin' | 'paper') {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const takes = {
+      tap: ['key_click', .69, .064, .14],
+      tick: ['lock_tick', 1.24, .034, .09],
+      slip: ['paper_draw', .84, .09, .38],
+      hatch: ['metal_latch', .74, .11, .59],
+      step: ['footstep', .81, .033, .25],
+      tin: ['paperclip_snap', .79, .062, .19],
+      paper: ['paper_shift', .93, .067, .28],
+    } as const;
+    const [name, rate, volume, length] = takes[cue];
+    const buffer = this.buffers.get('sfx_' + name);
+    if (!buffer) return;
+    const voice = ctx.createBufferSource(), tone = ctx.createBiquadFilter(), level = ctx.createGain();
+    voice.buffer = buffer;
+    voice.playbackRate.value = rate * (.98 + Math.random()*.04);
+    tone.type = 'bandpass';
+    tone.frequency.value = cue === 'tap' ? 770 : cue === 'step' ? 430 : 1630;
+    tone.Q.value = .54;
+    const now = ctx.currentTime;
+    level.gain.setValueAtTime(volume, now);
+    level.gain.setValueAtTime(volume, now + length * .65);
+    level.gain.linearRampToValueAtTime(0, now + length);
+    voice.connect(tone).connect(level).connect(ctx.destination);
+    voice.start(now);
+    voice.stop(now + length);
+  }
+
   public playKeyClick() {
     if (this.sample('key_click')) return;
     const ctx = this.getContext();
@@ -335,8 +399,24 @@ class SoundEngine {
     }
   }
 
+  private paperTake = 0;
+  private lastPaper = -Infinity;
+
+  public playWrapperOpen() {
+    if (!this.sample('wrapper_open', -.24)) this.playPaperRustle();
+  }
+
+  public playWrapperLift() {
+    if (!this.sample('wrapper_lift', -.06)) this.playPaperRustle();
+  }
+
   public playPaperRustle() {
-    if (this.sample('paper_rustle')) return;
+    // Grabbing an item and removing it from its tray can fire in the same frame.
+    const now = performance.now();
+    if (now - this.lastPaper < 65) return;
+    this.lastPaper = now;
+    this.paperTake = (this.paperTake + 1 + Math.floor(Math.random() * 2)) % paperTakes.length;
+    if (this.sample(paperTakes[this.paperTake]) || this.sample('paper_rustle')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -595,8 +675,13 @@ class SoundEngine {
     }
   }
 
+  private lastMarker = -Infinity;
   public playMarkerStroke() {
-    if (this.sample('marker_stroke')) return;
+    // A long stroke emits movement every 125 ms. Avoid stacking three identical nib attacks.
+    const contact = performance.now();
+    if (contact - this.lastMarker < 115) return;
+    this.lastMarker = contact;
+    if (this.sample('marker_stroke', 0, 'line')) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -665,7 +750,7 @@ class SoundEngine {
   }
 
   public playPneumaticSuction() {
-    if (this.sample('pneumatic_send')) return;
+    if (this.sample('carrier_out', .34)) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -715,7 +800,7 @@ class SoundEngine {
   }
 
   public playPneumaticReturn() {
-    if (this.sample('pneumatic_return')) return;
+    if (this.sample('carrier_in', .34)) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
@@ -1290,6 +1375,18 @@ class SoundEngine {
   private rideTicks = 0;
   private lastRideTick = -Infinity;
   private doorStarted = -Infinity;
+  private liftDoor?: { source: AudioBufferSourceNode; gain: GainNode };
+
+  public endLiftRide() {
+    this.rideTicks = 0;
+    this.doorStarted = -Infinity;
+    if (!this.liftDoor) return;
+    const { source, gain } = this.liftDoor;
+    const now = source.context.currentTime;
+    gain.gain.setTargetAtTime(0, now, .009);
+    source.stop(now + .045);
+    this.liftDoor = undefined;
+  }
 
   public playLampSwitch() {
     if (this.sample('lamp_switch')) return;
@@ -1302,12 +1399,12 @@ class SoundEngine {
   }
 
   public playPaperTear() {
-    if (this.sample('paper_tear')) return;
+    if (this.sample('paper_rip')) return;
     this.playPaperRustle();
   }
 
   public playCheckboxTick() {
-    if (this.sample('marker_stroke')) return;
+    if (this.sample('marker_stroke', 0, 'tick')) return;
     this.playKeyClick();
   }
 

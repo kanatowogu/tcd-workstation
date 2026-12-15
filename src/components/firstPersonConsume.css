@@ -69,7 +69,7 @@
     65% { transform: translateX(6px); }
   }
 }
-.fp-consume-use:focus-visible { filter: drop-shadow(0 0 6px #e6c989); }
+.fp-consume-use:focus-visible .fp-inspect-click { text-decoration: underline; }
 .fp-consume-use canvas { image-rendering: pixelated; }
 .fp-consume-use.is-lowering { animation: fp-consume-lower 420ms 70ms ease-in both; }
 
@@ -128,3 +128,8 @@
   100% { transform: translate(14px, -57px); opacity: 0; }
 }
 @keyframes fp-consume-relief { from { opacity: .2; } to { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .fp-consume-use, .fp-consume-use.is-lowering { animation: none; }
+  .fp-consume-crumbs, .fp-consume-steam { display: none; }
+}

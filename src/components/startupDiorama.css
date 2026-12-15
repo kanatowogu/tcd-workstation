@@ -1,4 +1,4 @@
-﻿.startup-diorama-root {
+.startup-diorama-root {
   position:fixed; inset:0; z-index:9500; background:#040809; color:#eee6d4;
 }
 .startup-diorama-root main {
@@ -26,22 +26,11 @@
   .startup-diorama-root h1 { font-size:12vw }
   .startup-diorama-root:lang(en) h1 { font-size:7vw }
 }
+.startup-diorama-root[data-phase=awakening] main {
+  pointer-events:none; opacity:0; transition:opacity .22s ease-out;
+}
 .tcd-shutter {
-  --edge:#9b6951; position:fixed; inset:0; overflow:hidden; z-index:9800; pointer-events:none;
-  background:repeating-linear-gradient(90deg,transparent 0 5px,#acc4ca1c 7px,#0003 9px);
-  backdrop-filter:blur(3px); animation:tcd-seal ease-in both;
+  position:fixed; inset:0; z-index:9800; pointer-events:none;
+  background:#030404; animation:tcd-seal ease-in both;
 }
-.tcd-shutter[data-variant=rot] { --edge:#953e32 }
-.tcd-shutter[data-variant=bloom] { --edge:#89b8aa }
-.tcd-shutter i {
-  position:absolute; left:50%; top:50%; width:94vmax; height:48vmax;
-  transform-origin:0 0; border-radius:50% 14% 66% 32%;
-  background:radial-gradient(ellipse at center,#020404 51%,#241719 64%,var(--edge) 69%,#110d0c 71%);
-  box-shadow:inset 0 0 1vmax #060202,inset 0 0 2vmax var(--edge);
-  animation:tcd-close .64s cubic-bezier(.5,.02,.38,1) both;
-}
-.tcd-shutter::after { content:""; position:absolute; inset:0; background:#030404; animation:tcd-black .22s .5s both }
-.tcd-shutter:not(:has(i))::after { animation:none }
-@keyframes tcd-close { from { transform:translate(74vmax,-24vmax) rotate(-18deg) } to { transform:translate(-20vmax,-24vmax) rotate(8deg) } }
-@keyframes tcd-black { from {opacity:0} to {opacity:1} }
-@keyframes tcd-seal { from {opacity:0} 24%,100% {opacity:1} }
+@keyframes tcd-seal { from, 42% {opacity:0} 89%,100% {opacity:1} }

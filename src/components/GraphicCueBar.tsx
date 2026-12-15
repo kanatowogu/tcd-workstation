@@ -14,7 +14,7 @@ const cuts = {
 };
 export type ActionCue = Exclude<keyof typeof cuts, 'back'>;
 
-function Pair({ action, escape = false }: { action: keyof typeof cuts; escape?: boolean }) {
+function Pair({ action, escape = false, wheel = false }: { action: keyof typeof cuts; escape?: boolean; wheel?: boolean }) {
   const back = action === 'back';
   return <span>
     {escape ? <svg width="24" height="16" viewBox="0 0 24 16" fill="currentColor">
@@ -22,7 +22,8 @@ function Pair({ action, escape = false }: { action: keyof typeof cuts; escape?: 
       <path d="M3 4h5v2H5v1h3v2H5v1h3v2H3zM9 4h5v2h-3v1h3v5H9v-2h3V9H9zM16 4h5v2h-3v4h3v2h-5z"/>
     </svg> : <svg width="16" height="24" viewBox="0 0 8 12" fill="currentColor">
       <path fillRule="evenodd" d="M2 0h4v1h1v1h1v8H7v1H6v1H2v-1H1v-1H0V2h1V1h1zM1 6v4h1v1h4v-1h1V6zM1 5h2V1H2v1H1zM5 1v4h2V2H6V1z"/>
-      <path fill="#e4cd93" transform={back ? 'translate(8 0) scale(-1 1)' : undefined} d="M0 2h1V1h1V0h1v5H0z"/>
+      {wheel ? <path fill="#e4cd93" d="M3 1h2v4H3z"/> :
+        <path fill="#e4cd93" transform={back ? 'translate(8 0) scale(-1 1)' : undefined} d="M0 2h1V1h1V0h1v5H0z"/>}
     </svg>}
     <svg width="24" height="24" viewBox="0 0 12 12" fill="currentColor"><path d={cuts[action]}/></svg>
   </span>;
@@ -56,10 +57,21 @@ export function GraphicCueBar({ hover, focus, marker, grid, hidden, inked, sent 
   const docs = focus === 'desk_docs';
   const knowsInk = useLearned('ink', inked);
   const knowsTube = useLearned('tube', sent);
+  const [zoomed, setZoomed] = useState(false);
+  const knowsWheel = useLearned('wheel',zoomed);
+  useEffect(()=>{
+    if (!docs || knowsWheel) return;
+    const learn = (e:WheelEvent) => {
+      if (e.target instanceof HTMLCanvasElement && e.defaultPrevented && e.deltaY<0) setZoomed(true);
+    };
+    window.addEventListener('wheel',learn);
+    return ()=>window.removeEventListener('wheel',learn);
+  },[docs,knowsWheel]);
   const step = !knowsInk ? 'ink' : !knowsTube ? 'capsule' : null;
   const action = grid ? null : docs && marker ? 'ink' : hover ?? (docs ? step : null);
   if (hidden || (!action && !focused && !grid)) return null;
   return createPortal(<div className="graphic-cues" aria-hidden="true">
+    {docs && !knowsWheel && !marker && !grid && hover==='drag' && <Pair action="inspect" wheel/>}
     {action && <Pair action={action}/>}
     {(focused || grid) && <Pair action="back" escape={grid || focus === 'monitor'}/>}
   </div>, document.body);

@@ -1,3 +1,4 @@
+import { ServiceBay } from './ServiceBay';
 import { ElevatorCorridorRig } from './PrologueSequence';
 import { GraphicCueBar, type ActionCue } from './GraphicCueBar';
 import type {Kind} from '../utils/spatialGrid';
@@ -72,7 +73,7 @@ export interface DeskSceneProps {
   coffeeSips: number;
   onDrinkCoffee: () => void;
   mintUseCount?: number;
-  onUseMintTin?: () => void;
+  onUseMintTin?: (quick:boolean, index:number, slots:readonly boolean[]) => void;
   endingARedactedCount: number;
   brightness: number;
   drawerLocks: [boolean, boolean, boolean];
@@ -130,12 +131,13 @@ export interface DeskSceneProps {
   onDetachTagCard?: (cardId: string) => void;
   onUnpackDelivery?: () => void;
   onSaddleChange?: (occupied: boolean) => void;
-  onSubmitDossier?: (docId: Ch01DocId) => void;
+  onSubmitDossier?: (docId: Ch01DocId) => boolean;
   onInspectDossier?: (docId: Ch01DocId) => void;
   sealedDossierHeld?: boolean;
   onMagnifierEvade?: () => void;
   onInspectStickyNote?: () => void;
-  onEatDeskBiscuit?: () => void;
+  onEatDeskBiscuit?: (quick?: boolean) => void;
+  inspecting?: import('../types').ConsumableItemId | null;
   manualOpen?: boolean;
   onOpenManual?: () => void;
   onToggleTapeLid?: () => void;
@@ -218,6 +220,31 @@ const CameraController: React.FC<{
   const lastInteractiveRef = useRef<boolean | null>(null);
   const lastVisibleRef = useRef<boolean | null>(null);
   const prevFocusRef = useRef<FocusTarget>(focusTarget);
+  // The lens follows the point under the mouse, including at the edges.
+  // Normalized offsets keep the same framing on resize. Never move a sheet.
+  const reading = useRef({ scale:1, x:0, z:0, goal:1, dx:0, dz:0 });
+  useEffect(()=>{
+    const r=reading.current;
+    Object.assign(r,{scale:1,x:0,z:0,goal:1,dx:0,dz:0});
+    if (focusTarget!=='desk_docs') return;
+    const canvas=gl.domElement;
+    const zoom=(e:WheelEvent)=>{
+      if(e.buttons || e.ctrlKey || e.metaKey || e.deltaY===0) return;
+      e.preventDefault();
+      const bounds=canvas.getBoundingClientRect();
+      const vx=(e.clientX-bounds.left)/bounds.width-.5;
+      const vz=(e.clientY-bounds.top)/bounds.height-.5;
+      const next=THREE.MathUtils.clamp(r.goal*Math.exp(-THREE.MathUtils.clamp(
+        e.deltaY*(e.deltaMode===0?.002:.06),-.49,.49)),1,2.65);
+      const margin=(1-1/next)*.5;
+      const step=1/r.goal-1/next;
+      r.dx=THREE.MathUtils.clamp(r.dx+vx*step,-margin,margin);
+      r.dz=THREE.MathUtils.clamp(r.dz+vz*step,-margin,margin);
+      r.goal=next;
+    };
+    canvas.addEventListener('wheel',zoom,{passive:false});
+    return ()=>canvas.removeEventListener('wheel',zoom);
+  },[gl,focusTarget]);
   const settleRef = useRef(seating ? 1 : 0);
 
   useEffect(() => {
@@ -257,7 +284,7 @@ const CameraController: React.FC<{
       isOverheadDocs ||
       isTapeDeck
         ? 0
-        : state.pointer.x * 0.075;
+        : focusTarget==='monitor' ? 0 : state.pointer.x * .025;
     const swayY =
       isPropInspecting ||
       isLockFocused ||
@@ -265,8 +292,23 @@ const CameraController: React.FC<{
       isOverheadDocs ||
       isTapeDeck
         ? 0
-        : state.pointer.y * 0.048;
+        : focusTarget==='monitor' ? 0 : state.pointer.y * .017;
 
+    // A tall viewport must still include the top drawer and right-hand carrier.
+    const lens = state.camera as THREE.PerspectiveCamera;
+    const frame = state.size.width / Math.max(1, state.size.height);
+    // Pull back with a longer lens for the desk. A tall capsule must stay in
+    // shot without shrinking all three sheets to make room for its parallax.
+    const deskSpan = Math.max(.745, 1.678 / frame);
+    const r=reading.current;
+    const blend=1-Math.exp(-delta*23);
+    r.x+=(r.dx-r.x)*blend;
+    r.z+=(r.dz-r.z)*blend;
+    r.scale=Math.abs(r.goal-r.scale)<.0001?r.goal:r.scale+(r.goal-r.scale)*blend;
+    const fov = isOverheadDocs ? THREE.MathUtils.radToDeg(2*Math.atan(deskSpan / (3.32*r.scale)))
+      : isDrawerInspecting ? THREE.MathUtils.clamp(2*Math.atan(.25 / (.579 * frame))*180/Math.PI,43,76)
+      : focusTarget==='none' ? THREE.MathUtils.clamp(2*Math.atan(.606 / frame)*180/Math.PI,42,81) : 42;
+    if (lens.fov !== fov) { lens.fov=fov; lens.updateProjectionMatrix(); }
     const fovRad =
       ((state.camera as THREE.PerspectiveCamera).fov * Math.PI) / 180;
     const halfTan = Math.tan(fovRad / 2);
@@ -294,28 +336,20 @@ const CameraController: React.FC<{
     } else if (focusTarget === 'lock_drawer_2') {
       targetPos.set(-1.106, 0.185, 0.432);
       desiredLookAt.set(-1.124, 0.185, 0.248);
-    } else if (focusTarget === 'drawer_0') {
-      targetPos.set(-1.01, 1.41, 0.70);
-      desiredLookAt.set(-1.11, 0.95, 0.42);
-    } else if (focusTarget === 'drawer_1') {
-      targetPos.set(-1.01, 1.01, 0.70);
-      desiredLookAt.set(-1.11, 0.55, 0.42);
-    } else if (focusTarget === 'drawer_2') {
-      targetPos.set(-1.01, 0.61, 0.70);
-      desiredLookAt.set(-1.11, 0.15, 0.42);
+    } else if (isDrawerInspecting) {
+      // Look past the lip at the entire tray. The front row holds the clues.
+      const level = focusTarget === 'drawer_0' ? 1.04 : focusTarget === 'drawer_1' ? .64 : .24;
+      targetPos.set(-1.073, level+.452, .574);
+      desiredLookAt.set(-1.111, level-.115, .462);
     } else if (focusTarget === 'desk_docs') {
-      // Reserve the front rail even on ultrawide displays.
-      const desiredSpanZ = .73;
-      const desiredSpanX = 1.47;
-      const distZ = desiredSpanZ / (2 * halfTan);
-      const distX = desiredSpanX / (2 * halfTan * aspect);
-      const dist = Math.min(2.15, Math.max(distZ, distX));
-      targetPos.set(.015, DESK_TOP_Y + dist, .3201);
-      desiredLookAt.set(.015, DESK_TOP_Y, .32);
+      const x=.002+r.x*deskSpan*frame;
+      const z=.33+r.z*deskSpan;
+      targetPos.set(x, DESK_TOP_Y + 1.66, z+.0001);
+      desiredLookAt.set(x, DESK_TOP_Y, z);
     } else if (focusTarget === 'tape_deck') {
       // Tactile angled close-up framing BOTH the multi-cassette tape deck AND the side cassette rack
-      targetPos.set(0.62, 1.18, 0.14);
-      desiredLookAt.set(0.73, 0.80, -0.30);
+      targetPos.set(0.62, 1.255, 0.14);
+      desiredLookAt.set(0.73, 0.875, -0.30);
     } else if (focusTarget === 'partition') {
       targetPos.set(swayX * 0.25, 1.66 + swayY * 0.2, 0.55);
       desiredLookAt.set(swayX * 0.2, 1.64 + swayY * 0.15, -0.82);
@@ -851,7 +885,7 @@ const FrostedPartitionMesh: React.FC<{
       ))}
       <mesh position={[0, 0, 0]}>
         <planeGeometry args={[2.12, 0.64]} />
-        <meshStandardMaterial map={glassTex} roughness={0.35} metalness={0.1} />
+        <meshStandardMaterial map={glassTex} emissiveMap={glassTex} emissive="#dedcc1" emissiveIntensity={lensBroken ? .03 : .48} roughness={0.47} metalness={0.1} />
       </mesh>
     </group>
   );
@@ -930,6 +964,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   onInspectStickyNote,
   onEatDeskBiscuit,
   manualOpen,
+  inspecting,
   onOpenManual,
   onToggleTapeLid,
   onSelectCassette,
@@ -1022,8 +1057,10 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   const container=stack[stack.length-1]??null
   const [grid,publish]=useState<Storage|null>(null)
   const open = (kind: Kind | null) => {
+    if (kind && stack.includes(kind)) { setStack(old => [...old.filter(k=>k!==kind),kind]); return; }
     if (kind === 'mints') soundEngine.playTinSlide();
     else if (kind === 'capsule') soundEngine.playKeyClick();
+    else if (kind === 'biscuits') soundEngine.playWrapperOpen();
     else if (kind) soundEngine.playPaperRustle();
     setStack(old => kind ? [...old.filter(k => k !== kind), kind] : []);
   };
@@ -1038,7 +1075,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
   },[container])
   const [mintSlots, takeMint] = useTray(mintStock);
   const [biscuitSlots, takeBiscuit] = useTray(deskBiscuitsCount);
-  const blocked = internalManualOpen || !!manualOpen;
+  const blocked = internalManualOpen || !!manualOpen || !!inspecting;
   useEffect(() => { setCue(null); open(null); }, [blocked, focusTarget, actStage]);
   const handleOpenManual = () => {
     if (onOpenManual) {
@@ -1055,6 +1092,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
       onContextMenu={(e) => {
         e.preventDefault();
 
+        if (container) { close(container); return; }
         if (internalManualOpen) {
           setInternalManualOpen(false);
           return;
@@ -1077,7 +1115,8 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         camera={{ fov: 42, position: [0, 1.48, 2.12], near: 0.05, far: 20 }}
       >
         <RetroDeskRenderer
-          cacheIdleShadows={actStage >= 3 && isDeskIdle}
+          monitor={focusTarget === 'monitor'}
+          cacheIdleShadows={(actStage >= 3 && isDeskIdle) || focusTarget === 'monitor' || isOverheadDocs}
           mode={isOverheadDocs || focusTarget === 'monitor' ? 'reading' : isDeskIdle ? 'rest' : 'detail'}
           stage={actStage}
           routeTone={effectiveRoute}
@@ -1351,6 +1390,8 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         {/* INSTITUTIONAL GREEN 3-TIER METAL FILING CABINET (POPULATED DRAWER #1) */}
         <CabinetHorrorMotion focusTarget={focusTarget}>
           <FilingCabinetMesh
+            inspecting={focusTarget === 'drawer_0' ? 0 : focusTarget === 'drawer_1' ? 1 : focusTarget === 'drawer_2' ? 2 : null}
+            suggestDrawer={actStage === 1 && dossiers?.d101.status === 'approved' && drawerContents[0].some(id=>id==='file02'||id==='file03')}
             position={[-1.15, 0, -0.06]}
             rotation={[0, 0.08, 0]}
             lang={lang}
@@ -1381,6 +1422,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         </CabinetHorrorMotion>
 
         {/* IMMOVABLE INTERACTABLES: FROSTED PARTITION & CRT MONITOR */}
+        <ServiceBay warm={effectiveRoute==='B'} />
         <FrostedPartitionMesh
           lensBroken={lensBroken}
           lang={lang}
@@ -1438,7 +1480,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
 
         {/* 2583 DESK CALENDAR (NOV 2583 · DAY 13 CIRCLED IN RED INK — CLEAR OF ENLARGED CRT BEZEL) */}
         {!isOverheadDocs && <DeskCalendarMesh
-          position={[0.66, 0.76, -0.10]}
+          position={[.982, .76, -.105]}
           rotation={[0, -0.26, 0]}
           lang={lang}
           showWorldPrompt={showWorldPrompts}
@@ -1448,8 +1490,22 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         />}
 
         {/* INTERACTIVE MULTI-CASSETTE TAPE DECK + SIDE RACK (Back-Right Desk Corner) */}
+        <group position={[.82,.76,-.34]} rotation-y={-.28}>
+          <mesh position={[-.067,.069,0]} castShadow receiveShadow>
+            <boxGeometry args={[.448,.012,.221]}/>
+            <meshStandardMaterial map={walnutTex} roughness={.72}/>
+          </mesh>
+          {[-.265,-.015,.135].map(x=><mesh key={x} position={[x,.0315,0]} castShadow>
+            <boxGeometry args={[.014,.063,.20]}/>
+            <meshStandardMaterial color="#434641" metalness={.23} roughness={.5}/>
+          </mesh>)}
+          <mesh position={[-.066,.034,-.09]}>
+            <boxGeometry args={[.41,.054,.009]}/>
+            <meshStandardMaterial color="#302a21"/>
+          </mesh>
+        </group>
         <TapeDeckCloseup3D
-          position={[0.82, 0.76, -0.32]}
+          position={[0.82, 0.835, -0.34]}
           rotation={[0, -0.28, 0]}
           lang={lang}
           lensBroken={lensBroken}
@@ -1508,7 +1564,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           position={[0.98, 0.762, 0.47]}
           rotation={[0, -0.45, 0]}
         />
-        <InteractableProp
+        {inspecting !== 'item_coffee' && <InteractableProp
           restPosition={[0.98, 0.772, 0.47]}
           restRotation={[0, -0.45 + mugTurn * 0.062, 0]}
           showWorldPrompt={showWorldPrompts}
@@ -1545,7 +1601,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             route={effectiveRoute}
             fillLevel={coffeeSips / 3}
           />
-        </InteractableProp>
+        </InteractableProp>}
 
         {coffeeStock > 0 && (
           <group
@@ -1553,6 +1609,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             onPointerOver={(event) => {
               if (!isDeskIdle && !isOverheadDocs) return;
               event.stopPropagation();
+              if (coffeeSips > 0) return;
               onHoverPropChange(lang === 'zh' ? '猫牌热咖啡罐（开罐续杯）' : 'Cat Coffee Can (Pour & Sip)');
               document.body.style.cursor = 'pointer';
             }}
@@ -1563,14 +1620,14 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
             onClick={(event) => {
               if (!isDeskIdle && !isOverheadDocs) return;
               event.stopPropagation();
-              onDrinkCoffee();
+              if (coffeeSips === 0) onDrinkCoffee();
             }}
           >
             <CatCoffeeCanMesh />
           </group>
         )}
 
-        {(actStage >= 2 || mintStock > 0) && (
+        {inspecting!=='item_mints' && (actStage >= 2 || mintStock > 0) && (
           <InteractableProp
             restPosition={[.642, DESK_TOP_Y, .58]}
             restRotation={[0, Math.PI / 2, 0]}
@@ -1598,6 +1655,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
                 route={effectiveRoute}
                 mintUseCount={mintUseCount}
                 remaining={mintStock}
+                slots={mintSlots}
                 empty={mintStock === 0}
               />
             </group>
@@ -1632,6 +1690,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
         <DeskWorkbench3D
           container={container} open={open} close={close} publish={publish} blocked={blocked}
           key={actStage}
+          lockedRoute={lockedRoute}
           paperSurface={paperSurface}
           lang={lang}
           actStage={actStage}
@@ -1667,6 +1726,7 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           sealedDossierHeld={sealedDossierHeld}
           onMagnifierEvade={onMagnifierEvade}
           onInspectStickyNote={onInspectStickyNote}
+          holdingPack={inspecting==='item_biscuits'}
           onEatDeskBiscuit={() => open('biscuits')}
           onOpenManual={handleOpenManual}
         />
@@ -1680,9 +1740,9 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
           <div key={kind} style={{position:'absolute',zIndex:stack.indexOf(kind)}}>
             <ContainerGrid kind={kind} lang={lang} storage={grid} raise={()=>open(kind)} close={()=>close(kind)}
               slots={kind==='mints'?mintSlots:biscuitSlots} stage={Math.min(3,mintUseCount) as 0|1|2|3}
-              consume={i=>{
-                if(kind==='mints'&&mintSlots[i]){takeMint(i);onUseMintTin?.()}
-                if(kind==='biscuits'&&biscuitSlots[i]){takeBiscuit(i);onEatDeskBiscuit?.()}
+              consume={(i,quick)=>{
+                if(kind==='mints'&&mintSlots[i]){takeMint(i);onUseMintTin?.(!!quick,i,mintSlots)}
+                if(kind==='biscuits'&&biscuitSlots[i]){takeBiscuit(i);onEatDeskBiscuit?.(quick)}
               }}/>
           </div>)}
       </div>}
@@ -1703,16 +1763,21 @@ export const DeskScene: React.FC<DeskSceneProps> = React.memo(({
 function useTray(stock: number) {
   const [slots, setSlots] = useState(() => Array.from({length:6}, (_,i) => i < stock));
   const previous = useRef(stock);
+  const selected = useRef(-1);
   useEffect(() => {
+    // A pick-up is provisional. An Escape leaves the very same well full.
     const refill = stock > previous.current;
+    const picked = selected.current;
+    selected.current = -1;
     previous.current = stock;
     setSlots(old => {
       const occupied = old.filter(Boolean).length;
       if (!stock || !occupied) return Array.from({length:6}, (_,i) => i < stock);
       if (!refill && occupied <= stock) return old;
+      if (occupied === stock+1 && old[picked]) return old.map((v,j)=>j===picked ? false : v);
       let remaining = stock, extra = stock - occupied;
       return old.map(full => full ? remaining-- > 0 : extra-- > 0);
     });
   }, [stock]);
-  return [slots, (i:number) => setSlots(old => old.map((v,j) => j === i ? false : v))] as const;
+  return [slots, (i:number) => { selected.current = i; }] as const;
 }

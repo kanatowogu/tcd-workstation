@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import './startupDiorama.css';
 
 export type GlassEngulfmentVariant = 'rot' | 'bloom' | 'mixed';
@@ -35,8 +35,6 @@ export const GlassEngulfment3D: React.FC<GlassEngulfment3DProps> = ({
   if (!active) return null;
   return (
     <div className="tcd-shutter" data-testid="glass-engulfment-overlay" aria-hidden
-      data-variant={variant} style={{ animationDuration: duration + 'ms' }}>
-      {!reducedMotion && <>{Array.from({length:12},(_,i)=><i key={i} style={{rotate: i*30+"deg", animationDelay: (i%3)*32+"ms"}} />)}</>}
-    </div>
+      data-variant={variant} style={{ animationDuration: duration + 'ms' }}/>
   );
 };

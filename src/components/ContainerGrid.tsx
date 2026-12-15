@@ -14,7 +14,7 @@ export type Storage = {
   original:boolean
 }
 type Props={kind:Kind,lang:'zh'|'en',storage:Storage|null,close:()=>void,raise:()=>void,
- slots:readonly boolean[],consume:(i:number)=>void,stage:MintStage}
+ slots:readonly boolean[],consume:(i:number,quick?:boolean)=>void,stage:MintStage}
 
 let footprint:HTMLDivElement|undefined
 export function clearPreview(){
@@ -77,12 +77,12 @@ export function ContainerGrid({kind,lang,storage,close,raise,slots,consume,stage
     {Array.from({length:cols*rows},(_,i)=><div className="cg-cell" key={i}/>)}
     {items.map(i=>{
       const [w,h]=size(i)
-      const info=food?{title:title+' '+(+i.id+1)}:storage!.describe(i.id)
+      const info=food?{title:title+' '+(+i.id+1)+(zh?' · 左键拿起，右键直接吃':' · Click to pick up, right-click to eat')}:storage!.describe(i.id)
       const sprite=({document:'dossier',reference:'reference',tag:'tag_card',photo:'photo',note:'note',mint:'mint_full',wafer:'biscuit_full'} as const)[i.type]
       return <button key={i.id} className="cg-item" title={info.title} aria-label={info.title}
        style={{left:i.x*30,top:i.y*30,width:w*30,height:h*30}}
        onClick={e=>{if(food)consume(+i.id);else if(!e.detail)storage?.release(i.id,0,0)}}
-       onContextMenu={()=>{if(food)consume(+i.id)}}
+       onContextMenu={()=>{if(food)consume(+i.id,true)}}
        onPointerDown={e=>{
          if(food||e.button!==0)return
          e.currentTarget.setPointerCapture(e.pointerId)

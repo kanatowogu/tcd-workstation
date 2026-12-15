@@ -1,3 +1,4 @@
+import './ponyStg.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActStage, Language } from '../../../types';
 import { soundEngine } from '../../../utils/soundEngine';
@@ -151,6 +152,7 @@ interface SpawnFlash {
 }
 
 interface GameOverStats {
+  outcome: 'lost' | 'clear' | 'survived';
   score: number;
   graze: number;
   timeText: string;
@@ -188,7 +190,7 @@ function scaleRingCount(baseCount: number, mult: number): number {
 }
 
 // Pre-rendered offscreen sprite atlas for locked 60 FPS bullet rendering
-function buildBulletAtlas(): Record<string, HTMLCanvasElement> {
+function buildBulletAtlas(garden=false): Record<string, HTMLCanvasElement> {
   const atlas: Record<string, HTMLCanvasElement> = {};
   const colors: BulletColor[] = ['red', 'cyan', 'gold', 'magenta', 'blue'];
 
@@ -210,6 +212,11 @@ function buildBulletAtlas(): Record<string, HTMLCanvasElement> {
     octx.beginPath();
     octx.arc(10, 10, 9.5, 0, Math.PI * 2);
     octx.fill();
+    octx.strokeStyle = '#190f32';
+    octx.lineWidth = 1.4;
+    octx.beginPath();
+    octx.arc(10, 10, 8.6, 0, Math.PI * 2);
+    octx.stroke();
     atlas[`orb_${col}`] = orb;
 
     // 2. Angelic Feather / Spear Shard — 22x14 (pointing right at angle 0)
@@ -225,9 +232,19 @@ function buildBulletAtlas(): Record<string, HTMLCanvasElement> {
     rctx.fillStyle = pal.outer;
     rctx.beginPath();
     rctx.moveTo(9, 0);
-    rctx.quadraticCurveTo(2, -4.4, -7.5, 0);
-    rctx.quadraticCurveTo(2, 4.4, 9, 0);
+    if (garden) {
+      // A split petal, still with the bright centre and dark border of hostile fire.
+      rctx.bezierCurveTo(4,-3,-5,-6,-8,-2);
+      rctx.lineTo(-6,0);
+      rctx.bezierCurveTo(-11,5,0,6,9,0);
+    } else {
+      rctx.quadraticCurveTo(2, -6.6, -7.5, 0);
+      rctx.quadraticCurveTo(2, 6.6, 9, 0);
+    }
     rctx.fill();
+    rctx.strokeStyle = '#1c0c2e';
+    rctx.lineWidth = 1.45;
+    rctx.stroke();
     rctx.fillStyle = '#ffffff';
     rctx.beginPath();
     rctx.moveTo(6.2, 0);
@@ -260,6 +277,9 @@ function buildBulletAtlas(): Record<string, HTMLCanvasElement> {
     sctx.fillStyle = pal.outer;
     drawCrossStar(8.6, 3.4);
     sctx.fill();
+    sctx.strokeStyle = '#1c0c2e';
+    sctx.lineWidth = 1.5;
+    sctx.stroke();
     sctx.fillStyle = '#ffffff';
     drawCrossStar(5.0, 2.0);
     sctx.fill();
@@ -269,17 +289,26 @@ function buildBulletAtlas(): Record<string, HTMLCanvasElement> {
   return atlas;
 }
 
-function buildSkyBackdrops(): {
+// Cache the illustration at two display pixels per texel. No per-frame
+// gradients or procedural sprite construction during the denser patterns.
+type Sky = 'dawn'|'dusk'|'rot'|'garden';
+function skyFor(stage:ActStage,route:PonyStgAppProps['routeBias']):Sky {
+  if(stage>=3 && route==='A') return 'rot';
+  if(stage>=3 && route==='B') return 'garden';
+  return stage===2?'dusk':'dawn';
+}
+function buildSkyBackdrops(sky:Sky): {
   normal: HTMLCanvasElement;
   decree: HTMLCanvasElement;
+  lancet: HTMLCanvasElement;
 } {
   const normal = document.createElement('canvas');
   normal.width = FIELD_W;
   normal.height = FIELD_H;
   const nctx = normal.getContext('2d')!;
   const ng = nctx.createLinearGradient(0, 0, 0, FIELD_H);
-  ng.addColorStop(0, '#070c1e');
-  ng.addColorStop(0.45, '#101d3c');
+  ng.addColorStop(0, sky==='dawn' ? '#3d587d' : '#070c1e');
+  ng.addColorStop(0.45, sky==='dawn' ? '#203767' : '#101d3c');
   ng.addColorStop(0.85, '#182b56');
   ng.addColorStop(1, '#203666');
   nctx.fillStyle = ng;
@@ -310,6 +339,40 @@ function buildSkyBackdrops(): {
     nctx.fillRect(sx, sy, i % 4 === 0 ? 2 : 1, i % 4 === 0 ? 2 : 1);
   }
 
+  // The actual gates at the vanishing point, with layered cloud banks.
+  const strip = document.createElement('canvas');
+  strip.width=192; strip.height=60;
+  const horizon=strip.getContext('2d')!;
+  function ink(x:number,y:number,w:number,h:number,c:string) {
+    horizon.fillStyle=c; horizon.fillRect(x,y,w,h);
+  }
+  for(const side of [-1,1]){
+    for(let i=0;i<5;i++){
+      const x=94+side*(17+6*i), y=14+2*i;
+      ink(x,y,5,33-y,'#30365a'); ink(x,y,1,33-y,'#958677');
+      ink(x-1,y,7,2,'#645877'); ink(x+2,y-5,1,5,'#c7a670');
+      ink(x+1,y-3,3,1,'#c7a670');
+    }
+    for(let i=0;i<13;i++){
+      const x=96+side*i, y=4+Math.floor(i*i/16);
+      ink(x,y,1,25-y,'#725576'); ink(x,y+3,1,22-y,'#b38373');
+      ink(x,y+4,1,21-y,'#394161'); ink(x,y+1,1,1,'#d7ad75');
+      if(i%3===0) ink(x,y+5,1,20-y,'#927b6c');
+    }
+    for(let i=0;i<12;i++){
+      const x=96+side*(26+i*7), y=20+Math.floor(Math.sin(i*3+side)*4);
+      for(let j=-11;j<=11;j++){
+        const d=Math.floor(Math.sqrt(121-j*j)*.6);
+        ink(x+j,y-d,1,14+d,'#4e5e8a');
+        ink(x+j,y-d,1,1,'#9b8a96');
+        ink(x+j,y-d+3,1,2,'#646992');
+      }
+    }
+  }
+  ink(95,5,2,21,'#be9c76');ink(93,16,6,1,'#f3c383');
+  ink(81,26,30,1,'#ccb181');ink(78,28,36,1,'#806474');
+  nctx.imageSmoothingEnabled=false;
+  nctx.drawImage(strip,0,0,FIELD_W,120);
   // Archangel Judgment Decree backdrop (deep crimson-gold sanctuary)
   const decree = document.createElement('canvas');
   decree.width = FIELD_W;
@@ -322,7 +385,92 @@ function buildSkyBackdrops(): {
   dctx.fillStyle = dg;
   dctx.fillRect(0, 0, FIELD_W, FIELD_H);
 
-  return { normal, decree };
+  // A single, pre-baked arcade tile. Leaded lights repeat at the sides of
+  // the nave, leaving the central flight line free of bright fragments.
+  const lancet = document.createElement('canvas');
+  lancet.width = 27;
+  lancet.height = 90;
+  const tile = lancet.getContext('2d')!;
+  function span(x: number, y: number, w: number, h: number, c: string) {
+    tile.fillStyle = c;
+    tile.fillRect(x,y,w,h);
+  }
+  span(2, 0, 23, 90, '#09132b');
+  for (const x of [3, 21]) {
+    span(x, 6, 3, 80, '#243456');
+    span(x + 1, 4, 1, 82, '#4d5364');
+    span(x - 1, 4, 5, 2, '#877657');
+    span(x - 1, 10, 5, 1, '#636072');
+    span(x - 1, 78, 5, 2, '#877657');
+    span(x - 1, 82, 5, 1, '#636072');
+  }
+  for (const y of [0,86]) {
+    span(0,y,27,4,'#101932');
+    span(1,y+1,25,1,'#80705e');
+    span(3,y+2,21,1,'#46475a');
+  }
+  for (let y=0;y<63;y++) {
+    const half = Math.min(7, Math.floor(Math.sqrt(y * 4)));
+    span(13-half,9+y,2*half+1,1,'#776854');
+    span(14-half,9+y,Math.max(0,2*half-1),1,'#12162f');
+    for (let x=2;x<half-1;x++) {
+      const row = y % 14;
+      const lead = x === Math.abs(7-row);
+      const color = lead ? '#101527' : x < Math.abs(7-row) ? '#574669' : '#314779';
+      span(13+x,9+y,1,1,color);
+      span(13-x,9+y,1,1,color);
+    }
+    if (y%14===7) span(13,9+y,1,1,'#aa8752');
+  }
+  for (let i=0;i<5;i++) {
+    const w=4-Math.abs(2-i);
+    span(13-w,18+i,w*2+1,1,'#17213a');
+    span(14-w,18+i,w*2-1,1,'#7c6452');
+  }
+  span(13,16,1,9,'#b49a65');
+  span(10,20,7,1,'#b49a65');
+  for (let i=0;i<6;i++) span(8+i*2,74,1,3,'#495573');
+  if(sky==='garden'||sky==='rot'){
+    const garden=sky==='garden';
+    const dark=garden?'#4f2e4a':'#210f22';
+    const leaf=garden?'#aa6963':'#6d2939';
+    const light=garden?'#efaa78':'#ac6358';
+    span(2,0,23,90,dark);
+    for(let y=0;y<90;y++){
+      const fold=Math.round(4*Math.sin(y*Math.PI/45));
+      for(const side of [-1,1]){
+        const x=12+side*(9-fold);
+        span(x-1,y,4,1,leaf); span(x,y,1,1,light);
+      }
+    }
+    if(garden){
+      for(const y of [15,45,75]){
+        for(let i=0;i<8;i++){
+          const a=i*Math.PI/4;
+          for(let d=3;d<12;d++){
+            const x=13+Math.round(Math.cos(a)*d);
+            const h=y+Math.round(Math.sin(a)*d);
+            const r=d>6&&d<10?2:1;
+            span(x-r,h-r,r*2,r*2,leaf);
+            span(x,h,1,1,light);
+          }
+        }
+        span(10,y-2,6,4,dark);span(11,y-1,4,2,light);
+      }
+    } else {
+      for(const y of [14,60]){
+        for(let i=-9;i<=9;i++){
+          const depth=Math.floor(6*(1-(i/10)**2));
+          span(13+i,y-depth-1,1,2*depth+3,leaf);
+          span(13+i,y-depth+1,1,depth*2-1,light);
+        }
+        span(10,y-4,7,9,dark);span(11,y-3,2,2,light);
+      }
+      span(4,28,19,15,'#2c101d');span(5,29,17,13,'#58303a');
+      tile.font='bold 8px monospace';tile.fillStyle='#be8b6a';tile.fillText('304',6,38);
+    }
+  }
+  return { normal, decree, lancet };
 }
 
 function drawRoseWindowHalo(
@@ -361,7 +509,7 @@ function drawRoseWindowHalo(
 
 function drawScrollingBackground(
   ctx: CanvasRenderingContext2D,
-  backdrops: { normal: HTMLCanvasElement; decree: HTMLCanvasElement },
+  backdrops: ReturnType<typeof buildSkyBackdrops>,
   t: number,
   decreeAlpha: number
 ) {
@@ -405,26 +553,12 @@ function drawScrollingBackground(
     ctx.stroke();
   }
 
-  // Flanking marble sanctuary pillars
-  const pillarSpeed = (t * 60) % 180;
-  for (let p = -1; p < 4; p++) {
-    const py = p * 180 + pillarSpeed;
-    ctx.fillStyle = 'rgba(18, 30, 58, 0.84)';
-    ctx.fillRect(10, py, 24, 96);
-    ctx.fillStyle = 'rgba(220, 208, 178, 0.22)';
-    ctx.fillRect(32, py, 2, 96);
-    ctx.fillStyle = 'rgba(232, 198, 118, 0.28)';
-    ctx.fillRect(6, py, 32, 7);
-    ctx.fillRect(6, py + 89, 32, 7);
-
-    const ry = py + 84;
-    ctx.fillStyle = 'rgba(18, 30, 58, 0.84)';
-    ctx.fillRect(FIELD_W - 34, ry, 24, 96);
-    ctx.fillStyle = 'rgba(220, 208, 178, 0.22)';
-    ctx.fillRect(FIELD_W - 34, ry, 2, 96);
-    ctx.fillStyle = 'rgba(232, 198, 118, 0.28)';
-    ctx.fillRect(FIELD_W - 38, ry, 32, 7);
-    ctx.fillRect(FIELD_W - 38, ry + 89, 32, 7);
+  ctx.imageSmoothingEnabled = false;
+  const offset = Math.floor(t * 48) % 180;
+  for (let i=-1; i<3; i++) {
+    const py = 180 * i + offset;
+    ctx.drawImage(backdrops.lancet, -6, py, 54, 180);
+    ctx.drawImage(backdrops.lancet, FIELD_W - 48, py, 54, 180);
   }
 
   // Drifting heavenly clouds
@@ -899,7 +1033,14 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
   onTriggerBossCrash,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const crashedRef = useRef(false);
+  const crash = useRef(onTriggerBossCrash);
+  const pause = useRef(false);
+  const [paused, setPaused] = useState(false);
+  const setPause = useCallback((value: boolean) => {
+    pause.current = value;
+    setPaused(value);
+  }, []);
+  useEffect(() => { crash.current = onTriggerBossCrash; }, [onTriggerBossCrash]);
   const isActiveRef = useRef(isActive);
   useEffect(() => {
     isActiveRef.current = isActive;
@@ -912,10 +1053,10 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
   const maliceElRef = useRef<HTMLDivElement>(null);
   const grazeElRef = useRef<HTMLDivElement>(null);
   const timeElRef = useRef<HTMLDivElement>(null);
-  const fpsElRef = useRef<HTMLDivElement>(null);
 
   const [screen, setScreen] = useState<StgScreen>('title');
   const [titleCursor, setTitleCursor] = useState<0 | 1>(0);
+  const chooserOpened = useRef(-Infinity);
   const [selectedDifficulty, setSelectedDifficulty] =
     useState<StgDifficulty>('normal');
   const [runId, setRunId] = useState(0);
@@ -928,13 +1069,17 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
 
   const startRunWithDifficulty = useCallback((diff: StgDifficulty) => {
     soundEngine.playCreditChime();
-    crashedRef.current = false;
+    setPause(false);
     setSelectedDifficulty(diff);
     setGameOver(null);
     setBanner('prep');
     setScreen('playing');
     setRunId((v) => v + 1);
-  }, []);
+  }, [setPause]);
+
+  useEffect(() => {
+    if (!isActive && screen === 'playing' && !gameOver) setPause(true);
+  }, [isActive, screen, gameOver, setPause]);
 
   const returnToTitle = useCallback(() => {
     soundEngine.playKeyClick();
@@ -955,7 +1100,6 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
     if (maliceElRef.current) maliceElRef.current.textContent = '1.00 / 4.00';
     if (grazeElRef.current) grazeElRef.current.textContent = '0';
     if (timeElRef.current) timeElRef.current.textContent = '0:00';
-    if (fpsElRef.current) fpsElRef.current.textContent = '60.0 fps';
   }, [screen, selectedDifficulty]);
 
   // Keyboard navigation for Title, Controls, and Difficulty Selection screens
@@ -963,7 +1107,8 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
     if (screen === 'playing') return;
 
     const onMenuKeyDown = (e: KeyboardEvent) => {
-      if (!isActiveRef.current) return;
+      if (!isActiveRef.current || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.repeat) return;
+      if (e.target instanceof Element && e.target.closest('.hc-stg-shell button:focus-visible') && ['Enter', ' '].includes(e.key)) return;
       const k = e.key.toLowerCase();
 
       if (screen === 'title') {
@@ -1030,8 +1175,8 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
       }
     };
 
-    window.addEventListener('keydown', onMenuKeyDown);
-    return () => window.removeEventListener('keydown', onMenuKeyDown);
+    window.addEventListener('keydown', onMenuKeyDown, true);
+    return () => window.removeEventListener('keydown', onMenuKeyDown, true);
   }, [screen, titleCursor, selectedDifficulty, startRunWithDifficulty]);
 
   // Subtle animated celestial gate attract backdrop while on Title / Controls / Difficulty
@@ -1042,7 +1187,7 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
-    const backdrops = buildSkyBackdrops();
+    const backdrops = buildSkyBackdrops(skyFor(actStage,routeBias));
     let raf = 0;
     let lastTime = performance.now();
     let accumulator = 0;
@@ -1052,6 +1197,10 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
     const loop = (now: number) => {
       const rawDt = Math.max(0, (now - lastTime) / 1000);
       lastTime = now;
+      if (!isActiveRef.current && hasRendered) {
+        raf = window.requestAnimationFrame(loop);
+        return;
+      }
       accumulator += Math.min(MAX_FRAME_DT, rawDt);
 
       let steps = 0;
@@ -1083,7 +1232,7 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
 
     raf = window.requestAnimationFrame(loop);
     return () => window.cancelAnimationFrame(raf);
-  }, [screen]);
+  }, [screen,actStage,routeBias]);
 
   // Core Gameplay Loop — ONLY active when screen === 'playing'
   useEffect(() => {
@@ -1094,8 +1243,8 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
     if (!ctx) return;
 
     const profile = DIFFICULTY_PROFILES[selectedDifficulty];
-    const atlas = buildBulletAtlas();
-    const backdrops = buildSkyBackdrops();
+    const atlas = buildBulletAtlas(skyFor(actStage,routeBias)==='garden');
+    const backdrops = buildSkyBackdrops(skyFor(actStage,routeBias));
 
     const keys = new Set<string>();
     const player = {
@@ -1119,6 +1268,9 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
     let bossSpawned = false;
     let bossEnteredAt = 0;
     let decreeTriggered = false;
+    let decreeSince = 0;
+    let bossDue = 85;
+    let nextPickupChime = 0;
     let decreeAlpha = 0;
     let waveTimer = 0;
     let waveIndex = 0;
@@ -1127,9 +1279,6 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
     let stageTime = 0;
     let isGameOver = false;
 
-    let simTicksCount = 0;
-    let fpsClock = 0;
-    let displayedFps = 60.0;
     let currentBanner: 'prep' | 'none' | 'boss' | 'decree' = 'prep';
     setBanner('prep');
     setGameOver(null);
@@ -1218,6 +1367,39 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
       }
     };
 
+    const destroyEnemy = (en: Enemy) => {
+      score +=
+        en.kind === 'midboss' ? 8000 : en.kind === 'ophanim' ? 1200 : 400;
+      if (en.kind === 'midboss') {
+        shakeTimer = 0.35;
+        // Keep a short collection window instead of an empty 25-second runway.
+        bossDue = Math.min(bossDue, stageTime - PREP_DURATION + 3.5);
+      }
+      const drops =
+        en.kind === 'midboss' ? 8 : en.kind === 'ophanim' ? 3 : 2;
+      for (let d = 0; d < drops; d++) {
+        pickups.push({
+          x: en.x + (Math.random() - 0.5) * 32,
+          y: en.y + (Math.random() - 0.5) * 18,
+          vy: -75 - Math.random() * 35,
+          kind: d % 2 === 0 ? 'malice' : 'soul',
+        });
+      }
+      for (let s = 0; s < 10; s++) {
+        const a = (Math.PI * 2 * s) / 10;
+        sparks.push({
+          x: en.x,
+          y: en.y,
+          vx: Math.cos(a) * 110,
+          vy: Math.sin(a) * 110,
+          life: 0.35,
+          maxLife: 0.35,
+          color: '#ff8cc8',
+          size: 3,
+        });
+      }
+    };
+
     const triggerHellfire = () => {
       if (isGameOver || hellfire <= 0 || player.hellfireFlash > 0.2) return;
       hellfire -= 1;
@@ -1231,8 +1413,13 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
         score += 120;
       }
       eBullets.length = 0;
-      for (const en of enemies) {
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const en = enemies[i];
         en.hp -= 120;
+        if (en.hp <= 0 && en.kind !== 'boss') {
+          destroyEnemy(en);
+          enemies.splice(i, 1);
+        }
       }
     };
 
@@ -1261,6 +1448,7 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
         isGameOver = true;
         if (impLifeElRef.current) impLifeElRef.current.textContent = '—';
         setGameOver({
+          outcome: 'lost',
           score,
           graze,
           timeText: formatTime(stageTime),
@@ -1289,16 +1477,17 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!isActiveRef.current) {
+      if (!isActiveRef.current || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) {
         keys.clear();
         return;
       }
       const k = e.key.toLowerCase();
       if (isGameOver) {
+        if (e.repeat || (e.target instanceof Element && e.target.closest('.hc-gameover-overlay button') && ['enter', ' '].includes(k))) return;
         if (k === 'enter' || k === 'r' || k === 'z') {
           e.preventDefault();
           e.stopPropagation();
-          setRunId((v) => v + 1);
+          startRunWithDifficulty(selectedDifficulty);
           return;
         }
         if (k === 'x' || k === 'escape') {
@@ -1307,7 +1496,18 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
           returnToTitle();
           return;
         }
+        return;
       }
+      if (pause.current && e.target instanceof Element && e.target.closest('.hc-pause button') && (k === 'enter' || k === ' ')) return;
+      if (k === 'p' || (pause.current && (k === 'enter' || k === ' '))) {
+        e.preventDefault();
+        if (!e.repeat) {
+          keys.clear();
+          setPause(!pause.current);
+        }
+        return;
+      }
+      if (pause.current) return;
       if (
         [
           'arrowup',
@@ -1328,7 +1528,7 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
         e.stopPropagation();
       }
       keys.add(k);
-      if (k === 'x') triggerHellfire();
+      if (k === 'x' && !e.repeat && stageTime >= PREP_DURATION) triggerHellfire();
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
@@ -1337,9 +1537,12 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
 
     const onBlur = () => {
       keys.clear();
+      if (!isGameOver) setPause(true);
     };
+    const onVisibility = () => { if (document.hidden) onBlur(); };
+    document.addEventListener('visibilitychange', onVisibility);
 
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
 
@@ -1511,7 +1714,7 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
             phaseAngle: 0,
           });
           soundEngine.playStgBossAlarm();
-        } else if (combatTime >= 85 && !bossSpawned) {
+        } else if (combatTime >= bossDue && !bossSpawned) {
           bossSpawned = true;
           bossEnteredAt = stageTime;
           for (let i = enemies.length - 1; i >= 0; i--) {
@@ -1557,11 +1760,11 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
                 ? 11
                 : 8;
         if (
-          player.invuln <= 0 &&
+          en.hp > 0 && player.invuln <= 0 &&
           Math.hypot(en.x - player.x, en.y - player.y) < bodyR + PLAYER_HITBOX_R
         ) {
           handlePlayerCollision();
-          if (isGameOver) break;
+          if (isGameOver) return false;
         }
 
         if (en.kind === 'cherub') {
@@ -1630,6 +1833,7 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
           if (!en.inDecree && hpRatio <= 0.55) {
             en.inDecree = true;
             decreeTriggered = true;
+            decreeSince = stageTime;
             eBullets.length = 0;
             shakeTimer = 0.3;
             soundEngine.playStgBossAlarm();
@@ -1675,25 +1879,20 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
             }
           }
 
-          // Gate boss BSOD crash to S2+ so S1 stays 99% grounded normal arcade STG
-          if (
-            !crashedRef.current &&
-            (en.hp <= 0 || stageTime - bossEnteredAt >= 28)
-          ) {
-            crashedRef.current = true;
+          // The stage-one arcade is mundane. Later victories alone break out to the OS.
+          if (en.hp <= 0 || stageTime - bossEnteredAt >= 28) {
+            isGameOver = true;
             if (actStage >= 2) {
-              onTriggerBossCrash();
+              crash.current();
               return true;
             }
-            isGameOver = true;
-            const mins = Math.floor(stageTime / 60);
-            const secs = Math.floor(stageTime % 60);
+            score += 25000;
+            soundEngine.playCreditChime();
             setGameOver({
-              score: score + 25000,
-              graze,
-              timeText: `${mins}:${String(secs).padStart(2, '0')}`,
+              outcome: en.hp <= 0 ? 'clear' : 'survived',
+              score, graze, timeText: formatTime(stageTime),
             });
-            return true;
+            return false;
           }
         }
       }
@@ -1732,32 +1931,7 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
               });
             }
             if (en.hp <= 0 && en.kind !== 'boss') {
-              score +=
-                en.kind === 'midboss' ? 8000 : en.kind === 'ophanim' ? 1200 : 400;
-              if (en.kind === 'midboss') shakeTimer = 0.35;
-              const drops =
-                en.kind === 'midboss' ? 8 : en.kind === 'ophanim' ? 3 : 2;
-              for (let d = 0; d < drops; d++) {
-                pickups.push({
-                  x: en.x + (Math.random() - 0.5) * 32,
-                  y: en.y + (Math.random() - 0.5) * 18,
-                  vy: -75 - Math.random() * 35,
-                  kind: d % 2 === 0 ? 'malice' : 'soul',
-                });
-              }
-              for (let s = 0; s < 10; s++) {
-                const a = (Math.PI * 2 * s) / 10;
-                sparks.push({
-                  x: en.x,
-                  y: en.y,
-                  vx: Math.cos(a) * 110,
-                  vy: Math.sin(a) * 110,
-                  life: 0.35,
-                  maxLife: 0.35,
-                  color: '#ff8cc8',
-                  size: 3,
-                });
-              }
+              destroyEnemy(en);
               enemies.splice(j, 1);
             }
             break;
@@ -1785,7 +1959,8 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
         const dxP = b.x - player.x;
         const dyP = b.y - player.y;
         const distSq = dxP * dxP + dyP * dyP;
-        if (!b.grazed && distSq < 400) {
+        const hitDist = PLAYER_HITBOX_R + b.radius * 0.55;
+        if (!b.grazed && player.invuln <= 0 && distSq >= hitDist * hitDist && distSq < 400) {
           b.grazed = true;
           graze += 1;
           score += 80;
@@ -1803,11 +1978,10 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
           }
         }
 
-        const hitDist = PLAYER_HITBOX_R + b.radius * 0.55;
         if (player.invuln <= 0 && distSq < hitDist * hitDist) {
           eBullets.splice(i, 1);
           handlePlayerCollision();
-          if (isGameOver) break;
+          if (isGameOver) return false;
         }
       }
 
@@ -1823,12 +1997,14 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
           p.y += p.vy * dt;
         }
         if (Math.hypot(p.x - player.x, p.y - player.y) < 22) {
+          const canChime = stageTime >= nextPickupChime;
+          if (canChime) nextPickupChime = stageTime + 0.075;
           if (p.kind === 'malice') {
             malice = Math.min(4.0, Math.round((malice + 0.25) * 100) / 100);
-            soundEngine.playCreditChime();
+            if (canChime) soundEngine.playCreditChime();
           } else {
             score += 400;
-            soundEngine.playKeyClick();
+            if (canChime) soundEngine.playKeyClick();
           }
           pickups.splice(i, 1);
           continue;
@@ -1869,7 +2045,7 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
       const isGarden = actStage >= 3 && routeBias === 'B';
       if (isClinical) {
         const isEarly = actStage === 2;
-        ctx.fillStyle = isEarly ? 'rgba(14, 24, 22, 0.28)' : 'rgba(28, 7, 12, 0.72)';
+        ctx.fillStyle = isEarly ? 'rgba(14, 24, 22, 0.28)' : 'rgba(38, 6, 16, 0.45)';
         ctx.fillRect(0, 0, FIELD_W, FIELD_H);
         const scroll = (stageTime * 48) % 64;
         ctx.strokeStyle = isEarly ? 'rgba(139, 114, 120, 0.23)' : 'rgba(168, 32, 52, 0.42)';
@@ -1886,9 +2062,9 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
       } else if (isGarden) {
         // S3-B: Saya no Uta luminous warm peach-gold / pastel-rose blooming garden
         const grad = ctx.createLinearGradient(0, 0, 0, FIELD_H);
-        grad.addColorStop(0, 'rgba(77, 35, 52, 0.88)');
-        grad.addColorStop(0.5, 'rgba(201, 107, 110, 0.86)');
-        grad.addColorStop(1, 'rgba(245, 195, 150, 0.84)');
+        grad.addColorStop(0, 'rgba(77, 35, 52, 0.51)');
+        grad.addColorStop(0.5, 'rgba(184, 93, 113, 0.61)');
+        grad.addColorStop(1, 'rgba(231, 141, 108, 0.62)');
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, FIELD_W, FIELD_H);
         // Drifting golden pollen motes & blush-rose petals behind bullets
@@ -1902,7 +2078,7 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
               ? 'rgba(255, 214, 196, 0.68)'
               : 'rgba(255, 178, 196, 0.64)';
           ctx.beginPath();
-          ctx.ellipse(px, py, p % 3 === 0 ? 3.2 : 5.5, p % 3 === 0 ? 3.2 : 2.6, stageTime * 0.8 + p, 0, Math.PI * 2);
+          ctx.ellipse(px, py, p % 3 === 0 ? 1 : 2.3, 1, stageTime * 0.8 + p, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -2022,6 +2198,17 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
         ctx.fillRect(0, 0, FIELD_W, FIELD_H);
       }
 
+      // Keep the focus core legible over dense patterns, especially on the warm route.
+      if (!isGameOver && (isPrecision || player.deathbombTimer > 0)) {
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, PLAYER_HITBOX_R + 1, 0, Math.PI * 2);
+        ctx.strokeStyle = '#1b0e2b';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = player.deathbombTimer > 0 ? '#ff3468' : '#fffbea';
+        ctx.fill();
+      }
+
       if (activeBoss) {
         const ratio = Math.max(0, activeBoss.hp / activeBoss.maxHp);
         ctx.fillStyle = 'rgba(10, 12, 24, 0.84)';
@@ -2052,6 +2239,12 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
       const rawDt = Math.max(0, (now - lastTime) / 1000);
       lastTime = now;
 
+      if (pause.current || !isActiveRef.current) {
+        keys.clear();
+        accumulator = 0;
+        raf = window.requestAnimationFrame(loop);
+        return;
+      }
       const clampedDt = Math.min(MAX_FRAME_DT, rawDt);
       accumulator += clampedDt;
 
@@ -2061,7 +2254,6 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
         triggeredCrash = stepSimulation(FIXED_DT);
         accumulator -= FIXED_DT;
         steps += 1;
-        simTicksCount += 1;
         if (triggeredCrash) return;
       }
 
@@ -2074,17 +2266,8 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
         hasRendered = true;
       }
 
-      // Capped simulation rate readout (strictly <= 60.0 fps on high-refresh monitors)
-      fpsClock += rawDt;
-      if (fpsClock >= 0.5) {
-        const rawRate = simTicksCount / fpsClock;
-        displayedFps = Math.min(60.0, Math.round(rawRate * 10) / 10);
-        simTicksCount = 0;
-        fpsClock = 0;
-      }
-
       hudSyncTimer += clampedDt;
-      if (hudSyncTimer >= 0.08) {
+      if (hudSyncTimer >= 0.08 || isGameOver) {
         hudSyncTimer = 0;
         if (scoreElRef.current)
           scoreElRef.current.textContent = String(score).padStart(8, '0');
@@ -2098,13 +2281,10 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
           maliceElRef.current.textContent = `${malice.toFixed(2)} / 4.00`;
         if (grazeElRef.current) grazeElRef.current.textContent = String(graze);
         if (timeElRef.current) timeElRef.current.textContent = formatTime(stageTime);
-        if (fpsElRef.current)
-          fpsElRef.current.textContent = `${displayedFps.toFixed(1)} fps`;
-
         const nextBanner: 'prep' | 'none' | 'boss' | 'decree' =
           stageTime < PREP_DURATION - 0.3
             ? 'prep'
-            : decreeTriggered
+            : decreeTriggered && stageTime - decreeSince < 2.4
               ? 'decree'
               : bossSpawned && stageTime - bossEnteredAt < 2.6
                 ? 'boss'
@@ -2115,17 +2295,18 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
         }
       }
 
-      raf = window.requestAnimationFrame(loop);
+      if (!isGameOver) raf = window.requestAnimationFrame(loop);
     };
 
     raf = window.requestAnimationFrame(loop);
     return () => {
       window.cancelAnimationFrame(raf);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [screen, selectedDifficulty, onTriggerBossCrash, lang, runId, returnToTitle, actStage, routeBias]);
+  }, [screen, selectedDifficulty, runId, returnToTitle, startRunWithDifficulty, setPause, actStage, routeBias]);
 
   const stageSubtitle = lang === 'zh' ? '第一重天 · 珍珠圣门' : 'STAGE I · PEARLY GATES';
 
@@ -2144,8 +2325,9 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
           <div className="hc-left-ctrl-title">
             {lang === 'zh' ? '街机键位' : 'ARCADE CONTROLS'}
           </div>
+          <div className="hc-left-ctrl-row"><kbd>AUTO</kbd><span>{lang === 'zh' ? '自动射击' : 'Auto fire'}</span></div>
           <div className="hc-left-ctrl-row"><kbd>WASD / ↑↓←→</kbd><span>{lang === 'zh' ? '移动' : 'Move'}</span></div>
-          <div className="hc-left-ctrl-row"><kbd>Z</kbd><span>{lang === 'zh' ? '射击 (自动)' : 'Fire (Auto)'}</span></div>
+          <div className="hc-left-ctrl-row"><kbd>P</kbd><span>{lang === 'zh' ? '暂停 / 继续' : 'Pause / Resume'}</span></div>
           <div className="hc-left-ctrl-row"><kbd>Shift</kbd><span>{lang === 'zh' ? '聚焦显核' : 'Focus Core'}</span></div>
           <div className="hc-left-ctrl-row"><kbd>X</kbd><span>{lang === 'zh' ? '劫火清屏' : 'Hellfire'}</span></div>
         </div>
@@ -2183,9 +2365,10 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
                 type="button"
                 data-testid="stg-start-btn"
                 className={`hc-menu-btn ${titleCursor === 0 ? 'active' : ''}`}
-                onMouseEnter={() => setTitleCursor(0)}
+                onMouseMove={() => setTitleCursor(0)}
                 onClick={() => {
                   soundEngine.playKeyClick();
+                  chooserOpened.current = performance.now();
                   setScreen('difficulty');
                 }}
               >
@@ -2199,7 +2382,7 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
                 type="button"
                 data-testid="stg-controls-btn"
                 className={`hc-menu-btn ${titleCursor === 1 ? 'active' : ''}`}
-                onMouseEnter={() => setTitleCursor(1)}
+                onMouseMove={() => setTitleCursor(1)}
                 onClick={() => {
                   soundEngine.playKeyClick();
                   setScreen('controls');
@@ -2233,10 +2416,8 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
                   <span>{lang === 'zh' ? '自由移动小恶魔' : 'Move Little Demon'}</span>
                 </div>
                 <div className="hc-controls-row">
-                  <kbd>Z</kbd>
-                  <span>
-                    {lang === 'zh' ? '魔弹射击（含自动连射）' : 'Magic Fire (Auto-Fire On)'}
-                  </span>
+                  <kbd>P</kbd>
+                  <span>{lang === 'zh' ? '暂停 / 继续 · 自动连射' : 'Pause / Resume · Auto-fire'}</span>
                 </div>
                 <div className="hc-controls-row">
                   <kbd>Shift</kbd>
@@ -2290,8 +2471,16 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
                     className={`hc-diff-card diff-${diffId} ${
                       isSelected ? 'active' : ''
                     }`}
-                    onMouseEnter={() => setSelectedDifficulty(diffId)}
-                    onClick={() => startRunWithDifficulty(diffId)}
+                    onMouseMove={e => {
+                      // Opening this chooser places HARD under the Start button.
+                      // A stationary pointer must not override a keyboard choice.
+                      if (e.movementX || e.movementY) setSelectedDifficulty(diffId);
+                    }}
+                    onClick={e => {
+                      // Avoid a double-click on START falling through to the next screen.
+                      if (e.detail && performance.now() - chooserOpened.current < 240) return;
+                      startRunWithDifficulty(diffId);
+                    }}
                   >
                     <div className="hc-diff-card-top">
                       <span className="hc-diff-name">
@@ -2361,16 +2550,30 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
           </div>
         )}
 
+        {screen === 'playing' && paused && !gameOver && (
+          <div className="hc-gameover-overlay hc-pause">
+            <div className="hc-gameover-title">{lang === 'zh' ? '暂停' : 'PAUSED'}</div>
+            <button type="button" className="hc-retry-btn" onClick={() => setPause(false)}>
+              {lang === 'zh' ? '继续 (P)' : 'RESUME (P)'}
+            </button>
+            <button type="button" className="hc-back-btn" onClick={returnToTitle}>
+              {lang === 'zh' ? '返回标题' : 'RETURN TO TITLE'}
+            </button>
+          </div>
+        )}
         {/* GAME OVER OVERLAY */}
         {screen === 'playing' && gameOver && (
-          <div className="hc-gameover-overlay" data-testid="stg-gameover-overlay">
+          <div className="hc-gameover-overlay" data-testid="stg-gameover-overlay" data-result={gameOver.outcome}>
             <div className="hc-gameover-title">
-              {lang === 'zh' ? '魔躯溃散' : 'IMP DEFEATED'}
+              {gameOver.outcome === 'lost' ? (lang === 'zh' ? '魔躯溃散' : 'IMP DEFEATED')
+                : (lang === 'zh' ? '圣门突破' : 'STAGE CLEAR')}
             </div>
             <div className="hc-gameover-sub">
-              {lang === 'zh'
-                ? '小恶魔未能突破珍珠圣门。'
-                : 'The little demon failed to breach the Pearly Gates.'}
+              {gameOver.outcome === 'lost'
+                ? (lang === 'zh' ? '小恶魔未能突破珍珠圣门。' : 'The little demon failed to breach the Pearly Gates.')
+                : gameOver.outcome === 'clear'
+                  ? (lang === 'zh' ? '炽天使击破  +25,000' : 'SERAPH DEFEATED  +25,000')
+                  : (lang === 'zh' ? '守过最后一波  +25,000' : 'LAST WAVE SURVIVED  +25,000')}
             </div>
             <div className="hc-gameover-stats">
               <div>
@@ -2413,9 +2616,7 @@ export const PonyStgApp: React.FC<PonyStgAppProps> = ({
           </div>
         )}
 
-        <div className="hc-fps-badge" ref={fpsElRef}>
-          60.0 fps
-        </div>
+
       </div>
 
       <aside className="hc-sidebar-hud">

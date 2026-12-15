@@ -52,7 +52,8 @@ function pointerProximity(pointer: EcosystemPointer, point: THREE.Vector3, radiu
 }
 
 function startledThrob(motion: { near: boolean; age: number }, near: boolean, delta: number) {
-  motion.age = near && !motion.near ? 0 : motion.age + delta;
+  // Passing back over a fold must not cut off the contraction mid-beat.
+  motion.age = near && !motion.near && motion.age > 1.4 ? 0 : motion.age + delta;
   motion.near = near;
   return .061 * Math.sin(Math.PI * Math.min(1, motion.age / .94)) ** 2;
 }

@@ -1,3 +1,4 @@
+import { getDeskDossier } from '../utils/campaignDesk';
 import { PlanterBase, FoldedLeaf, FileBoxTrim, MakerSeal, MintPress, TinLatch, TinLidLining, CabinetFrame, ArchivePull, DrawerBeading, LampCap, LampMechanics, LunchClips } from './WorkshopJoinery';
 import { horrorEventEngine } from '../utils/horrorEventEngine';
 import type { ActStage } from '../types';
@@ -253,11 +254,12 @@ export const InteractableProp: React.FC<InteractablePropProps> = ({
         <mesh position={[0, -.005, 0]} scale={[.003, .001, .002]}><sphereGeometry args={[1, 7, 4]} /><meshStandardMaterial color="#2c1619" /></mesh>
       </group>}
       {/* Subtle rim highlight when hovered on desk */}
-      {hovered && !isFocused && (
+      {hovered && !isFocused && interactionEnabled && (
         <pointLight
-          position={[0, 0.14, 0]}
-          intensity={0.45}
-          distance={0.55}
+          position={[-0.108, 0.214, 0.09]}
+          intensity={0.042}
+          distance={0.42}
+          decay={1.6}
           color="#fff2d6"
         />
       )}
@@ -518,7 +520,38 @@ function useSupplyLabel(kind: 'mint' | 'coffee' | 'biscuit') {
     ctx.fillStyle = '#00000018';
     for (let i = 0; i < 95; i++) ctx.fillRect((i * 37 + 11) % 128, (i * 29 + 5) % 64, 1, 1);
 
-    const result = new THREE.CanvasTexture(canvas);
+    // Keep the readable front panel, but unfold two lacquered gussets and a
+    // crimped reverse instead of projecting the title through both sides.
+    let printed = canvas;
+    if (kind === 'biscuit') {
+      printed = document.createElement('canvas');
+      printed.width = 128;
+      printed.height = 192;
+      const ink = printed.getContext('2d')!;
+      ink.fillStyle = '#732c22';
+      ink.fillRect(0,0,128,192);
+      ink.drawImage(canvas,0,32);
+      ink.fillStyle = '#e9c38b';
+      for (const y of [5, 25, 102, 122]) ink.fillRect(0,y,128,2);
+      for (let x=4;x<128;x+=10) {
+        ink.fillRect(x,15,4,4);
+        ink.fillRect(x,111,4,4);
+      }
+      ink.fillStyle = '#b37c48';
+      ink.fillRect(0,128,128,64);
+      ink.fillStyle = '#87532f';
+      ink.fillRect(0,153,128,9);
+      ink.fillStyle = '#dfb686';
+      ink.fillRect(0,154,128,2);
+      ink.fillStyle = '#593324';
+      ink.font = 'bold 9px monospace';
+      ink.fillText('L · 02  /  06',43,177);
+      for (let x=1;x<128;x+=3) {
+        ink.fillStyle = x%5===0 ? '#190b0529' : '#f5e8ae0a';
+        ink.fillRect(x,0,1,192);
+      }
+    }
+    const result = new THREE.CanvasTexture(printed);
     result.colorSpace = THREE.SRGBColorSpace;
     result.magFilter = result.minFilter = THREE.NearestFilter;
     return result;
@@ -614,17 +647,24 @@ export function ReedBiscuitPackMesh({
   const wrapper = useMemo(()=>{
     const mesh = new THREE.BufferGeometry();
     const xyz:number[]=[], uv:number[]=[], indices:number[]=[];
-    const section = [[-1,0],[-1,.82],[-.89,.98],[0,1],[.89,.98],[1,.82],[1,0],[0,0],[-1,0]];
+    // Break the UV seam at the lower right corner so the underside samples
+    // only the folded reverse face. Coordinates are normalized across the wrap.
+    const section = [
+      [-1,0,64],[-1,.82,96],[-.89,.98,98],[0,1,128],[.89,.98,158],[1,.82,160],[1,0,192],
+      [1,0,0],[0,0,32],[-1,0,64],
+    ];
     for(let j=0;j<=32;j++){
       const u=j/32;
       const fold=Math.min(1,j/6);
-      section.forEach(([x,y],k)=>{
-        const torn=j===32 ? .0015*Math.sin((k%8)*17) : 0;
-        xyz.push(x*(.044-.004*fold),.003+sleeveH*(.42*(1-fold)+y*fold)+.0006*Math.sin(j*2+k),
+      section.forEach(([x,y,v],k)=>{
+        const corner=k===7?6:k===9?0:k;
+        const torn=j===32 ? .0015*Math.sin(corner*17) : 0;
+        xyz.push(x*(.044-.004*fold),.003+sleeveH*(.42*(1-fold)+y*fold)+.0006*Math.sin(j*2+corner),
           -.086+u*(peelOpen?.086:.105)+torn);
-        uv.push(u, (x+1)/2);
+        uv.push(u, v/192);
         const n=j*section.length+k;
-        if(j && k) indices.push(n-10,n-1,n,n-10,n,n-9);
+        const p=n-section.length;
+        if(j && k && k!==7) indices.push(p-1,n-1,n,p-1,n,p);
       });
     }
     mesh.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
@@ -698,6 +738,8 @@ export function SeaBreezeTinMesh({
   mintUseCount,
   remaining = 6,
   open = false,
+  slots,
+  selected,
   lifting = false,
   taken = false,
   empty = false,
@@ -708,6 +750,8 @@ export function SeaBreezeTinMesh({
   mintUseCount: number;
   remaining?: number;
   open?: boolean;
+  slots?: readonly boolean[];
+  selected?: number;
   lifting?: boolean;
   taken?: boolean;
   empty?: boolean;
@@ -720,9 +764,9 @@ export function SeaBreezeTinMesh({
   const variant = actStage >= 3 && route !== 'neutral' ? route : actStage >= 2 && mintUseCount > 0 ? 'veined' : 'clean';
   const color = { A: '#9c5263', B: '#f4c7b4', veined: '#92cfba', clean: '#dce7c8' }[variant];
   const clampedCount = empty ? 0 : Math.max(0, Math.min(TIN_MINTS.length, remaining));
-  // Indices [0 .. clampedCount-1] are present before take; the top-most one (clampedCount - 1) lifts when taking
-  const activeTakeIndex = clampedCount - 1;
-  const visibleSlots = TIN_MINTS.slice(0, clampedCount);
+  // The chosen well and the holes left behind must survive rotation.
+  const occupied = (i:number) => !empty && (slots?.[i] ?? i<clampedCount);
+  const activeTakeIndex = selected ?? clampedCount - 1;
 
   useFrame((_, dt) => {
     const targetLidRot = open ? -1.86 : empty ? -0.58 : 0;
@@ -782,7 +826,7 @@ export function SeaBreezeTinMesh({
     ))}
 
     {/* Faint mint powder dust left inside emptied wells */}
-    {TIN_DUST.slice(clampedCount).map(([dx, dz], di) => (
+    {TIN_DUST.map(([dx, dz], di) => !occupied(di) && (
       <group key={`dust-${di}`} position={[dx, 0.0224, dz]}>
         <mesh position={[0.002, 0, -0.001]} rotation={[0, 0.6, 0]}>
           <boxGeometry args={[0.0036, 0.0008, 0.003]} />
@@ -796,7 +840,8 @@ export function SeaBreezeTinMesh({
     ))}
 
     {/* Exact remaining mint pastilles */}
-    {visibleSlots.map(([x, z], idx) => {
+    {TIN_MINTS.map(([x, z], idx) => {
+      if (!occupied(idx)) return null;
       const isActiveTake = idx === activeTakeIndex && (lifting || taken);
       return (
         <group
@@ -855,42 +900,119 @@ export function SeaBreezeTinMesh({
 const tinBaseGeometry = new RoundedBoxGeometry(0.117, 0.018, 0.075, 1, 0.008);
 const tinLidGeometry = new RoundedBoxGeometry(0.122, 0.01, 0.079, 1, 0.004);
 
+// Millimetre profiles. The folded seams, pressed lid and recessed heel are all
+// part of the same steel blank. Leave the straight wall to the printed sleeve.
+const canEnds = mergeGeometries([
+  [[0, 3.5], [21, 3.5], [25, 2], [26, 0], [29, 0], [30, 2], [29.5, 4], [32, 8], [32, 10]],
+  [[32, 89], [32, 91], [29, 95], [29, 97], [30, 97], [30, 100],
+    [29, 101], [27, 101], [26, 100], [26, 96], [24, 95], [22, 97], [0, 97]],
+].map(profile => new THREE.LatheGeometry(
+  profile.map(([r, h]) => new THREE.Vector2(r * .001, h * .001)), 20
+)));
+
 export function CatCoffeeCanMesh() {
   const label = useSupplyLabel('coffee');
   return <group>
-    {/* Main printed tin body */}
-    <mesh position={[0, 0.051, 0]} castShadow receiveShadow>
-      <cylinderGeometry args={[0.032, 0.032, 0.092, 12]} />
+    {/* Put the badge towards the seated reader, with the print seam at the side. */}
+    <mesh position={[0, .0495, 0]} rotation-y={-Math.PI / 2 - .4} castShadow receiveShadow>
+      <cylinderGeometry args={[.032, .032, .079, 20, 1, true]} />
       <meshStandardMaterial map={label} roughness={0.58} metalness={0.18} flatShading />
     </mesh>
-    {/* Rolled steel top & bottom chimes + structural ribs */}
-    {[0.004, 0.009, 0.014, 0.09, 0.095, 0.099].map((y, idx) => (
-      <mesh key={y} position={[0, y, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[idx === 0 || idx === 5 ? 0.0318 : 0.0312, idx === 0 || idx === 5 ? 0.0022 : 0.0015, 5, 12]} />
-        <meshStandardMaterial color="#b5ac98" metalness={0.74} roughness={0.36} flatShading />
-      </mesh>
-    ))}
-    {/* Recessed crimped lid deck */}
-    <mesh position={[0, 0.097, 0]} receiveShadow>
-      <cylinderGeometry args={[0.0305, 0.0305, 0.002, 12]} />
-      <meshStandardMaterial color="#9c9689" metalness={0.68} roughness={0.4} flatShading />
+    <mesh rotation-y={-Math.PI / 2 - .4} castShadow receiveShadow>
+      <primitive attach="geometry" object={canEnds} />
+      <meshStandardMaterial color="#c6bdab" metalness={.63} roughness={.38} flatShading />
     </mesh>
-    {/* Scored drinking aperture */}
-    <mesh position={[0, 0.0985, 0.012]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.72, 1, 1]}>
-      <circleGeometry args={[0.011, 8]} />
-      <meshStandardMaterial color="#231e1f" roughness={0.85} />
+    {/* Unopened reserve: the score has not broken through the deck. */}
+    <mesh position={[0, .0973, .011]} rotation-x={-Math.PI / 2} scale={[.82, 1, 1]}>
+      <ringGeometry args={[.0085, .0096, 12]} />
+      <meshStandardMaterial color="#50483e" roughness={.72} />
     </mesh>
-    {/* Center pull-tab rivet */}
-    <mesh position={[0, 0.0992, -0.001]}>
-      <cylinderGeometry args={[0.0026, 0.0028, 0.0018, 6]} />
+    {/* Crimped tongue bridges the ring to its rivet and the score. */}
+    <mesh position={[0, .0986, .001]}>
+      <boxGeometry args={[.010, .0018, .009]} />
+      <meshStandardMaterial color="#b4a890" metalness={.63} roughness={.39} />
+    </mesh>
+    <mesh position={[0, .0988, -.001]}>
+      <cylinderGeometry args={[.0026, .0028, .0036, 8]} />
       <meshStandardMaterial color="#cfc8b6" metalness={0.78} roughness={0.3} flatShading />
     </mesh>
     {/* Angled pull-tab ring */}
-    <mesh position={[0, 0.1008, -0.009]} rotation={[-Math.PI / 2 + 0.12, 0, 0]} scale={[0.72, 1, 1]}>
+    <mesh position={[0, .0998, -.010]} rotation={[-Math.PI / 2 - .1, 0, 0]} scale={[.72, 1, 1]}>
       <torusGeometry args={[0.0075, 0.0019, 5, 8]} />
       <meshStandardMaterial color="#d2cbb8" metalness={0.72} roughness={0.32} flatShading />
     </mesh>
   </group>;
+}
+
+// Lathe V follows the profile's section number. The foot, unglazed heel and
+// return under the rim absorb more residue than the fired outside wall.
+function glazeGrain() {
+  const c=document.createElement('canvas');
+  c.width=128; c.height=96;
+  const a=c.getContext('2d')!;
+  a.fillStyle='#fffcf6';a.fillRect(0,0,128,96);
+  a.fillStyle='#e7d8c6';a.fillRect(0,0,128,14);
+  a.fillStyle='#eadcc9';a.fillRect(0,78,128,18);
+  a.fillStyle='#b59576';a.fillRect(0,84,128,5);
+  let seed=302;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  for(let i=0;i<640;i++){
+    const x=rand()*128|0,y=rand()*96|0;
+    a.fillStyle=i%8 ? '#56341c0e' : '#65453131';
+    a.fillRect(x,y,1,1);
+  }
+  for(const x of [6,12,29,53,58,87,97,102]){
+    a.fillStyle='#775e4866';
+    a.fillRect(x,26,2,1);
+    a.fillRect(x+1,25,1,1);
+  }
+  const map=new THREE.CanvasTexture(c);
+  map.colorSpace=THREE.SRGBColorSpace;
+  map.magFilter=THREE.NearestFilter;
+  map.minFilter=THREE.NearestMipmapLinearFilter;
+  return map;
+}
+
+function CoffeeSurface({fill,tint,foam}:{fill:number;tint:string;foam:string}){
+  const plane=useRef<THREE.Group>(null);
+  const up=useMemo(()=>new THREE.Vector3(),[]);
+  const q=useMemo(()=>new THREE.Quaternion(),[]);
+  const height=.02+.056*fill;
+  const initialHeight=useRef(height);
+  // Keep the liquid inside the mug even at inspection angles that could not
+  // support a full cup. The bounded slope reads as a small lag while turning.
+  useFrame((_,dt)=>{
+    const g=plane.current;
+    if(!g || !g.parent)return;
+    g.parent.getWorldQuaternion(q);
+    up.set(0,1,0).applyQuaternion(q.invert());
+    const strength=.18/Math.max(.5,Math.hypot(up.x,up.z));
+    g.rotation.x=THREE.MathUtils.damp(g.rotation.x,up.z*strength,10,dt);
+    g.rotation.z=THREE.MathUtils.damp(g.rotation.z,-up.x*strength,10,dt);
+    g.position.y=THREE.MathUtils.damp(g.position.y,height,10,dt);
+  });
+  const edge=.0365+.002*fill;
+  const froth=useMemo(()=>{
+    const parts:THREE.BufferGeometry[]=[new THREE.RingGeometry(edge-.0026,edge,24,1,Math.PI*.2,Math.PI*.81)];
+    for (const [i,angle] of [.33,.42,.49,.58,.67,.95,1.03,1.08,1.7,1.89,2.38,2.5].entries()){
+      const r=edge-.002-(i%3)*.0011;
+      parts.push(new THREE.CircleGeometry(i%4===0?.00135:.00076,7).translate(r*Math.cos(angle),r*Math.sin(angle),.00015));
+    }
+    const merged=mergeGeometries(parts);
+    for(const g of parts) g.dispose();
+    return merged;
+  },[edge]);
+  useEffect(()=>()=>froth.dispose(),[froth]);
+  return <group ref={plane} position-y={initialHeight.current}>
+    {/* Extend the liquid just under the inner wall to prevent a bright gap. */}
+    <mesh rotation-x={-Math.PI/2}>
+      <circleGeometry args={[.0414,32]}/>
+      <meshStandardMaterial color={tint} roughness={.3}/>
+    </mesh>
+    <mesh position-y={.00035} rotation-x={-Math.PI/2} geometry={froth}>
+      <meshStandardMaterial color={foam} roughness={.47}/>
+    </mesh>
+  </group>
 }
 
 export const CoffeeMugMesh: React.FC<{
@@ -905,13 +1027,13 @@ export const CoffeeMugMesh: React.FC<{
   const ceramic = useOrganSurface('ceramic', isS3A || isS3B ? finish : 'clean');
   const glaze = isS3B ? '#e3cbc4' : isS3A || lensBroken ? '#6e5e59' : '#cec6b1';
   const clampedFill = Math.max(0, Math.min(1, fillLevel));
-  const liquidY = 0.02 + clampedFill * 0.056;
-  const liquidRadius = .0374 + clampedFill * .0025;
+  const grain=useMemo(glazeGrain,[]);
+  useEffect(()=>()=>grain.dispose(),[grain]);
   return (
     <group scale={1.15}>
       <mesh castShadow receiveShadow>
         <latheGeometry args={[MUG_PROFILE, 24]} />
-        <meshStandardMaterial color={ceramic ? "#dfc0b9" : glaze} roughness={ceramic ? 0.78 : 0.46}
+        <meshStandardMaterial map={grain} color={ceramic ? "#dfc0b9" : glaze} roughness={ceramic ? 0.78 : 0.46}
           {...ceramic} bumpScale={0.004} flatShading={!ceramic} />
       </mesh>
       <MakerSeal />
@@ -929,7 +1051,7 @@ export const CoffeeMugMesh: React.FC<{
       {/* Dried coffee tide-mark ring inside upper mug wall when partially drunk */}
       {clampedFill < 0.92 && (
         <mesh position={[0, 0.068, 0]}>
-          <cylinderGeometry args={[0.0398, 0.0394, 0.005, 12, 1, true]} />
+          <cylinderGeometry args={[0.0389, 0.0387, 0.003, 24, 1, true]} />
           <meshStandardMaterial
             color={isS3B ? '#9c4c5a' : isS3A || lensBroken ? '#3b1518' : '#573c29'}
             roughness={0.82}
@@ -941,7 +1063,7 @@ export const CoffeeMugMesh: React.FC<{
       )}
       {clampedFill < 0.55 && (
         <mesh position={[0, 0.046, 0]}>
-          <cylinderGeometry args={[0.0384, 0.0378, 0.0045, 12, 1, true]} />
+          <cylinderGeometry args={[0.0379, 0.0378, 0.0025, 24, 1, true]} />
           <meshStandardMaterial
             color={isS3B ? '#944352' : isS3A || lensBroken ? '#381216' : '#523624'}
             roughness={0.84}
@@ -953,20 +1075,9 @@ export const CoffeeMugMesh: React.FC<{
       )}
 
       {clampedFill > 0.02 ? (
-        <>
-          <mesh position={[0, liquidY, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <circleGeometry args={[liquidRadius, 24]} />
-            <meshStandardMaterial
-              color={isS3B ? '#852b3f' : isS3A || lensBroken ? '#300509' : '#2d1c12'}
-              roughness={0.22}
-            />
-          </mesh>
-          <mesh position={[0, liquidY + 0.0006, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <ringGeometry args={[liquidRadius - 0.0042, liquidRadius - 0.0004, 12, 1, Math.PI * 0.18, Math.PI * 0.92]} />
-            <meshStandardMaterial color={isS3A ? '#572022' : isS3B ? '#cf767e' : '#6e4c38'}
-              roughness={0.36} transparent opacity={0.66} />
-          </mesh>
-        </>
+        <CoffeeSurface fill={clampedFill}
+          tint={isS3B ? '#852b3f' : isS3A || lensBroken ? '#300509' : '#322014'}
+          foam={isS3A ? '#572022' : isS3B ? '#cf767e' : '#835737'} />
       ) : (
         /* Empty mug stained coffee-grounds bottom */
         <group position={[0, 0.0155, 0]}>
@@ -1133,13 +1244,15 @@ export const ManualBookletMesh: React.FC = () => {
 };
 
 export const DossierFolderMesh: React.FC<{
+  code?: string;
   num: '#01' | '#02' | '#03' | '#04' | '#05';
   status: 'normal' | 'locked' | 'decrypted' | 'complete';
-}> = ({ num, status }) => {
+}> = ({ num, status, code }) => {
   const folderTex = useMemo(
-    () => createDossierFolderTexture(num, status),
-    [num, status]
+    () => createDossierFolderTexture(num, status, code),
+    [num, status, code]
   );
+  useEffect(() => () => folderTex.dispose(), [folderTex]);
 
   return (
     <group>
@@ -1292,7 +1405,7 @@ export const WitheredPlantMesh: React.FC<{
    ============================================================================ */
 interface FilingCabinetMeshProps {
   suggestDrawer?: boolean;
-  inspecting?: number;
+  inspecting: 0 | 1 | 2 | null;
   position: [number, number, number];
   rotation: [number, number, number];
   lang: Language;
@@ -1321,6 +1434,7 @@ const DrawerInteriorItem: React.FC<{
   rotation?: [number, number, number];
   lang: Language;
   isDrawerOpen: boolean;
+  folderCode?: string;
   onPick: () => void;
   onHoverLabel?: (label: string | null) => void;
 }> = ({
@@ -1328,7 +1442,7 @@ const DrawerInteriorItem: React.FC<{
   position,
   rotation = [0, 0, 0],
   lang,
-  isDrawerOpen,
+  isDrawerOpen, folderCode,
   onPick,
   onHoverLabel,
 }) => {
@@ -1337,7 +1451,7 @@ const DrawerInteriorItem: React.FC<{
     ? getCampaignScript(lang).drawer2Evidences.find((entry) => entry.id === itemId)
     : undefined;
   const meta = isDrawerEvidence(itemId) ? undefined : TRANSFERABLE_ITEMS_CATALOG[itemId];
-  const label = evidence?.title ?? (lang === 'zh' ? meta?.titleZh : meta?.titleEn) ?? '';
+  const label = folderCode ?? evidence?.title ?? (lang === 'zh' ? meta?.titleZh : meta?.titleEn) ?? '';
 
   return (
     <group
@@ -1375,7 +1489,7 @@ const DrawerInteriorItem: React.FC<{
           <MemoSlipMesh code={evidence.code} subtitle={evidence.title} />
         </group>
       ) : itemId === 'prop_magnifier' ? (
-        <MagnifyingGlassMesh />
+        <group scale={.94}><MagnifyingGlassMesh /></group>
       ) : itemId === 'prop_cassette' ? (
         <CassetteTapeMesh lang={lang} />
       ) : itemId === 'prop_photo_scrap' ? (
@@ -1388,7 +1502,7 @@ const DrawerInteriorItem: React.FC<{
         <MemoSlipMesh code="83-C" subtitle="ARCHIVE INDEX CARD" />
       ) : (
         <group scale={0.53}>
-          <DossierFolderMesh num={
+          <DossierFolderMesh code={folderCode} num={
             itemId === 'file01'
               ? '#01'
               : itemId === 'file02'
@@ -1475,7 +1589,9 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
       if (!grp) return;
 
       const isUnlocked = !drawerLocks[idx];
+      const finalFolder = actStage === 3 && idx === 2 && drawerContents[2].includes('file02');
       const desiredZ = isUnlocked && openDrawers[idx] ? 0.44
+        : isUnlocked && finalFolder ? 0.102
         : isUnlocked && idx === 0 && suggestDrawer ? 0.065 : 0;
       slideProgressRef.current[idx] = THREE.MathUtils.lerp(
         slideProgressRef.current[idx],
@@ -1646,7 +1762,7 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                   ))}
 
                   {/* Neat Stack of Spare Blank Tag Cards (Front-Right Inner Corner) */}
-                  <group position={[0.132, -0.096, 0.03]} rotation={[0, -0.05, 0]}>
+                  <group position={[0.132, -0.099, 0.104]} rotation={[0, -0.05, 0]}>
                     {[0, 1, 2, 3, 4].map((ci) => (
                       <mesh key={ci} position={[ci * 0.0008, ci * 0.0024, ci * 0.0005]}>
                         <boxGeometry args={[0.082, 0.002, 0.054]} />
@@ -1677,19 +1793,19 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                       itemId === 'prop_stamp';
                     const dossierIndex = ['file01', 'file02', 'file03'].indexOf(itemId);
                     const slotPos: [number, number, number] = dossierIndex >= 0
-                      ? [(dossierIndex - (idx === 0 ? 1.5 : 0.5)) * 0.157, -0.098, idx === 0 ? -0.06 : -0.084]
+                      ? [(dossierIndex - (idx === 0 ? 1.5 : 0.5)) * 0.157, -0.098, idx === 0 ? -0.048 : -0.091]
                       : isDrawerEvidence(itemId)
-                      ? [(itemIdx - 1) * 0.132, -0.104, 0.035]
+                      ? [(itemIdx - 1) * 0.128, -0.101, 0.091]
                       : isProp
                       ? [
                           itemId === 'prop_magnifier'
-                            ? -0.105
+                            ? -0.088
                             : itemId === 'prop_photo_scrap'
                             ? -0.06
-                            : 0.012,
-                          -0.092,
-                          itemId === 'prop_cassette'
-                            ? 0.105
+                            : 0.027,
+                          itemId === 'prop_magnifier' ? -0.099 : -0.102,
+                          itemId === 'prop_magnifier' ? 0.123 : itemId === 'prop_cassette'
+                            ? 0.084
                             : itemId === 'prop_photo_scrap'
                             ? 0.04
                             : 0.078,
@@ -1702,8 +1818,8 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                     const slotRot: [number, number, number] = isDrawerEvidence(itemId)
                       ? [0, (itemIdx - 1) * 0.016, 0]
                       : isProp
-                      ? [0, itemId === 'prop_magnifier' ? 0.28 : -0.08, 0]
-                      : [0, (itemIdx - 0.5) * 0.12, 0];
+                      ? [0, itemId === 'prop_magnifier' ? 1.13 : -.08, 0]
+                      : [0, (dossierIndex - 1) * 0.046, 0];
 
                     return (
                       <DrawerInteriorItem
@@ -1713,6 +1829,10 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                         rotation={slotRot}
                         lang={lang}
                         isDrawerOpen={isOpen && inspecting === idx}
+                        folderCode={dossierIndex < 0 ? undefined : getDeskDossier(
+                          actStage, (['d101','d102','d103'] as const)[dossierIndex], lang,
+                          route === 'neutral' ? null : route
+                        ).code}
                         onPick={() => onPickDrawerItem(idx, itemId)}
                         onHoverLabel={onHoverLabel}
                       />
@@ -1764,7 +1884,7 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                 <planeGeometry args={[0.145, 0.058]} />
                 <meshStandardMaterial
                   map={labelTextures[idx]}
-                  emissive={idx === 0 && suggestDrawer ? '#aa7029' : '#000000'}
+                  emissive={(idx === 0 && suggestDrawer) || (actStage === 3 && idx === 2 && drawerContents[2].includes('file02')) ? '#aa7029' : '#000000'}
                   emissiveIntensity={0.45}
                   roughness={0.62}
                   flatShading
@@ -2455,22 +2575,26 @@ export const MagnifyingGlassMesh: React.FC = () => {
   return (
     <group>
       <mesh position={[0, 0.008, -0.045]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.055, 0.0077, 5, 12]} />
+        <torusGeometry args={[0.055, 0.0065, 8, 36]} />
         <meshStandardMaterial
-          color="#a18a54"
+          color="#c59956"
           metalness={0.61}
           roughness={0.47}
           flatShading
         />
       </mesh>
       <mesh position={[0, 0.012, -0.045]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.051, 0.0026, 4, 12]} />
+        <torusGeometry args={[0.051, 0.0026, 6, 36]} />
         <meshStandardMaterial color="#b9a16a" metalness={0.52} roughness={0.41} flatShading />
       </mesh>
 
+      <mesh position={[0,.015,-.045]} rotation={[Math.PI/2,0,.49]}>
+        <torusGeometry args={[.044,.0011,4,12,1.16]}/>
+        <meshBasicMaterial color="#f0f9ee" transparent opacity={.6} depthWrite={false}/>
+      </mesh>
       {/* Tinted Optical Glass Disc */}
       <mesh position={[0, 0.008, -0.045]}>
-        <cylinderGeometry args={[0.05, 0.05, 0.006, 12]} />
+        <cylinderGeometry args={[0.05, 0.05, 0.006, 36]} />
         <meshStandardMaterial
           color="#d4ece8"
           transparent
@@ -2483,7 +2607,7 @@ export const MagnifyingGlassMesh: React.FC = () => {
 
       {/* Brass Ferrule Collar */}
       <mesh position={[0, 0.008, 0.018]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.01, 0.011, 0.022, 6]} />
+        <cylinderGeometry args={[0.01, 0.011, 0.022, 14]} />
         <meshStandardMaterial
           color="#b29858"
           metalness={0.75}
@@ -2494,19 +2618,19 @@ export const MagnifyingGlassMesh: React.FC = () => {
 
       {/* Faceted Dark Walnut/Bakelite Handle */}
       <mesh position={[0, 0.008, 0.082]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.011, 0.0085, 0.115, 6]} />
-        <meshStandardMaterial color="#2a1f18" roughness={0.62} flatShading />
+        <cylinderGeometry args={[0.011, 0.0085, 0.115, 12]} />
+        <meshStandardMaterial color="#512a19" roughness={0.62} flatShading />
       </mesh>
       {[0.041, 0.049, 0.057].map((z) => (
         <mesh key={z} position={[0, 0.008, z]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.0105, 0.0105, 0.0028, 6]} />
-          <meshStandardMaterial color="#4a3728" roughness={0.61} flatShading />
+          <cylinderGeometry args={[0.0105, 0.0105, 0.0028, 12]} />
+          <meshStandardMaterial color="#371810" roughness={0.61} flatShading />
         </mesh>
       ))}
 
       {/* Brass Butt Cap */}
       <mesh position={[0, 0.008, 0.142]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.009, 0.007, 0.008, 6]} />
+        <cylinderGeometry args={[0.009, 0.007, 0.008, 12]} />
         <meshStandardMaterial
           color="#b29858"
           metalness={0.75}
@@ -2557,6 +2681,7 @@ export const CassetteTapeMesh: React.FC<{ lang?: Language }> = ({
     [lang]
   );
 
+  useEffect(() => () => labelTex.dispose(), [labelTex]);
   return (
     <group>
       {/* Main Charcoal Cassette Shell */}
@@ -2623,6 +2748,7 @@ export const MemoSlipMesh: React.FC<{ code: string; subtitle: string }> = ({
   subtitle,
 }) => {
   const slipTex = useMemo(() => createMemoSlipTexture(code, subtitle), [code, subtitle]);
+  useEffect(() => () => slipTex.dispose(), [slipTex]);
 
   return (
     <group>

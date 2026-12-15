@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Language } from '../types';
@@ -29,9 +29,22 @@ function buildRide(){
     c.fillStyle=base;c.fillRect(0,0,256,256);
     let seed=42;
     const random=()=> (seed=seed*16807%2147483647)/2147483647;
-    for(let i=0;i<14000;i++){
+    for(let i=0;i< (name.length<=5 && name!=='steel' && name!=='wood' ? 1700 : 5100);i++){
       c.fillStyle=random()<.5?'#10090024':'#fffedf15';
       c.fillRect(random()*256,random()*256,2,name==='wood'?23:2);
+    }
+    if (name==='steel'||name==='enamel'||name==='wall') {
+      // Rolled edges catch light. Water tracks run down from the top seam.
+      const band=c.createLinearGradient(0,0,256,0);
+      for(const [x,a] of [[0,.5],[.025,.18],[.16,0],[.7,0],[.96,.14],[1,.44]])
+        band.addColorStop(x,'rgba(24,18,14,'+a+')');
+      c.fillStyle=band;c.fillRect(0,0,256,256);
+      for(let i=0;i<135;i++) {
+        const x=random()*256;
+        c.fillStyle=i%4?'#28140b15':'#f3dbac11';
+        c.fillRect(x,0,1+random()*3,3+random()**3*105);
+        c.fillRect(x,256,random()*4,-(random()**4)*61);
+      }
     }
     draw?.(c);
     const map=new THREE.CanvasTexture(canvas);
@@ -41,6 +54,13 @@ function buildRide(){
     const mat=lit?new THREE.MeshBasicMaterial({map}):new THREE.MeshPhongMaterial({map,shininess:9});
     materials.set(name,mat);
   }
+  surface('escutcheon','#877047',c=>{
+    const g=c.createLinearGradient(0,0,256,128);
+    ['#544637','#b8925e','#857055','#bca579','#705436'].forEach((col,i)=>g.addColorStop(i/4,col));
+    c.fillStyle=g;c.fillRect(0,0,256,256);
+    for(let i=0;i<256;i++){c.fillStyle=i%3?'#290b0014':'#eecfa219';c.fillRect(0,i,256,1)}
+    c.strokeStyle='#49341d';c.lineWidth=3;c.strokeRect(7,4,242,248);
+  });
   surface('wood','#583623');
   surface('wall','#b1ae94');
   surface('steel','#535b57');
@@ -61,7 +81,7 @@ function buildRide(){
   function label(value:string){
     if(!materials.has(value))surface(value,'#c89c58',c=>{
       c.fillStyle='#221e16';c.textAlign='center';c.textBaseline='middle';
-      c.font='bold '+Math.min(152,370/value.length)+'px Georgia';
+      c.font='bold '+Math.min(184,423/value.length)+'px sans-serif';
       c.fillText(value,128,134);
     });
     return value;
@@ -120,7 +140,22 @@ function buildRide(){
     for(const z of [-.14,-.065,.062,.14])part(cab,edge,0,y,z,1.65,.056,.021);
   }
   part(cab,'steel',0,2.244,.07,1.64,.08,.12);
-  const dial=group(cab,0,2.315,.112);
+  const dial=group(cab,0,2.305,.112);
+  // Recessed fan gauge and pressed-metal bezel.
+  for(const s of signs){
+    part(cab,iron,s*.635,2.47,.085,.29,.315,.026);
+    for(let i=0;i<6;i++) {
+      part(cab,dark,s*.635,2.37+.039*i,.104,.206,.018,.01);
+      part(cab,edge,s*.635,2.38+.039*i,.112,.206,.006,.008);
+    }
+    for(const y of [2.335,2.605])disc(cab,brass,s*.755,y,.11,.015);
+  }
+  part(dial,dark,0,.006,.011,.686,.054,.041);
+  part(dial,brass,0,-.013,.036,.69,.01,.015);
+  for(let i=-16;i<=16;i++){
+    const a=i*Math.PI/32;
+    part(dial,dark,.285*Math.sin(a),.285*Math.cos(a),.007,.034,.062,.025,-a);
+  }
   for(let i=0;i<=36;i++){
     const a=(i-18)*Math.PI/36;
     part(dial,brass,.322*Math.sin(a),.322*Math.cos(a),0,.032,.027,.042,-a);
@@ -128,21 +163,31 @@ function buildRide(){
   }
   ['G','B1','B2'].forEach((v,i)=>{
     const a=(i-1)*1.09;
-    part(dial,label(v),.217*Math.sin(a),.217*Math.cos(a),.025,.085,.066,.012);
+    part(dial,label(v),.217*Math.sin(a),.217*Math.cos(a),.035,.108,.076,.012);
   });
   const needle=group(dial);
   part(needle,'!#ff7034',0,.139,.048,.014,.278,.012);
-  disc(dial,brass,0,0,.065,.055);
+  disc(dial,brass,0,0,.065,.071);
+  disc(dial,iron,0,0,.079,.044);
+  disc(dial,edge,0,0,.088,.017);
   const panel=group(cab,1.067,1.38,.102);
   part(panel,dark,0,0,0,.28,.76,.06);
-  part(panel,brass,0,0,.029,.246,.72,.015);
+  part(panel,'escutcheon',0,0,.029,.246,.72,.015);
   for(const s of signs)for(const d of signs)disc(panel,iron,s*.104,d*.339,.04,.013);
   ['G','B1','B2','ALARM'].forEach((v,i)=>{
     const y=.24-i*.16;
     part(panel,label(v),-.052,y,.042,.112,.074,.009);
-    disc(panel,iron,.057,y,.047,.1);
+    disc(panel,iron,.057,y,.048,.118);
+    disc(panel,edge,.057,y,.057,.105);
+    disc(panel,dark,.057,y,.063,.089);
     disc(panel,i===2?'!#ffad32':i===3?'#ad2116':dark,.057,y,.072,.073,.043);
   });
+  for(const s of signs){
+    const x=s*1.07;
+    for(const dx of [-.235,.235])part(cab,edge,x+dx,1.58,.079,.008,1.16,.012);
+    part(cab,iron,x,1.94,.09,.38,.085,.028);
+    for(let j=0;j<3;j++)part(cab,dark,x,1.918+.021*j,.106,.315,.01,.009);
+  }
   part(cab,iron,0,2.68,.72,.75,.07,.34);
   part(cab,'opal',0,2.61,.72,.64,.093,.24);
   for(let i=-4;i<=4;i++)part(cab,iron,i*.071,2.61,.72,.012,.122,.26);
@@ -185,6 +230,9 @@ function buildRide(){
   const hall=group(scene);
   for(let i=-2;i<=2;i++)for(let j=0;j<5;j++)
     part(hall,'tile',i*.6,-.055,-.32-j*.64,.6,.11,.64);
+  for(let j=0;j<6;j++){
+    part(hall,iron,0,2.693,-j*.6,.1+2.86,.037,.023);
+  }
   part(hall,'wall',0,2.78,-1.6,3,.14,3.2);
   for(const s of signs){
     part(hall,'wall',s*1.5,1.91,-1.6,.11,1.58,3.2);
@@ -192,7 +240,11 @@ function buildRide(){
     for(const y of [.08,1.12])part(hall,iron,s*1.42,y,-1.6,.04,y===.08?.16:.04,3.2);
     for(const x of [.93,1.12]){
       part(hall,iron,s*x,2.49,-1.6,.093,3.2,.093,0,Math.PI/2,true);
-      for(const z of [-.45,-1.45,-2.45])disc(hall,edge,s*x,2.49,z,.12,.064);
+      for(const z of [-.45,-1.45,-2.45,-3.08]){
+        disc(hall,edge,s*x,2.49,z,.12,.064);
+        part(hall,iron,s*x,2.60,z,.027,.207,.042);
+      }
+      disc(hall,dark,s*x,2.49,-3.121,.158,.044);
     }
   }
   const z=-1.55;
@@ -225,7 +277,14 @@ function buildRide(){
   part(door,label('302'),.525,1.54,.08,.382,.178,.017);
   part(door,brass,.91,1.02,.057,.099,.28,.02);
   disc(door,brass,.91,1.06,.107,.074,.084);
-  part(door,brass,.84,1.06,.148,.18,.033,.035);
+  disc(door,dark,.91,.962,.074,.035);
+  part(door,dark,.91,.94,.073,.014,.042,.016);
+  disc(door,edge,.91,1.06,.142,.058);
+  part(door,brass,.84,1.06,.148,.164,.035,.035,Math.PI/2,0,true);
+  part(door,dark,.791,1.06,.148,.037,.108,.037,Math.PI/2,0,true);
+  disc(door,brass,.732,1.06,.148,.037,.038);
+  for(const y of [.23,1.09,1.97])part(door,iron,.012,y,.053,.034,.14,.034,0,0,true);
+  for(const x of [.115,.525,.93])for(const y of [.075,.247])disc(door,iron,x,y,.059,.014);
   part(door,edge,.525,.16,.047,.88,.223,.012);
   const instances:THREE.InstancedMesh[]=[];
   for(const [parent,batch] of batches)for(const [id,matrices] of batch){
@@ -288,7 +347,10 @@ export function ElevatorCorridorRig({onPrologueComplete}:{onPrologueComplete?:()
     const t=elapsed.current=Math.min(8.5,prev+dt);
     ride.update(t,camera);
     for(const cue of [.2,1.4,2.86,3.05,4,4.78,6.08]){
-      if(prev<cue&&t>=cue)soundEngine.playPrologueBeat(cue<3?'elevator_tick':'steel_door');
+      if(prev<cue&&t>=cue){
+        if(cue===6.08) soundEngine.playMetalLatch();
+        else soundEngine.playPrologueBeat(cue<3?'elevator_tick':'steel_door');
+      }
     }
     const step=Math.floor((8.2-camera.position.z)/.7+.5);
     if(step>lastStep.current)soundEngine.playPrologueBeat('footstep');
@@ -336,6 +398,7 @@ export const PrologueSequence: React.FC<PrologueSequenceProps> = ({lang,reducedM
     return ()=>{
       window.removeEventListener('keydown',key,true);
       window.removeEventListener('click',finish,true);
+      soundEngine.endLiftRide();
       void motor?.close();
     };
   },[finish,reducedMotion]);

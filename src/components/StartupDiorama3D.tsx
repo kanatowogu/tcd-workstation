@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Language } from '../types';
@@ -97,6 +97,7 @@ function sculpt(path: XYZ[], id: number) {
 // Sample the scene behind the pane. Flutes bend the image, condensation scatters it.
 const frost = `
 uniform sampler2D plate;
+uniform float closeLid;
 varying vec2 p;
 void main(){
   float grain=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
@@ -105,6 +106,31 @@ void main(){
   vec2 uv=p+vec2(flute*.0018,.0)+(grain-.5)*film*.007;
   vec3 c=texture2D(plate,uv).rgb;
   c+=vec3(.06,.12,.14)*(.015+pow(max(flute,0.),8.)*.09+grain*.07)*film;
+  // The pane becomes a lid, preserving the original refraction and scenery.
+  vec2 q = p-.5;
+  float seam = q.y+.055*q.x+.018*sin(q.x*10.);
+  float aperture = mix(.87,-.05,smoothstep(.08,1.,closeLid));
+  float d = aperture - abs(seam) - .93*q.x*q.x + film*.017 + (grain-.5)*.009;
+  float fold = (1.-smoothstep(.0,.028,abs(d)))*(.6+.4*sin(82.*p.x+film));
+  vec3 rim = vec3(.19,.052,.025)*fold + vec3(.28,.31,.32)*step(.89,grain)*fold;
+  c = mix(vec3(.002,.001,.001),c,smoothstep(-.006,.001,d))+rim;
+  gl_FragColor=vec4(c,1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// Polar pigment filaments, a dark limbus, and two reflections of the office strip.
+const iris = `varying vec2 v;
+void main(){
+  vec2 q = (v-.5)*2.;
+  float r = length(q);
+  float a = atan(q.y,q.x);
+  float ray = .5+.27*sin(a*37.+sin(13.*a)+r*4.)+.18*sin(a*77.-r*7.);
+  vec3 c = mix(vec3(.095,.023,.009),vec3(.85,.46,.085),ray);
+  c *= (.6+.44*smoothstep(.52,.56,r))*(1.-smoothstep(.7,.98,r));
+  c = mix(vec3(.003,.002,.001),c,smoothstep(.39,.425,length(q*vec2(1.33,.82))));
+  c += vec3(.88,.9,.72)*(1.-smoothstep(.85,1.,length((q-vec2(-.21,.34))*vec2(5.,14.))));
+  c += vec3(.55,.65,.6)*(1.-smoothstep(.03,.065,length(q-vec2(.09,.32))));
   gl_FragColor=vec4(c,1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -113,6 +139,8 @@ void main(){
 function WindowScene({reduced,busy}:{reduced:boolean;busy:boolean}){
   const bodies=useMemo(()=>limbs.map(sculpt),[]);
   const plate=useFBO({samples:0});
+  const paneUniforms=useMemo(()=>({plate:{value:plate.texture},closeLid:{value:0}}),[plate.texture]);
+  const pupil=useRef<THREE.Mesh>(null!);
   const pane=useRef<THREE.Mesh>(null!);
   const room=useRef<THREE.Group>(null!);
   const eye=useRef<THREE.Group>(null!);
@@ -121,12 +149,19 @@ function WindowScene({reduced,busy}:{reduced:boolean;busy:boolean}){
     geo.dispose(); pad.dispose(); pad.geometry.dispose();
     (pad.material as THREE.Material).dispose();
   }),[bodies]);
-  useFrame(({gl,scene,camera,viewport},dt)=>{
+  useFrame(({gl,scene,camera,viewport,pointer},dt)=>{
     if(!reduced) time.current+=Math.min(.06,dt);
     const t=time.current;
     room.current.scale.x=viewport.aspect/1.78;
     if(!reduced){
-      if(busy) surge.current=Math.min(1,surge.current+dt*1.55);
+      if(busy) surge.current=Math.min(1,surge.current+dt*1.59);
+      const lunge=THREE.MathUtils.smoothstep(surge.current,0,1);
+      paneUniforms.closeLid.value=lunge;
+      room.current.position.set(-.56*lunge*room.current.scale.x,-.16*lunge,.78*lunge);
+      pupil.current.position.x=THREE.MathUtils.damp(pupil.current.position.x,
+        THREE.MathUtils.clamp((pointer.x-.34)*.29,-.29,.29)*(1-lunge),6,dt);
+      pupil.current.position.y=THREE.MathUtils.damp(pupil.current.position.y,
+        THREE.MathUtils.clamp((pointer.y-.21)*.19,-.18,.18)*(1-lunge),6,dt);
       bodies.forEach(b=>b.update(t,surge.current**2));
       eye.current.scale.y=.115*(1-.91*Math.pow(Math.max(0,sin(t*.61-1)),90));
     }
@@ -154,7 +189,10 @@ function WindowScene({reduced,busy}:{reduced:boolean;busy:boolean}){
         <mesh scale={[.33,.19,.11]}><sphereGeometry/><meshStandardMaterial color="#401b19" roughness={.3}/></mesh>
         <group ref={eye} scale={[.225,.115,.105]} position-z={.047}>
           <mesh><sphereGeometry/><meshStandardMaterial color="#b89060" roughness={.19}/></mesh>
-          <mesh scale={[.42,.87,.46]} position-z={.61}><sphereGeometry/><meshStandardMaterial color="#130f09" roughness={.15}/></mesh>
+          <mesh ref={pupil} scale={[.435,.85,1]} position-z={1.015}>
+            <circleGeometry args={[1,24]}/>
+            <shaderMaterial vertexShader="varying vec2 v; void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}" fragmentShader={iris}/>
+          </mesh>
         </group>
       </group>
       {bodies.map(({geo,pad},i)=><group key={i}>
@@ -174,7 +212,7 @@ function WindowScene({reduced,busy}:{reduced:boolean;busy:boolean}){
     </group>
     <mesh ref={pane} frustumCulled={false} renderOrder={10}>
       <planeGeometry args={[2,2]}/>
-      <shaderMaterial depthTest={false} depthWrite={false} uniforms={{plate:{value:plate.texture}}}
+      <shaderMaterial depthTest={false} depthWrite={false} uniforms={paneUniforms}
         vertexShader="varying vec2 p; void main(){p=uv; gl_Position=vec4(position.xy,0.,1.);}" fragmentShader={frost}/>
     </mesh>
   </>;
@@ -188,8 +226,9 @@ export const StartupDiorama3D: React.FC<StartupDiorama3DProps> = ({
   const enter=React.useCallback(()=>{
     if(busy)return;
     soundEngine.playKeyClick();
+    soundEngine.playGlassEngulfment(reducedMotion);
     setBusy(true);
-  },[busy]);
+  },[busy,reducedMotion]);
   useEffect(()=>{
     const key=(e:KeyboardEvent)=>{
       if(e.repeat||e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||

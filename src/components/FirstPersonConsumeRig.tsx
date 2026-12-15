@@ -14,6 +14,7 @@ export interface FirstPersonConsumeProps {
   lensBroken: boolean;
   mintUseCount: number;
   remaining: number;
+  mintPick?: {index:number;slots:readonly boolean[]};
   label: string;
   onConsume: () => void;
   onDismiss: () => void;
@@ -78,6 +79,7 @@ function HeldSupply({
   route,
   lensBroken,
   mintUseCount,
+  mintPick,
   remaining,
   beat,
   lidOpen,
@@ -173,6 +175,8 @@ function HeldSupply({
           mintUseCount={mintUseCount}
           remaining={remaining}
           open={lidOpen}
+          slots={mintPick?.slots}
+          selected={mintPick?.index}
           lifting={beat === 1}
           taken={beat >= 2}
           empty={remaining <= 0}
@@ -255,7 +259,7 @@ export function FirstPersonConsumeRig(props: FirstPersonConsumeProps) {
   useEffect(() => {
     const previousFocus = document.activeElement;
     button.current?.focus({ preventScroll: true });
-    if (biscuit) soundEngine.playPaperRustle();
+    if (biscuit) soundEngine.playWrapperLift();
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Tab') {
         event.preventDefault();
@@ -339,10 +343,10 @@ export function FirstPersonConsumeRig(props: FirstPersonConsumeProps) {
       >
         <Canvas
           shadows={{ type: THREE.PCFShadowMap }}
-          dpr={[1, 1.35]}
+          dpr={1}
           camera={{ fov: 32, position: [0, 0.032, 0.34], near: 0.01, far: 4 }}
           gl={{
-            antialias: true,
+            antialias: false,
             alpha: true,
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 0.98,

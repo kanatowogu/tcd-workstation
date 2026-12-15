@@ -271,11 +271,13 @@ export const App: React.FC = () => {
   });
   const [blinkCut, setBlinkCut] = useState<boolean>(false);
   const [manualOpen, setManualOpen] = useState<boolean>(false);
+  const [mintPick,setMintPick]=useState<{index:number;slots:readonly boolean[]}>();
   const [consumingItem, setConsumingItem] = useState<ConsumableItemId | null>(null);
 
   const screenOverlayRef = useRef<HTMLDivElement>(null);
   const peelTimersRef = useRef<number[]>([]);
   const cassetteTimersRef = useRef<number[]>([]);
+  const delayedDrawer = useRef<1 | 2 | null>(null);
   const chuteTimerRef = useRef<number | null>(null);
   const blinkTimersRef = useRef<number[]>([]);
   const subtitleLagTimerRef = useRef<number | null>(null);
@@ -326,7 +328,7 @@ export const App: React.FC = () => {
       if (guiltLineIndex + 1 < guiltMonologue.length) {
         setGuiltLineIndex(guiltLineIndex + 1);
       } else {
-        setVoiceState({ kind: 'direct', source: 'desk-campaign', text: line });
+        soundEngine.playDrawerSlide(true);
         setGuiltLineIndex(null);
       }
     }, duration);
@@ -353,18 +355,28 @@ export const App: React.FC = () => {
   }, [gameState.actStage, gameState.endingChoice, gameState.lockedRoute]);
 
   useEffect(() => {
-    if (focusTarget !== 'desk_docs') return;
+    if (voiceState.kind === 'campaign_dossier_inspect') {
+      const current = voiceState;
+      const timer = window.setTimeout(() => {
+        setVoiceState(prev => prev === current ? { kind: 'direct', text: '', source: '' } : prev);
+      }, 5100);
+      return () => window.clearTimeout(timer);
+    }
+    if (focusTarget !== 'desk_docs' && focusTarget !== 'monitor' &&
+        !(voiceState.kind === 'direct' && voiceState.source === 'desk-campaign')) return;
     if (voiceState.kind !== 'custom' && voiceState.kind !== 'direct') return;
     if (voiceState.kind === 'direct' && !voiceState.text) return;
+    const duration = focusTarget === 'monitor' && voiceState.kind === 'direct'
+      ? Math.max(4800,voiceState.text.length*(lang==='zh' ? 155 : 60)) : 4800;
     const timer = window.setTimeout(() => {
       setVoiceState((prev) =>
         prev.kind === 'custom' || prev.kind === 'direct'
           ? { kind: 'direct', text: '', source: '' }
           : prev
       );
-    }, 4800);
+    }, duration);
     return () => window.clearTimeout(timer);
-  }, [focusTarget, voiceState]);
+  }, [focusTarget, voiceState, lang]);
 
   const bumpInteraction = useCallback(() => {
     setLastInteractionTick((t) => t + 1);
@@ -458,6 +470,7 @@ export const App: React.FC = () => {
     peelTimersRef.current = [];
     cassetteTimersRef.current = [];
     chuteTimerRef.current = null;
+    delayedDrawer.current = null;
     subtitleLagTimerRef.current = null;
     clearBlink();
     stageAnomaliesRef.current = { inkSpread: false, magnifierEvade: false };
@@ -533,6 +546,7 @@ export const App: React.FC = () => {
   // Global gameplay keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (consumingItem) return;
       if (e.key==='Escape' && document.querySelector('.cg-window')) return;
       if (e.code === 'KeyM' && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey &&
           focusTarget === 'desk_docs' && !manualOpen && !evidenceId &&
@@ -619,7 +633,7 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [focusTarget, gameState.openDrawers, manualOpen, markerMode, evidenceId, blinkTo]);
+  }, [focusTarget, gameState.openDrawers, manualOpen, markerMode, evidenceId, blinkTo, consumingItem]);
 
   // Idle Banter Timer (25–35s of inactivity when resting on desk)
   useEffect(() => {
@@ -816,6 +830,7 @@ export const App: React.FC = () => {
     (index: 0 | 1 | 2) => {
       bumpInteraction();
       if (gameState.drawerLocks[index]) return;
+      setHoveredPropLabel(null);
       const nextOpen = !gameState.openDrawers[index];
       soundEngine.playDrawerSlide(nextOpen);
       if (nextOpen && index <= 1) {
@@ -832,15 +847,8 @@ export const App: React.FC = () => {
           ? ((`drawer_${index}` as FocusTarget))
           : 'none'
       );
-      const drawerNamesZh = ['上层抽屉', '中层抽屉', '底层抽屉'];
-      const drawerNamesEn = ['Top Drawer', 'Middle Drawer', 'Bottom Drawer'];
-      setVoiceState({
-        kind: 'custom',
-        textZh: nextOpen ? `拉开了${drawerNamesZh[index]}。` : `推回了${drawerNamesZh[index]}。`,
-        textEn: nextOpen ? `Opened ${drawerNamesEn[index]}.` : `Closed ${drawerNamesEn[index]}.`,
-        sourceZh: drawerNamesZh[index],
-        sourceEn: drawerNamesEn[index],
-      });
+      // Let the slide and the contents speak. Preserve audible cassette lines.
+      setVoiceState(v => v.kind === 'cassette_line' ? v : {kind:'direct',text:'',source:''});
     },
     [bumpInteraction, gameState.drawerLocks, gameState.openDrawers, gameState.actStage]
   );
@@ -851,7 +859,14 @@ export const App: React.FC = () => {
       soundEngine.playLockRattle();
       setGameState((prev) => ({ ...prev, openDrawers: [false, false, false] }));
       setFocusTarget(index === 1 ? 'lock_drawer_1' : 'lock_drawer_2');
-      if (index === 2) {
+      if (index === 2 && gameState.actStage >= 2) {
+        setVoiceState({
+          kind: 'custom',
+          textZh: '剪报边上的字……封门那天，年份和日子。',
+          textEn: 'The note on the clipping… Year and day the door shut.',
+          sourceZh: '档案柜', sourceEn: 'CABINET',
+        });
+      } else if (index === 2) {
         setVoiceState({
           kind: 'custom',
           textZh: '底层抽屉已封存，不在今晚值守范围内。',
@@ -863,7 +878,7 @@ export const App: React.FC = () => {
         setVoiceState({ kind: 'direct', text: campaign.stage1.arthurStickyNote.onReadSubtitle, source: 'Arthur' });
       }
     },
-    [bumpInteraction, campaign, gameState.unlockedDrawers]
+    [bumpInteraction, campaign, gameState.unlockedDrawers, gameState.actStage]
   );
 
   const handleCommitDialDigit = useCallback(
@@ -883,10 +898,11 @@ export const App: React.FC = () => {
       bumpInteraction();
       const drawerNamesZh = ['上层抽屉', '中层抽屉', '底层抽屉'];
       const drawerNamesEn = ['Top Drawer', 'Middle Drawer', 'Bottom Drawer'];
-      if (drawerIdx === 1 && gameState.actStage === 1 &&
-          gameState.activeChuteOp?.kind === 'submission' && chuteTimerRef.current !== null) {
-        window.clearTimeout(chuteTimerRef.current);
-        chuteTimerRef.current = null;
+      // Finish the in-flight decision before locking a route. A late receipt
+      // must never change a dossier using the same tray in the next shift.
+      if (gameState.activeChuteOp?.kind === 'submission' && chuteTimerRef.current !== null) {
+        delayedDrawer.current = drawerIdx;
+        return;
       }
       setGameState((prev) => {
         const advancesToTwo = drawerIdx === 1 && prev.actStage === 1;
@@ -928,6 +944,9 @@ export const App: React.FC = () => {
           ...(advancesToThree ? {
             ...resetDeskDocuments,
             actStage: 3 as const,
+            // A crash erased the previous build. Its route-specific successor
+            // must still be discoverable after the third drawer unlocks.
+            stgCrashedAndRemoved: false,
             lockedRoute,
             endingChoice: lockedRoute,
             lensBroken: true,
@@ -953,6 +972,13 @@ export const App: React.FC = () => {
     [bumpInteraction, campaign, gameState.actStage, gameState.activeChuteOp]
   );
 
+  useEffect(() => {
+    const drawer = delayedDrawer.current;
+    if (drawer === null || gameState.activeChuteOp !== null) return;
+    delayedDrawer.current = null;
+    if (gameState.drawerLocks[drawer]) handleUnlockComplete(drawer);
+  }, [gameState.activeChuteOp, gameState.drawerLocks, handleUnlockComplete]);
+
   const stopCassettePlaybackInternal = useCallback(() => {
     cassetteTimersRef.current.forEach((t) => window.clearTimeout(t));
     cassetteTimersRef.current = [];
@@ -966,13 +992,7 @@ export const App: React.FC = () => {
         if (drawerIdx !== 1 || gameState.drawerLocks[1] || !gameState.drawerContents[1].includes(itemId)) return;
         soundEngine.playPaperRustle();
         setEvidenceId(itemId);
-        setGameState((prev) => {
-          const remaining = prev.drawerContents[1].filter((id) => id !== itemId);
-          return {
-            ...prev,
-            drawerContents: [prev.drawerContents[0], remaining, prev.drawerContents[2]],
-          };
-        });
+        // Reading a clipping leaves it in the drawer for later cross-checks.
         return;
       }
       if (!gameState.drawerContents[drawerIdx].includes(itemId) || gameState.drawerLocks[drawerIdx]) return;
@@ -1561,20 +1581,19 @@ export const App: React.FC = () => {
   const handleSubmitDossier = useCallback(
     (docId: Ch01DocId) => {
       bumpInteraction();
-      if (chuteTimerRef.current !== null || gameState.activeChuteOp !== null || gameState.dossiers[docId].status !== 'pending') return;
+      if (chuteTimerRef.current !== null || gameState.activeChuteOp !== null || gameState.dossiers[docId].status !== 'pending') return false;
       const { actStage, redactionHistory, tagCards, cumulativeErrors } = gameState;
       const doc = campaignDossierAt(actStage, docId, lang, gameState.lockedRoute);
-      if (actStage !== 1 && !doc) return;
-      if (actStage === 3 && docId === 'd102' && (gameState.dossiers.d101.status !== 'approved' || guiltLineIndex !== null)) return;
+      if (actStage !== 1 && !doc) return false;
+      if (actStage === 3 && docId === 'd102' && (gameState.dossiers.d101.status !== 'approved' || guiltLineIndex !== null)) return false;
       const strokes = redactionHistory[docId];
       const attachedTag = tagCards.find((card) => card.attachedDocId === docId);
       const ink = doc ? evaluateCampaignInk(getDeskDossier(actStage, docId, lang, gameState.lockedRoute), strokes) : null;
       const finalFork = actStage === 3 && doc?.lines.some((line) => line.isFinalForkLine);
       const res = doc && ink
         ? evaluateCampaignSubmission(actStage, doc, ink, attachedTag)
-        : evaluateDossierSubmission(docId, strokes, attachedTag, cumulativeErrors + 1);
+        : evaluateDossierSubmission(docId, strokes, attachedTag, cumulativeErrors + 1, lang);
 
-      soundEngine.playPneumaticSuction();
       if (actStage === 2 && !strokes.length) horrorEventEngine.trigger('discrepancy', actStage);
       setGameState((prev) => ({
         ...prev,
@@ -1589,8 +1608,9 @@ export const App: React.FC = () => {
       chuteTimerRef.current = window.setTimeout(() => {
         chuteTimerRef.current = null;
 
-        const accepted = res.outcome === 'approved' || (actStage === 2 && strokes.length === 0);
-        const ending = finalFork && (!strokes.length || res.outcome === 'approved');
+        const retained = !!doc?.allowRetention && !strokes.length;
+        const accepted = res.outcome === 'approved' || retained;
+        const ending = finalFork && accepted;
         if (accepted || ending) {
           (soundEngine.playCreditChime as (stage?: ActStage, route?: 'A' | 'B' | null) => void)(
             actStage, gameState.lockedRoute
@@ -1601,7 +1621,10 @@ export const App: React.FC = () => {
           return;
         }
         if (accepted) {
-          if (actStage === 3 && docId === 'd101' && guiltMonologue.length) setGuiltLineIndex(0);
+          if (actStage === 3 && docId === 'd101' && guiltMonologue.length) {
+            setVoiceState({ kind: 'direct', text: '', source: '' });
+            setGuiltLineIndex(0);
+          }
           else if (actStage === 2 && strokes.length === 0 && res.outcome !== 'approved') {
             setVoiceState({
               kind: 'custom',
@@ -1614,9 +1637,9 @@ export const App: React.FC = () => {
         }
         setGameState((prev) => {
           const nextErrCount = prev.cumulativeErrors + 1;
-          const isS2Retention = actStage === 2 && strokes.length === 0 && res.outcome !== 'approved';
+          const isS2Retention = actStage === 2 && retained;
 
-          if (res.outcome === 'approved' || isS2Retention) {
+          if (accepted) {
             const nextDecisions = { ...prev.routeDecisions };
             let nextScoreA = prev.routeScoreA;
             let nextScoreB = prev.routeScoreB;
@@ -1642,7 +1665,14 @@ export const App: React.FC = () => {
               }
             }
 
-            const retentionSlip = isS2Retention
+            const branch = gameState.lockedRoute === 'B' ? 'stage3B' : 'stage3A';
+            const retentionSlip = actStage === 3 && retained
+              ? {
+                  kind: 'approved' as const,
+                  textZh: getCampaignScript('zh').v4[branch].retentionOverrideSlip,
+                  textEn: getCampaignScript('en').v4[branch].retentionOverrideSlip,
+                }
+              : isS2Retention
               ? {
                   kind: 'approved' as const,
                   textZh: '保留原件已登记 · 未执行涂黑（覆写放行）',
@@ -1654,8 +1684,8 @@ export const App: React.FC = () => {
               ...prev,
               activeChuteOp: null,
               workCredits: prev.workCredits + APPROVAL_CREDITS,
-              complianceScore: prev.complianceScore + (isS2Retention ? 0 : 1),
-              awarenessScore: prev.awarenessScore + (isS2Retention ? 1 : 0),
+              complianceScore: prev.complianceScore + (retained ? 0 : 1),
+              awarenessScore: prev.awarenessScore + (retained ? 1 : 0),
               routeScoreA: nextScoreA,
               routeScoreB: nextScoreB,
               routeDecisions: nextDecisions,
@@ -1695,6 +1725,7 @@ export const App: React.FC = () => {
           };
         });
       }, 1950);
+      return true;
     },
     [bumpInteraction, gameState, lang, enterEnding, guiltLineIndex, guiltMonologue.length]
   );
@@ -1923,7 +1954,9 @@ export const App: React.FC = () => {
       setGameState((prev) => ({
         ...prev,
         actStage: 3,
-        activeDeskFiles: ['manual', 'file01', 'file02'],
+        activeDeskFiles: ['manual', 'file01'],
+        drawerContents: [[], [], ['file02']],
+        dossiers: INITIAL_GAME_STATE.dossiers,
         lockedRoute: 'A',
         endingChoice: 'A',
         lensBroken: true,
@@ -1946,7 +1979,9 @@ export const App: React.FC = () => {
       setGameState((prev) => ({
         ...prev,
         actStage: 3,
-        activeDeskFiles: ['manual', 'file01', 'file02'],
+        activeDeskFiles: ['manual', 'file01'],
+        drawerContents: [[], [], ['file02']],
+        dossiers: INITIAL_GAME_STATE.dossiers,
         lockedRoute: 'B',
         endingChoice: 'B',
         lensBroken: true,
@@ -2007,6 +2042,10 @@ export const App: React.FC = () => {
       bumpInteraction();
       setGameState((prev) => {
         if (prev.routeDecisions[key]) return prev;
+        // A late play may grant the one-time prize, never retroactive route weight.
+        if (prev.lockedRoute) return {
+          ...prev, routeDecisions:{...prev.routeDecisions,[key]:side},
+        };
         return {
           ...prev,
           routeScoreA: prev.routeScoreA + (side === 'A' ? weight : 0),
@@ -2305,6 +2344,7 @@ export const App: React.FC = () => {
         route={gameState.lockedRoute ?? gameState.endingChoice}
       />
       <DeskScene
+        inspecting={consumingItem}
         prologueActive={introPhase === 'prologue'}
         reducedMotion={reducedMotion}
         onPrologueComplete={completePrologue}
@@ -2322,9 +2362,13 @@ export const App: React.FC = () => {
         mintStock={mintStock}
         coffeeStock={coffeeStock}
         coffeeSips={coffeeSips}
-        onUseMintTin={() => commitConsumption('item_mints')}
+        onUseMintTin={(quick,index,slots) => {
+          if (quick) return commitConsumption('item_mints');
+          setMintPick({index,slots});
+          startConsumption('item_mints');
+        }}
         onDrinkCoffee={() => startConsumption('item_coffee')}
-        onEatDeskBiscuit={() => commitConsumption('item_biscuits')}
+        onEatDeskBiscuit={quick => quick ? commitConsumption('item_biscuits') : startConsumption('item_biscuits')}
         endingARedactedCount={
           gameState.endingChoice === 'A' ? gameState.endingARedacted.length : 0
         }
@@ -2437,7 +2481,8 @@ export const App: React.FC = () => {
           launchAppRequest={launchAppRequest}
           onPurchaseCommissaryItem={handlePurchaseCommissaryItem}
           onStgCrashedAndRemoved={() =>
-            setGameState((prev) => ({ ...prev, stgCrashedAndRemoved: true }))
+            setGameState((prev) => prev.actStage === gameState.actStage
+              ? { ...prev, stgCrashedAndRemoved: true } : prev)
           }
           onToggleLang={toggleLanguage}
           onExitMonitor={handleExitMonitor}
@@ -2518,6 +2563,7 @@ export const App: React.FC = () => {
       )}
       {/* Consumable Bite/Sip Animation Overlay */}
       <ConsumeOverlay
+        mintPick={mintPick}
         lang={lang}
         actStage={gameState.actStage}
         route={gameState.lockedRoute ?? gameState.endingChoice ?? 'neutral'}
@@ -2576,14 +2622,14 @@ export const App: React.FC = () => {
       )}
 
       {evidence && (
-        <div className="evidence-scrim" onContextMenu={(event) => { event.preventDefault(); setEvidenceId(null); }}>
-          <article className="evidence-sheet" role="dialog" aria-modal="true" aria-label={evidence.title}>
-            <button type="button" className="evidence-close" autoFocus onClick={() => setEvidenceId(null)}>×</button>
-            <p>{evidence.code} · {evidence.date}</p>
+        <div className="evidence-scrim" onClick={e=>{ if (e.target===e.currentTarget) setEvidenceId(null); }} onContextMenu={(event) => { event.preventDefault(); setEvidenceId(null); }}>
+          <article className="evidence-sheet" data-copy={evidence.id} role="dialog" aria-modal="true" aria-label={evidence.title}>
+            <button type="button" className="evidence-close" aria-label={lang === 'zh' ? '放回原处' : 'Put back'} autoFocus onClick={() => setEvidenceId(null)}>×</button>
+            <header><b>{evidence.code}</b><time>{evidence.date}</time></header>
             <h2>{evidence.title}</h2>
-            <p>{evidence.issuer}</p>
+            <div className="copy-imprint">{evidence.issuer}</div>
             {evidence.body.map((line) => <p key={line}>{line}</p>)}
-            {evidence.handwrittenMargin && <p><em>{evidence.handwrittenMargin}</em></p>}
+            {evidence.handwrittenMargin && <aside>{evidence.handwrittenMargin}</aside>}
           </article>
         </div>
       )}
