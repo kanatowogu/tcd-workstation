@@ -99,7 +99,7 @@ export const CalcApp: React.FC<CalcAppProps> = ({
 
     window.clearTimeout(anomalyTimer.current);
     if (actStage >= 2 && pendingOp && (calcCountRef.current === 1 || Math.random() < .33)) {
-      const messages = ['2847', '8014', '30247', lang === 'zh' ? '你还在这里' : 'YOU ARE STILL HERE', lang === 'zh' ? '留下' : 'STAY'];
+      const messages = ['2847', '30247', lang === 'zh' ? '你还在这里' : 'YOU ARE STILL HERE', lang === 'zh' ? '留下' : 'STAY'];
       setAnomalyBanner(messages[Math.floor(Math.random() * messages.length)]);
       anomalyTimer.current = window.setTimeout(() => setAnomalyBanner(null), 900);
       soundEngine.playKeyClick();

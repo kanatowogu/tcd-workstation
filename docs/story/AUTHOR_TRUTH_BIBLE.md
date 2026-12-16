@@ -29,7 +29,7 @@
    - On Nov 09, 2580, dark seepage breached **West Sector Building 4, Apt. 304** (Martin, Nora, and Clara's apartment).
    - On Nov 13, 2580, the alert (`ORIG 80-404`) reached Desk `302-47`. Martin initially redacted it by habit (`+2 credits`), then recognized his own address, broke TCD's cardinal prohibition (*never investigate the source*), and descended into Building 4's flooded sub-tank carrying his work marker.
    - Looking directly into the breach with TCD's carbon-resin ink created an open circuit: **the breach sealed itself into Martin Hale.**
-   - On **Nov 14, 2580 (`8014`)**, Building 4's water ran clear. Nora and Clara were treated, cleared, and **survived**, moving out of Apt. 304 believing Martin died in the utility collapse.
+   - On **Nov 14, 2580**, Building 4's water ran clear. Nora and Clara were treated, cleared, and **survived**, moving out of Apt. 304 believing Martin died in the utility collapse.
    - What remained of Martin—now a **Living Redaction / Organic-Archival Vessel**—was sealed inside single-occupant Sub-Level Sector B (`1,095` nights through Nov 13, 2583).
 4. **The 2582 Composite Photo (`LAB-2582`):**
    - In June 2582, TCD Special Custody photographed Nora and ~3.5-year-old Clara (`seaside_2581.png` back-dated to 2581; `family_2582.png` in their living room) and ordered West Photo Lab to splice a pre-2580 human portrait of Martin into Frame 4 to keep 302-47's domestic anchor intact.
@@ -46,11 +46,13 @@
 | Stage | Cabinet | Lock / Password | Narrative Purpose |
 |---|---|---|---|
 | **S1** | **Cabinet 1 (Top)** | **Unlocked** | 99% grounded normal night shift. Zero spoilers, zero horror filters. Establish routine, Arthur's banter, Little Reed biscuits, clean family album, playable *Heaven Conqueror* STG, and 3 routine dossiers (`d101`, `d102` w/ Arthur's discretionary note, `d103`). |
-| **S2** | **Cabinet 2 (Middle)** | **`2847`** (`25` candle in `2580` → `28` in `2583` + clerk suffix `47`) | Gradual intrusion: faint blood-threads in paper, stray flies, wet tapping behind bulkhead, brief perceptual slips. **Mint Tin** arrives on desk. Cabinet 2 holds contradictory memory evidence (`ev_west4_slip`, `ev_clipping_2580`, `ev_photo_envelope`) + 2 contradictory S2 dossiers (`d201`, `d202`) + PC internal prompts. Player decides what to redact vs. retain. |
-| **S3** | **Cabinet 3 (Bottom)** | **`8014`** (Nov 14, 2580 closure date of Apt. 304: year `80` + day `14`, clued on `ev_clipping_2580` & `d201`) | **Branch locks at S2→S3 transition (`S3-A` or `S3-B`).** Completely divergent Cabinet 3 contents, dossiers (`d301_a`/`d302_a` vs. `d301_b`/`d302_b`), 3D desk mutations, CRT tone, and STG state. |
+| **S2** | **Cabinet 2 (Middle)** | **`2847`** (`25` candle in `2580` → `28` in `2583` + clerk suffix `47`) | Gradual intrusion: faint blood-threads in paper, stray flies, wet tapping behind bulkhead, brief perceptual slips. **Mint Tin** arrives on desk. Cabinet 2 holds reinspectable memory evidence (`ev_west4_slip`, `ev_rx_receipt`, `ev_photo_envelope`) + 2 contradictory S2 dossiers (`d201`, `d202`) + PC internal prompts. Player decides what to redact vs. retain. |
+| **S3** | **Cabinet 3 (Bottom)** | **`3041`** (Martin’s lock note points to Apt. 304 on Form 80-201 and one missing in the inquiry cited by CLIP-80-11. ARC-80-404 reports zero. S2 leaves Nora and Clara’s fate unresolved) | **Branch locks at S2→S3 transition (`S3-A` or `S3-B`).** Completely divergent Cabinet 3 contents, dossiers (`d301_a`/`d302_a` vs. `d301_b`/`d302_b`), 3D desk mutations, CRT tone, and STG state. |
 | **S4** | **Endgame Finale** | Triggered by completing `d302_a` or `d302_b` | **Dual Monster Endings** (`S4-A` *The Sentence of Ink* vs. `S4-B` *The Blooming Desk*), each passing through a mutated *Heaven Conqueror* culmination into its own Reverse Workstation Monster Reveal. |
 
 ---
+
+From S2, the revised manual and pneumatic labels make retention visible. The optional SHIFT-01 postscript and repeated inspections carry no weight. Only an explicit archive response counts as a choice there.
 
 ## 4. Hidden Branching Contract (S1–S2 → S3-A / S3-B Lock)
 
@@ -78,7 +80,7 @@
    - Option A (*"Apply digital mask over spliced face"*) → `routeScoreA +1`
    - Option B (*"Keep raw 2582 negative layer exposed"*) → `routeScoreB +1`
 
-- **Lock Evaluation (when Cabinet 3 unlocks with `8014`):**
+- **Lock Evaluation (when Cabinet 3 unlocks with `3041`, without adding weight):**
   - If `routeScoreB > routeScoreA` → **`lockedRoute = 'B'`** (`S3-B` → `S4-B`).
   - If `routeScoreA > routeScoreB` → **`lockedRoute = 'A'`** (`S3-A` → `S4-A`).
   - Tie-breaker: if at least one of `d201` or `d202` was retained unredacted → `'B'`; else `'A'`.

@@ -22,12 +22,14 @@
 
 ## 2. Stage 2 — Cabinet 2 (`2847`): Memory Fractures & Route Steering
 
-1. **Unlock Cabinet 2 (Middle Drawer)** with **`2847`**.
+1. **Unlock Cabinet 2 (Middle Drawer)** with **`2847`**. Dismiss the one-time manual update. Reading the underlined Submission Protocol is optional.
 2. **Mint Tin Arrives:** A seafoam metal **Mint Tin** rolls out onto the desk. Taking mints temporarily calms/shifts perceptual distortion and mutates the tin's packaging & 3D look over uses (`0 → 1 → 2 → 3+`), **without affecting your A/B route**.
-3. **Inspect Cabinet 2 Evidence:**
+3. **Inspect Cabinet 2 Evidence:** All three items remain available after closing inspection or reopening the drawer. Repeated readings award nothing.
    - `RET-80-404` (Building 4 alert stamped by `302-47`).
-   - `CLIP-80-11` (Nov 15, 2580 news clipping claiming `M. Hale` vanished in Building 4's sub-tank and Apt. 304 closed **Nov 14, 2580** — margin clue for Cabinet 3: **`Year and day the door shut — 80 / 14`** → **`8014`**).
+   - `CLIP-80-11` (Nov 15, 2580 news clipping claiming `M. Hale` vanished in Building 4's sub-tank according to the initial inquiry — the margin questions why his name remains on the roster).
    - `LAB-2582` (June 18, 2582 photo lab note: original negative had only Nora and Clara; male figure composited in).
+   - Optional from S2 onward: replay SHIFT-01 through the original handover for a private postscript.
+   - Take the dossiers from the rack. Load the record and required classification card. Check “Submit Original Record” or “Submit Redacted Record” before sending. “Original record received.” or “Redacted record received.” confirms delivery. Check the review result separately.
 4. **Make Your S2 Route Choices** *(hidden backend counter; zero HUD)*:
    - **To Lock Route A (Pathology / Guilt → `S3-A` → `S4-A`):**
      - **Redact & Submit** `d201` (Apt. 304 closure, tag `EVENTS`) and `d202` (2580 continuity contradiction, tag `PERSONNEL`).
@@ -38,9 +40,9 @@
 
 ---
 
-## 3. Stage 3 — Cabinet 3 (`8014`): Divergent Reality & Stage 4 Dual Monster Endings
+## 3. Stage 3 — Cabinet 3 (`3041`): Divergent Reality & Stage 4 Dual Monster Endings
 
-Unlock **Cabinet 3 (Bottom Drawer)** with **`8014`**. Your route locks here:
+Read Martin’s note beside the bottom lock. Compare the official zero in `ARC-80-404` with the initial inquiry quoted in `CLIP-80-11`. Find the apartment in `FORM 80-201`. Use his apartment **304** and the original **1** missing (Martin), despite the official zero. Enter **`3041`**. Unlocking adds no points. Your route locks here:
 
 ### Path A — `S3-A` → Ending `S4-A`: *The Sentence of Ink* (`墨刑`)
 - **Atmosphere:** Dark sickly lighting, red capillary threads, buzzing flies, crawling bugs/maggots, wet pulsing organic tissue, rusted `B2·██` Mint Tin, crimson penance *Heaven Conqueror*.

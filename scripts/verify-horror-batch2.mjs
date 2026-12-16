@@ -169,7 +169,7 @@ try {
   for (const label of ['2', '+', '3', '=']) {
     await evaluate(`[...document.querySelectorAll('.os-calc button')].find(b => b.textContent.trim() === ${JSON.stringify(label)}).click()`);
   }
-  assert.match(await evaluate("document.querySelector('.os-calc-digits').textContent"), /2847|8014|30247|YOU ARE STILL HERE|STAY/);
+  assert.match(await evaluate("document.querySelector('.os-calc-digits').textContent"), /2847|30247|YOU ARE STILL HERE|STAY/);
   await wait("document.querySelector('.os-calc-digits').textContent === '5'");
   await dev('Open Paint');
   await wait("document.querySelector('.os-paint-canvas')");

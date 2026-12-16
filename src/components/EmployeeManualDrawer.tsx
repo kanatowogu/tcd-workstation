@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { getCampaignScript } from '../data/campaignScript';
-import { Language } from '../types';
+import { ActStage, Language } from '../types';
 import { soundEngine } from '../utils/soundEngine';
 import './manualDrawer.css';
 
 interface EmployeeManualDrawerProps {
   lang: Language;
+  stage: ActStage;
   isOpen: boolean;
   onSetOpen: (open: boolean) => void;
   hideSpineTab?: boolean;
@@ -37,7 +38,7 @@ const plates = [
 ];
 
 export const EmployeeManualDrawer: React.FC<EmployeeManualDrawerProps> = ({
-  lang, isOpen, onSetOpen, hideSpineTab = false,
+  lang, stage, isOpen, onSetOpen, hideSpineTab = false,
 }) => {
   const [turned, setTurned] = useState(false);
   const manual = getCampaignScript(lang).stage1.operatingManual;
@@ -81,7 +82,20 @@ export const EmployeeManualDrawer: React.FC<EmployeeManualDrawerProps> = ({
           <svg viewBox="0 0 280 96" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
             {plates[index]}
           </svg>
-          <p>{body}</p>
+          {stage >= 2 && index === 1 && (
+            <p className="hb-protocol">
+              <strong>{zh ? '档案提交协议' : 'Submission Protocol'}</strong><br />
+              {zh ? '无论档案是否经过涂黑处理，均可提交。所有提交的档案都将被相应处理并记录。'
+                : 'Documents may be submitted with or without redactions. All submitted records will be processed and logged accordingly.'}
+            </p>
+          )}
+          {stage >= 2 && index === 0 ? (
+            <p className="hb-protocol">{zh ? '对照简报或档案库核验台账。若选择涂黑，请用粗头马克笔完整覆盖冲突条目，保留其余字迹。'
+              : 'Check entries against the bulletins or Archive DB. If redacting, cover the conflicting entry with the marker and leave verified lines legible.'}</p>
+          ) : stage >= 2 && index === 1 ? (
+            <p className="hb-protocol">{zh ? '请按表上要求夹好分类卡，经三号气动管道投递。收件后仍须审核，核准后自动结算工分。'
+              : 'Attach the tag specified on the form and dispatch via Line 3. Receipt is followed by review. Credits post on approval.'}</p>
+          ) : <p>{body}</p>}
           {index === 0 && <aside>{manual.creed}</aside>}
           <div className="hb-folio"><span>P. 0{index + 1}</span>{right && manual.footer}</div>
         </div>

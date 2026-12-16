@@ -158,7 +158,7 @@ export interface StgStageCopy {
 export interface CampaignV4Extension {
   cabinets: {
     cabinet2Password: '2847';
-    cabinet3Password: '8014';
+    cabinet3Password: '3041';
     cabinet1Hint: string;
     cabinet2WrongCode: string;
     cabinet3LockedHint: string;
@@ -449,13 +449,13 @@ const CAMPAIGN_SCRIPT_EN: CampaignScriptBundle = {
       date: 'Nov 15, 2580',
       body: [
         'HEADLINE: Sub-Tank Utility Collapse at West Sector Building 4 — One Archive Clerk Presumed Lost.',
-        'REPORT: Following emergency pipe flushing on Nov 13, duty clerk M. Hale failed to exit the flooded sub-tank. Apt. 304 household (mother & infant) cleared at West Clinic; household file closed Nov 14, 2580.',
+        'REPORT: The initial inquiry lists one missing clerk. On Nov 13, M. Hale entered the flooded sub-tank during emergency flushing and never returned.',
         'NOTE: Sub-Level Sector B shifted to sealed single-occupant custody effective Nov 14, 2580.',
       ],
-      handwrittenMargin: 'Dark ink beside date: Year and day the door shut — 80 / 14.',
+      handwrittenMargin: 'In black ink: Why is my name still on the duty roster?',
       onInspectSubtitles: [
         'The clipping lists M. Hale as lost at Building 4 on November 13, 2580.',
-        'Someone wrote beside the date in dark ink: "Year and day the door shut — 80 / 14."',
+        'My name is still on the duty roster.',
       ],
     },
     {
@@ -470,7 +470,7 @@ const CAMPAIGN_SCRIPT_EN: CampaignScriptBundle = {
       ],
       handwrittenMargin: 'Blue ballpoint on back: Do not hold the magnifier over their faces too long.',
       onInspectSubtitles: [
-        'June 18, 2582. One woman and one young child only.',
+        'Printed June 18, 2582. No exposure date.',
         'Someone paid the lab to paste a standing man into Frame 4 from an archive ID plate.',
       ],
     },
@@ -534,7 +534,7 @@ const CAMPAIGN_SCRIPT_EN: CampaignScriptBundle = {
         {
           id: 'd201_l2',
           label: 'Incident Entry',
-          value: 'Emergency clinic evacuation from Apt. 304; household record closed Nov 14, 2580 (80/14).',
+          value: 'Emergency clinic evacuation from Apt. 304; household record closed Nov 14, 2580.',
           isRequiredRedaction: true,
         },
         {
@@ -807,11 +807,11 @@ const CAMPAIGN_SCRIPT_EN: CampaignScriptBundle = {
   v4: {
     cabinets: {
       cabinet2Password: '2847',
-      cabinet3Password: '8014',
+      cabinet3Password: '3041',
       cabinet1Hint: 'Cabinet 1 stays unlocked—daily stationery, spare tag cards, and the night manual.',
       cabinet2WrongCode: 'The brass shackle holds tight. Listen to the Personal cassette and check the birthday candle photo.',
-      cabinet3LockedHint: 'Cabinet 3 is padlocked. Finish reviewing Cabinet 2\'s records for the four-digit closure date.',
-      cabinet3WrongCode: 'No click. Check the margin note on the 2580 clipping—the year and day Apt. 304 shut.',
+      cabinet3LockedHint: 'A note in my handwriting, beside the bottom lock.',
+      cabinet3WrongCode: 'Compare the closure summary with the original investigation in the archive.',
     },
     mintTin: {
       arrivalSubtitle: 'Pneumatic Line 3 clattered—a seafoam metal Mint Tin rolled onto the blotter.',
@@ -898,16 +898,16 @@ const CAMPAIGN_SCRIPT_EN: CampaignScriptBundle = {
         app: 'pictures',
         weight: 1,
         promptTitle: 'FAMILY_2582.IMG // COMPOSITE LAYER DETECTED',
-        promptBody: 'Metadata confirms the standing male figure was spliced onto a June 2582 negative containing only Nora and Clara.',
+        promptBody: 'Print processed in June 2582. The standing man was added from an older photograph. Exposure date unavailable.',
         optionALabel: 'Apply digital mask over spliced face — I ruined this',
         optionAFeedback: 'Digital mask locked over eyes and mouth. Ink feels heavier on your fingertips.',
         optionBLabel: 'Leave raw 2582 negative layer open',
-        optionBFeedback: 'Unmasked 2582 layer preserved. Nora and Clara look unmistakably alive.',
+        optionBFeedback: 'Original layer preserved. An empty space remains where the man stood.',
       },
     },
     stage3A: {
       route: 'A',
-      cabinet3UnlockSubtitle: 'Eight, zero, one, four. The brass shackle drops with a wet snap.',
+      cabinet3UnlockSubtitle: 'The brass shackle drops with a wet snap.',
       cabinet3OpenSubtitle: 'Rust-dark threads cling to the drawer rails. Flies scatter as the final two folders slide out.',
       dossiers: {
         d301: {
@@ -993,7 +993,7 @@ const CAMPAIGN_SCRIPT_EN: CampaignScriptBundle = {
     },
     stage3B: {
       route: 'B',
-      cabinet3UnlockSubtitle: 'Eight, zero, one, four. The brass lock opens cleanly, warm against your thumb.',
+      cabinet3UnlockSubtitle: 'The brass lock opens cleanly, warm against your thumb.',
       cabinet3OpenSubtitle: 'Cedar-warm air drifts out of Cabinet 3. Two heavy folders rest inside, dry and unstained.',
       dossiers: {
         d301: {
@@ -1301,13 +1301,13 @@ const CAMPAIGN_SCRIPT_ZH: CampaignScriptBundle = {
       date: '2580 年 11 月 15 日',
       body: [
         '标题：西区 4 栋地下积水池设施事故 —— 一名档案文员失踪推定遇难。',
-        '报道：11 月 13 日晚紧急冲洗管网期间，值班文员马丁·黑尔进入积水池后未再返回。304 室母女经西区诊所清检后恢复正常，户籍档案于 2580 年 11 月 14 日注销。',
+        '报道：据原始调查记录，失踪者为值班文员马丁·黑尔。11 月 13 日晚紧急冲洗管网期间，他进入积水池后未再返回。',
         '附记：地下 B 区自 2580 年 11 月 14 日起转为单人封闭值守。',
       ],
-      handwrittenMargin: '日期旁黑墨潦草批注：门关上的年与日 —— 80 / 14。',
+      handwrittenMargin: '黑墨批注：那值班表上为什么还有我的名字？',
       onInspectSubtitles: [
         '剪报把马丁·黑尔列为 2580 年 11 月 13 日失踪于 4 栋积水池。',
-        '日期旁有人拿黑墨写着：“门关上的年与日 —— 80 / 14”。',
+        '可值班表上还有我的名字。',
       ],
     },
     {
@@ -1322,7 +1322,7 @@ const CAMPAIGN_SCRIPT_ZH: CampaignScriptBundle = {
       ],
       handwrittenMargin: '背面蓝圆珠笔字：别用放大镜盯着她们的脸看太久。',
       onInspectSubtitles: [
-        '2582 年 6 月 18 日。原始底片里只有一名女性与一名幼童。',
+        '冲印日期是 2582 年 6 月 18 日。没写拍摄日期。',
         '有人花钱请照相馆从档案证件底板里往第四张客厅照合成了一名站立男性。',
       ],
     },
@@ -1386,7 +1386,7 @@ const CAMPAIGN_SCRIPT_ZH: CampaignScriptBundle = {
         {
           id: 'd201_l2',
           label: '事件记录',
-          value: '304 室住户紧急送诊；户籍档案于 2580 年 11 月 14 日（80/14）注销。',
+          value: '304 室住户紧急送诊；户籍档案于 2580 年 11 月 14 日注销。',
           isRequiredRedaction: true,
         },
         {
@@ -1659,11 +1659,11 @@ const CAMPAIGN_SCRIPT_ZH: CampaignScriptBundle = {
   v4: {
     cabinets: {
       cabinet2Password: '2847',
-      cabinet3Password: '8014',
+      cabinet3Password: '3041',
       cabinet1Hint: '1 号柜默认无锁，存放日常文具、备用标签卡与值守手册。',
       cabinet2WrongCode: '黄铜锁梁纹丝不动。听一听私人录音带，再对照相册里的生日蜡烛算一下。',
-      cabinet3LockedHint: '3 号柜上着密码锁。仔细翻看 2 号柜里的旧档案，找出那个四位结案日期。',
-      cabinet3WrongCode: '没有弹开。看看 2580 年那张剪报边上的黑墨字——304 室关上门的年与日。',
+      cabinet3LockedHint: '底层锁旁贴着一张便签。是我的字。',
+      cabinet3WrongCode: '翻翻档案库，对照结案摘要和原始调查记录。',
     },
     mintTin: {
       arrivalSubtitle: '三号气动管道哐当一响——一只海蓝色的金属薄荷糖盒滚到了桌垫上。',
@@ -1750,16 +1750,16 @@ const CAMPAIGN_SCRIPT_ZH: CampaignScriptBundle = {
         app: 'pictures',
         weight: 1,
         promptTitle: 'FAMILY_2582.IMG // 检测到合成图层',
-        promptBody: '元数据证实，画面中站立的男性系由旧底板合成至 2582 年 6 月仅含诺拉与克拉拉的底片之上。',
+        promptBody: '冲印时间为 2582 年 6 月。画面中站立的男性由旧照片合成。原片拍摄日期不详。',
         optionALabel: '为合成面孔覆盖数字遮罩 —— 是我毁了这一切',
         optionAFeedback: '眼部与嘴部已锁定数字黑块。指尖的油墨感越发沉重。',
         optionBLabel: '保留 2582 年原始未遮蔽底片层',
-        optionBFeedback: '原始 2582 底片层已敞开。画面里的诺拉和克拉拉真切地活着。',
+        optionBFeedback: '已保留原始底片层。男人站过的位置空了出来。',
       },
     },
     stage3A: {
       route: 'A',
-      cabinet3UnlockSubtitle: '八、零、一、四。黄铜锁扣发出一声沉闷潮湿的脆响，弹开了。',
+      cabinet3UnlockSubtitle: '黄铜锁扣发出一声沉闷潮湿的脆响，弹开了。',
       cabinet3OpenSubtitle: '暗红丝线粘连在抽屉滑轨上，几只黑蝇扑棱着从最后两份卷宗间惊飞。',
       dossiers: {
         d301: {
@@ -1845,7 +1845,7 @@ const CAMPAIGN_SCRIPT_ZH: CampaignScriptBundle = {
     },
     stage3B: {
       route: 'B',
-      cabinet3UnlockSubtitle: '八、零、一、四。黄铜锁扣顺滑地弹开了，指腹碰着微温。',
+      cabinet3UnlockSubtitle: '黄铜锁扣顺滑地弹开了，指腹碰着微温。',
       cabinet3OpenSubtitle: '雪松般的暖气从 3 号柜里漫了出来。两份厚文件夹干干净净地躺着。',
       dossiers: {
         d301: {

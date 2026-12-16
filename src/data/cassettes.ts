@@ -22,7 +22,7 @@ export const CASSETTE_TAPES: Record<CassetteId, CassetteTapeSpec> = {
     codeEn: 'SHIFT-01',
     titleZh: '夜班交接录音',
     titleEn: 'Night Shift Handover',
-    durationSec: 28,
+    durationSec: 22.3,
     linesZh: [
       '（磁带沙沙走了两秒）试一下音。2583 年——11 月 13 日，302 号工位交班备忘，亚瑟·万斯。',
       '今晚桌上留了三份核销表。配给和排班对着纸质简报划就行，人事名录去终端档案库核一下。',
@@ -87,6 +87,31 @@ export const CASSETTE_TAPES: Record<CassetteId, CassetteTapeSpec> = {
     ],
   },
 };
+
+const handover = CASSETTE_TAPES.tape_handover;
+export const CASSETTE_LINE_MS = 4300;
+const extendedHandover: CassetteTapeSpec = {
+  ...handover,
+  linesZh: [...handover.linesZh,
+    '马丁，你不必涂黑他们要求你涂黑的一切。',
+    '系统也接受未经修改的档案，我以前试过。',
+    '有时候，矛盾本身就值得被保留下来。',
+    '他们更正了记录，却没有更正已经发生的事实。',
+    '房间号码，以及原始报告中的失踪人数。',
+  ],
+  linesEn: [...handover.linesEn,
+    "Martin, you don't have to black out everything they tell you to.",
+    "The system accepts unaltered records, too. I've tried it before.",
+    'Sometimes, a contradiction is worth keeping.',
+    'They corrected the record. They did not correct what happened.',
+    'The room number, and the number of missing persons in the original report.',
+  ],
+  durationSec: handover.durationSec + 5 * CASSETTE_LINE_MS / 1000,
+};
+
+export function playbackTape(id: CassetteId, stage: number) {
+  return id === 'tape_handover' && stage >= 2 ? extendedHandover : CASSETTE_TAPES[id];
+}
 
 export const CASSETTE_S3_ECHOES: Record<
   'A' | 'B',

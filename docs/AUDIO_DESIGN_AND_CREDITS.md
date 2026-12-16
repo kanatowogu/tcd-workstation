@@ -77,3 +77,9 @@ All remaining procedural Foley effects (including `sfx_marker_stroke.mp3`) have 
 | `sfx_wall_knock.mp3` | 0.154 | 2,552 | OpenGameArt CC0 (`100-cc0-metal-and-wood-sfx` / `wood_slam_01.ogg`) — hollow wall knock |
 | `sfx_metal_latch.mp3` | 0.137 | 2,552 | OpenGameArt CC0 (`100-cc0-metal-and-wood-sfx` / `metal_hit_01.ogg`) — lunchbox, mug, marker rest, reading ruler |
 | `sfx_paper_tear.mp3` | 0.550 | 7,568 | OpenGameArt CC0 (`10-book-page-flips` / `book_flip.4.ogg`, high-passed tear) — Ending B tear transition |
+
+## SHIFT-01 · Night Shift Handover (2026-12-15)
+
+One cassette, two playback lengths. S1 keeps the five original cues at 4.3-second intervals and stops at 22.3 s. From S2, Arthur’s five private lines start at 22.3 s and end with transport stop at 43.8 s. Replay starts at cue one. The existing synthesized motor and hiss run under localized text. No recorded speech or new audio asset is used. The postscript is optional and carries no route weight.
+
+Transcripts: [English](story/TCD_MASTER_STORY.md) and [Chinese](story/TCD_MASTER_STORY_ZH.md), stages 1–2.

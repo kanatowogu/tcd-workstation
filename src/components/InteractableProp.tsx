@@ -1290,9 +1290,67 @@ export const WitheredPlantMesh: React.FC<{
 /* ============================================================================
    6. INSTITUTIONAL GREEN 3-TIER METAL FILING CABINET (with Side Photo & Clutter)
    ============================================================================ */
+function PersonalLockNote({ text, lang, enabled, onRead, onHover }: {
+  text: string;
+  lang: Language;
+  enabled: boolean;
+  onRead: () => void;
+  onHover?: (label: string | null) => void;
+}) {
+  const paper = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 512;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#eadba4';
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillStyle = '#c9b779';
+    ctx.fillRect(0, 0, 512, 52);
+    ctx.fillStyle = '#243143';
+    ctx.font = lang === 'zh' ? '44px KaiTi, serif' : 'italic 40px Georgia, serif';
+    let line = '';
+    let y = 118;
+    for (const unit of lang === 'zh' ? text : text.split(/(?<= )/)) {
+      if (ctx.measureText(line + unit).width > 450) {
+        ctx.fillText(line, 30, y);
+        line = '';
+        y += 60;
+      }
+      line += unit;
+    }
+    ctx.fillText(line, 30, y);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  }, [lang, text]);
+  useEffect(() => () => paper.dispose(), [paper]);
+  return (
+    <mesh position={[.075, -.05, .019]} rotation={[0, 0, -.07]}
+      onPointerOver={event => {
+        if (!enabled) return;
+        event.stopPropagation();
+        onHover?.(lang === 'zh' ? '私人便签' : 'Personal note');
+        document.body.style.cursor = 'pointer';
+      }}
+      onPointerOut={() => {
+        onHover?.(null);
+        document.body.style.cursor = 'default';
+      }}
+      onClick={event => {
+        if (!enabled) return;
+        event.stopPropagation();
+        onRead();
+      }}>
+      <planeGeometry args={[.078, .078]} />
+      <meshBasicMaterial map={paper} toneMapped={false} />
+    </mesh>
+  );
+}
+
 interface FilingCabinetMeshProps {
+  lockNote: string;
+  onReadLockNote: () => void;
   suggestDrawer?: boolean;
-  inspecting?: number;
+  inspecting: 0 | 1 | 2 | null;
   position: [number, number, number];
   rotation: [number, number, number];
   lang: Language;
@@ -1408,6 +1466,7 @@ const DrawerInteriorItem: React.FC<{
 };
 
 export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
+  lockNote, onReadLockNote,
   suggestDrawer, inspecting,
   position,
   rotation,
@@ -1679,7 +1738,7 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                     const slotPos: [number, number, number] = dossierIndex >= 0
                       ? [(dossierIndex - (idx === 0 ? 1.5 : 0.5)) * 0.157, -0.098, idx === 0 ? -0.06 : -0.084]
                       : isDrawerEvidence(itemId)
-                      ? [(itemIdx - 1) * 0.132, -0.104, 0.035]
+                      ? [(itemIdx - 1) * 0.132, -0.098, 0.091]
                       : isProp
                       ? [
                           itemId === 'prop_magnifier'
@@ -1703,7 +1762,7 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
                       ? [0, (itemIdx - 1) * 0.016, 0]
                       : isProp
                       ? [0, itemId === 'prop_magnifier' ? 0.28 : -0.08, 0]
-                      : [0, (itemIdx - 0.5) * 0.12, 0];
+                      : [0, idx === 1 ? 0 : (itemIdx - 0.5) * 0.12, 0];
 
                     return (
                       <DrawerInteriorItem
@@ -1775,6 +1834,10 @@ export const FilingCabinetMesh: React.FC<FilingCabinetMeshProps> = ({
               {idx === 0 && <ArchivePull />}
 
               {/* Institutional Steel Hasp-and-Staple + Hanging 4-Wheel Combination Padlock */}
+              {idx === 2 && actStage === 2 && isLocked && (
+                <PersonalLockNote text={lockNote} lang={lang} enabled={isDeskIdle || focusedLockDrawer === 2}
+                  onRead={onReadLockNote} onHover={onHoverLabel} />
+              )}
               {idx > 0 && (
                 <HangingPadlockLockMesh
                   drawerIndex={idx as 1 | 2}
