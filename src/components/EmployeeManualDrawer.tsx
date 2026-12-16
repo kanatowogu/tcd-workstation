@@ -97,6 +97,12 @@ export const EmployeeManualDrawer: React.FC<EmployeeManualDrawerProps> = ({
               : 'Attach the tag specified on the form and dispatch via Line 3. Receipt is followed by review. Credits post on approval.'}</p>
           ) : <p>{body}</p>}
           {index === 0 && <aside>{manual.creed}</aside>}
+          {index === 3 && (
+            <aside>
+              {zh ? '夜班批注　按住 Shift，双击电脑右下角的时钟。真只是个钟吗？'
+                : 'Night shift note — Hold Shift and double-click the clock at the bottom right of the PC screen. Maintenance insists it’s just a clock.'}
+            </aside>
+          )}
           <div className="hb-folio"><span>P. 0{index + 1}</span>{right && manual.footer}</div>
         </div>
         {movable && visible && (
