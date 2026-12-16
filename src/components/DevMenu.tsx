@@ -62,7 +62,6 @@ interface DevMenuProps {
   focusTarget: FocusTarget;
   credits: number;
   reducedMotion: boolean;
-  onToggle: () => void;
   onClose: () => void;
   onJumpPreset: (preset: DevPresetId) => void;
   onLaunchSetpiece: (setpiece: DevSetpieceId) => void;
@@ -89,7 +88,6 @@ export function DevMenu({
   focusTarget,
   credits,
   reducedMotion,
-  onToggle,
   onClose,
   onJumpPreset,
   onLaunchSetpiece,
@@ -108,30 +106,11 @@ export function DevMenu({
   onFocus,
   onReset,
 }: DevMenuProps) {
-  const toggleRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const wasOpen = useRef(false);
-
-  useEffect(() => {
-    if (open) closeRef.current?.focus();
-    else if (wasOpen.current) toggleRef.current?.focus();
-    wasOpen.current = open;
-  }, [open]);
+  useEffect(() => { if (open) closeRef.current?.focus(); }, [open]);
 
   return (
     <div className="dev-menu-root">
-      <button
-        ref={toggleRef}
-        className="dev-menu-toggle"
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        aria-controls="dev-menu-panel"
-        aria-keyshortcuts="F9"
-        title="Developer Debug Panel (F9)"
-      >
-        DEV
-      </button>
       {open && (
         <aside className="dev-menu-panel" id="dev-menu-panel" aria-labelledby="dev-menu-title">
           <header>

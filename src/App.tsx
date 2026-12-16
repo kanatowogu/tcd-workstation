@@ -220,7 +220,7 @@ export const App: React.FC = () => {
   const [photoPeelAt, setPhotoPeelAt] = useState<number | null>(null);
   const [saddleOccupied, setSaddleOccupied] = useState(false);
   const [shiftRevision, setShiftRevision] = useState(0);
-  const devModeEnabled = true; // F9 / DEV toggle always accessible for v4.0+ testing
+  const devShortcuts = import.meta.env.DEV || query.get('dev') === '1' || query.get('demo') === '1';
   const [devMenuOpen, setDevMenuOpen] = useState(
     query.get('dev') === '1' || query.get('demo') === '1'
   );
@@ -522,7 +522,7 @@ export const App: React.FC = () => {
   const handleJumpActStage = resetShiftView;
 
   useEffect(() => {
-    if (!devModeEnabled) return;
+    if (!devShortcuts && !devMenuOpen) return;
 
     const onDevKey = (event: KeyboardEvent) => {
       if (event.key === 'F9' || (event.key === 'Escape' && devMenuOpenRef.current)) {
@@ -532,7 +532,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (event.altKey && !event.ctrlKey && !event.metaKey && /^Digit[1-4]$/.test(event.code)) {
+      if (devShortcuts && event.altKey && !event.ctrlKey && !event.metaKey && /^Digit[1-4]$/.test(event.code)) {
         event.preventDefault();
         event.stopImmediatePropagation();
         if (!event.repeat) handleJumpActStage(Number(event.code.slice(-1)) as ActStage);
@@ -540,7 +540,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onDevKey, true);
     return () => window.removeEventListener('keydown', onDevKey, true);
-  }, [devModeEnabled, handleJumpActStage, setDevMenuVisibility]);
+  }, [devShortcuts, devMenuOpen, handleJumpActStage, setDevMenuVisibility]);
 
   // Global gameplay keyboard shortcuts
   useEffect(() => {
@@ -2435,6 +2435,7 @@ export const App: React.FC = () => {
             setGameState((prev) => ({ ...prev, stgCrashedAndRemoved: true }))
           }
           onToggleLang={toggleLanguage}
+          onServiceClock={() => setDevMenuVisibility(true)}
           onExitMonitor={handleExitMonitor}
           onAcknowledgeShift={handleAcknowledgeShift}
           onResignAttemptPreBroken={handleResignAttemptPreBroken}
@@ -2483,7 +2484,7 @@ export const App: React.FC = () => {
         onChangeBrightness={setBrightness}
         onToggleLang={toggleLanguage}
       />}
-      {devModeEnabled && (introPhase !== 'startup' || devMenuOpen) && (
+      {devMenuOpen && (
         <DevMenu
           open={devMenuOpen}
           stage={gameState.actStage}
@@ -2491,7 +2492,6 @@ export const App: React.FC = () => {
           focusTarget={focusTarget}
           credits={gameState.workCredits}
           reducedMotion={reducedMotion}
-          onToggle={() => setDevMenuVisibility(!devMenuOpenRef.current)}
           onClose={() => setDevMenuVisibility(false)}
           onJumpPreset={handleDevJumpPreset}
           onLaunchSetpiece={handleDevLaunchSetpiece}

@@ -62,6 +62,7 @@ interface TcdOsDesktopProps {
   onPurchaseCommissaryItem: (itemId: ConsumableItemId, cost: number) => void;
   onStgCrashedAndRemoved: () => void;
   onToggleLang: () => void;
+  onServiceClock: () => void;
   onExitMonitor: () => void;
   onAcknowledgeShift: () => void;
   onResignAttemptPreBroken: (stage: 0 | 1 | 2) => { quote: string; stageLabel: string };
@@ -477,6 +478,7 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
   onPurchaseCommissaryItem,
   onStgCrashedAndRemoved,
   onToggleLang,
+  onServiceClock,
   onExitMonitor,
   onAcknowledgeShift,
   onResignAttemptPreBroken,
@@ -1166,7 +1168,12 @@ export const TcdOsDesktop: React.FC<TcdOsDesktopProps> = React.memo(({
             >
               {lang === 'zh' ? '中文' : 'EN'}
             </button>
-            <span className="tcd-tray-clock">
+            <span className="tcd-tray-clock" onDoubleClick={event => {
+              if (isMonitorFocused && event.shiftKey) {
+                event.stopPropagation();
+                onServiceClock();
+              }
+            }}>
               {canDriftClock && clockDrift === 'SHIFT 1095' ? clockDrift : (
                 <>
                   {clockText.startsWith('23') || clockDrift

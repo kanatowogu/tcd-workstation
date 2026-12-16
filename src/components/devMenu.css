@@ -10,19 +10,6 @@
   cursor: pointer;
 }
 
-.dev-menu-root .dev-menu-toggle {
-  position: fixed;
-  top: 14px;
-  right: 56px;
-  z-index: 9900;
-  height: 32px;
-  padding: 0 8px;
-  border: 2px solid #6b6352;
-  background: #292e26;
-  box-shadow: 2px 2px 0 #000;
-  letter-spacing: 0.08em;
-}
-
 .dev-menu-panel {
   position: fixed;
   top: 54px;
@@ -100,8 +87,7 @@
 }
 
 .dev-menu-root button:hover,
-.dev-menu-root button[aria-pressed="true"],
-.dev-menu-toggle[aria-expanded="true"] {
+.dev-menu-root button[aria-pressed="true"] {
   background: #424c38;
   border-color: #aa976a;
 }

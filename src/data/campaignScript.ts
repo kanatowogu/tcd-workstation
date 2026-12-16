@@ -303,7 +303,7 @@ const CAMPAIGN_SCRIPT_EN: CampaignScriptBundle = {
         'Pneumatic office chair cylinder settles',
         'Desk lamp pull-cord clicks on',
       ],
-      openingSubtitle: 'The radiator is actually ticking tonight. Better read Arthur\'s note first.',
+      openingSubtitle: 'The radiator is actually ticking tonight. Better check the manual on my left first.',
     },
     arthurStickyNote: {
       header: 'From Arthur',
@@ -1155,7 +1155,7 @@ const CAMPAIGN_SCRIPT_ZH: CampaignScriptBundle = {
         '气压办公椅随体重缓缓沉下',
         '台灯拉绳发出一声清脆咔哒',
       ],
-      openingSubtitle: '暖气管今晚居然在微微作响。先看看亚瑟留的便签吧。',
+      openingSubtitle: '暖气管今晚居然在微微作响。先翻翻左手边的员工手册吧。',
     },
     arthurStickyNote: {
       header: '亚瑟留',
